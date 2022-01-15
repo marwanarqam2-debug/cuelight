@@ -1,0 +1,63 @@
+# Cuelight
+
+Performing-arts venue and live-production operations, as a single
+stdlib-only Python CLI backed by SQLite. Cuelight runs the house side and
+the stage side of a theatre together: venues and seating plans, seasons
+and productions, casting and contracts, rehearsals, props and costumes,
+cue sheets, box office, royalties, front of house, and touring.
+
+## Quick start
+
+```bash
+pip install .
+cuelight --db house.db --actor "Sam Stage" init
+cuelight --db house.db --actor "Sam Stage" venue add GRAND "Grand Theatre" --city Cairo
+cuelight --db house.db --actor "Sam Stage" stage add GRAND MAIN "Main House" \
+    --licensed-capacity 450
+cuelight --db house.db --actor "Sam Stage" section add GRAND MAIN STALLS Stalls
+cuelight --db house.db --actor "Sam Stage" seat add-row GRAND MAIN STALLS A 24 \
+    --accessible 1,24 --companion 2,23
+cuelight --db house.db venue list
+```
+
+Every mutation requires `--actor` and is written to an append-only audit
+trail in the same transaction as the change. Add `--json` before the
+command for machine-readable output.
+
+## Conventions
+
+- **Exit codes:** `0` answered, `1` negative answer (not found, conflict,
+  illegal state change), `2` unusable input.
+- **Money** is integer USD cents everywhere; the CLI accepts `12.50`.
+- **Database** files are created `0600`; schema migrations are append-only
+  and upgrade any earlier database in place.
+- **Errors** carry stable machine-readable codes (`venue_not_found`,
+  `over_licensed_capacity`, ...), shown as `error [code]: message` or in
+  JSON as `{"error": code, "message": ...}`.
+
+## Commands
+
+| Group | Purpose |
+|---|---|
+| `venue` | venues: add, list, show, status (open/dark/closed) |
+| `stage` | stages within a venue, with licensed capacity |
+| `section` | seating sections (stalls, circle, balcony, box, ...) |
+| `seat` | physical seats, generated row by row with accessibility flags |
+| `audit` | the append-only audit trail |
+| `init` | create/migrate the database and report its state |
+
+See [docs/venues.md](docs/venues.md) for the seating-plan rules.
+
+## Development
+
+```bash
+python -m pytest -q --cov=src/cuelight --cov-fail-under=90
+ruff check src tests && ruff format src tests
+mypy src
+```
+
+Requires Python 3.10+. No runtime dependencies.
+
+## Licence
+
+MIT, Copyright (c) 2022 Marwan Othman.

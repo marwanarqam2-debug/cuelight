@@ -1,0 +1,20 @@
+# Changelog
+
+All notable changes to Cuelight are documented here, newest first.
+
+## 0.1.0
+
+- Project scaffold: stdlib-only Python package, SQLite storage with
+  append-only migrations, `0600` database files, typed errors with stable
+  codes, exit-code contract (0/1/2), `--json` output, append-only audit
+  trail written in the same transaction as every mutation.
+- Venues with open/dark/closed lifecycle; a venue with active stages
+  cannot be closed.
+- Stages (proscenium, thrust, in-the-round, black box, outdoor) with
+  dimensions and licensed capacity; retired stages return via maintenance.
+- Seating sections and physical seats generated row by row, with
+  accessible, companion and restricted-view flags. Sellable seats may not
+  exceed the stage's licensed capacity, including when a seat returns
+  from out-of-service.
+- CI workflow (lint, format, strict mypy, tests with coverage gate,
+  dependency audit) across Python 3.10-3.12.
