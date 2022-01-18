@@ -1,0 +1,46 @@
+"""Human-readable rendering helpers shared by every command."""
+
+from __future__ import annotations
+
+from typing import Any
+
+
+def table(rows: list[dict[str, Any]], columns: list[tuple[str, str]]) -> str:
+    """Render rows as an aligned plain-text table.
+
+    ``columns`` is a list of ``(key, header)`` pairs. ``None`` renders as
+    ``-`` and booleans as ``yes``/``no``.
+    """
+    if not rows:
+        return "(none)"
+    rendered: list[list[str]] = []
+    for row in rows:
+        line: list[str] = []
+        for key, _header in columns:
+            value = row.get(key)
+            if value is None or value == "":
+                line.append("-")
+            elif isinstance(value, bool):
+                line.append("yes" if value else "no")
+            else:
+                line.append(str(value))
+        rendered.append(line)
+    widths = [
+        max(len(header), *(len(line[i]) for line in rendered))
+        for i, (_key, header) in enumerate(columns)
+    ]
+    header_line = "  ".join(header.ljust(widths[i]) for i, (_key, header) in enumerate(columns))
+    separator = "  ".join("-" * width for width in widths)
+    body = ["  ".join(cell.ljust(widths[i]) for i, cell in enumerate(line)) for line in rendered]
+    return "\n".join([header_line, separator, *body])
+
+
+def key_values(data: dict[str, Any], fields: list[tuple[str, str]]) -> str:
+    """Render one record as aligned ``label: value`` lines."""
+    width = max(len(label) for _key, label in fields)
+    lines: list[str] = []
+    for key, label in fields:
+        value = data.get(key)
+        shown = "-" if value is None or value == "" else str(value)
+        lines.append(f"{label.ljust(width)} : {shown}")
+    return "\n".join(lines)
