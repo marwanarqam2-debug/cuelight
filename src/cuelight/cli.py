@@ -1,0 +1,107 @@
+"""Command-line entry point.
+
+Global options come before the command::
+
+    cuelight --db house.db --actor "Sam Stage" venue add ...
+
+Exit codes: 0 answered, 1 negative answer, 2 unusable input.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+from cuelight import __version__, audit, commands_venues
+from cuelight.cli_common import Context, Result, add_command
+from cuelight.db import SCHEMA_VERSION, connect, default_db_path
+from cuelight.errors import CuelightError
+from cuelight.render import table
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Build the full argument parser."""
+    parser = argparse.ArgumentParser(
+        prog="cuelight",
+        description="Performing-arts venue and live-production operations.",
+    )
+    parser.add_argument("--version", action="version", version=f"cuelight {__version__}")
+    parser.add_argument("--db", default=None, help="database file (default: ~/.cuelight)")
+    parser.add_argument("--actor", default=None, help="who is acting (required to mutate)")
+    parser.add_argument("--json", action="store_true", help="emit JSON instead of text")
+    subparsers = parser.add_subparsers(dest="command", metavar="COMMAND")
+
+    add_command(subparsers, "init", "Create/migrate the database and report its state", _init)
+    audit_cmd = add_command(subparsers, "audit", "Show the audit trail", _audit)
+    audit_cmd.add_argument("--entity")
+    audit_cmd.add_argument("--entity-id", type=int)
+    audit_cmd.add_argument("--actor-filter", dest="actor_filter")
+    audit_cmd.add_argument("--limit", type=int, default=50)
+
+    commands_venues.register(subparsers)
+    return parser
+
+
+def _init(ctx: Context, _args: argparse.Namespace) -> Result:
+    data: dict[str, Any] = {"version": __version__, "schema_version": SCHEMA_VERSION}
+    return Result(data, f"Cuelight {__version__} ready (schema {SCHEMA_VERSION}).")
+
+
+def _audit(ctx: Context, args: argparse.Namespace) -> Result:
+    rows = audit.list_audit(
+        ctx.conn,
+        entity=args.entity,
+        entity_id=args.entity_id,
+        actor=args.actor_filter,
+        limit=args.limit,
+    )
+    text = table(
+        rows,
+        [
+            ("id", "ID"),
+            ("created_at", "When"),
+            ("actor", "Actor"),
+            ("action", "Action"),
+            ("entity", "Entity"),
+            ("entity_id", "Entity ID"),
+        ],
+    )
+    return Result(rows, text)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run the CLI and return the process exit code."""
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    handler = getattr(args, "handler", None)
+    if handler is None:
+        parser.print_help()
+        return 2
+    db_path = Path(args.db) if args.db else default_db_path()
+    try:
+        conn = connect(db_path)
+    except CuelightError as exc:
+        return _report_error(exc, json_output=bool(args.json))
+    try:
+        ctx = Context(conn=conn, actor=args.actor, json_output=bool(args.json))
+        result: Result = handler(ctx, args)
+    except CuelightError as exc:
+        return _report_error(exc, json_output=bool(args.json))
+    finally:
+        conn.close()
+    if args.json:
+        print(json.dumps(result.data, indent=2, sort_keys=True, default=str))
+    else:
+        print(result.text)
+    return result.exit_code
+
+
+def _report_error(exc: CuelightError, *, json_output: bool) -> int:
+    if json_output:
+        print(json.dumps(exc.as_dict(), indent=2, sort_keys=True))
+    else:
+        print(f"error [{exc.code}]: {exc.message}", file=sys.stderr)
+    return exc.exit_code
