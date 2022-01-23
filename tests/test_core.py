@@ -1,0 +1,112 @@
+"""Core helpers: validation, money, rendering, migrations, audit."""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+import stat
+from pathlib import Path
+
+import pytest
+
+from cuelight import audit
+from cuelight.db import SCHEMA_VERSION, connect, current_version
+from cuelight.errors import ValidationError
+from cuelight.render import key_values, table
+from cuelight.validation import (
+    apply_bp,
+    clean_email,
+    format_bp,
+    format_cents,
+    parse_cents,
+    parse_date,
+    parse_datetime,
+    parse_percent_bp,
+    parse_time,
+    require_actor,
+)
+
+
+def test_money_round_trip() -> None:
+    assert parse_cents("12") == 1200
+    assert parse_cents("12.5") == 1250
+    assert parse_cents("$0.99") == 99
+    assert format_cents(1250) == "$12.50"
+    assert format_cents(-99) == "-$0.99"
+    for bad in ("-1", "1.234", "1,000", "abc", ""):
+        with pytest.raises(ValidationError):
+            parse_cents(bad)
+
+
+def test_percent_bp() -> None:
+    assert parse_percent_bp("7.5") == 750
+    assert parse_percent_bp("10%") == 1000
+    assert format_bp(750) == "7.50%"
+    assert apply_bp(1000, 750) == 75
+    assert apply_bp(333, 1000) == 33
+    with pytest.raises(ValidationError):
+        parse_percent_bp("101")
+
+
+def test_dates_and_times() -> None:
+    assert parse_date("2026-12-24").day == 24
+    assert parse_time("19:30").hour == 19
+    assert parse_datetime("2026-12-24 19:30").minute == 30
+    with pytest.raises(ValidationError):
+        parse_date("24/12/2026")
+    with pytest.raises(ValidationError):
+        parse_datetime("2026-12-24T19:30+02:00")
+
+
+def test_email_and_actor() -> None:
+    assert clean_email(" Sam@Example.COM ") == "sam@example.com"
+    with pytest.raises(ValidationError):
+        clean_email("not-an-email")
+    assert require_actor(" Sam ") == "Sam"
+    with pytest.raises(ValidationError):
+        require_actor(None)
+    with pytest.raises(ValidationError):
+        require_actor("   ")
+
+
+def test_render_table_and_key_values() -> None:
+    assert table([], [("a", "A")]) == "(none)"
+    text = table(
+        [{"code": "GRAND", "seats": 10, "open": True, "note": None}],
+        [("code", "Code"), ("seats", "Seats"), ("open", "Open"), ("note", "Note")],
+    )
+    assert "GRAND" in text and "yes" in text and "-" in text
+    kv = key_values({"code": "GRAND", "city": ""}, [("code", "Code"), ("city", "City")])
+    assert "GRAND" in kv
+
+
+def test_database_file_permissions_and_migration(tmp_path: Path) -> None:
+    path = tmp_path / "nested" / "house.db"
+    conn = connect(path)
+    try:
+        assert current_version(conn) == SCHEMA_VERSION
+        mode = stat.S_IMODE(os.stat(path).st_mode)
+        assert mode == 0o600
+    finally:
+        conn.close()
+    # Reopening is a no-op migration.
+    conn = connect(path)
+    try:
+        assert current_version(conn) == SCHEMA_VERSION
+    finally:
+        conn.close()
+
+
+def test_audit_trail(conn: sqlite3.Connection) -> None:
+    from cuelight import venues
+    from cuelight.db import mutate
+
+    with mutate(conn):
+        audit.record(conn, "Sam", "test.event", "venue", 1, {"k": "v"})
+    venues.add_venue(conn, "Sam", code="grand", name="Grand")
+    rows = audit.list_audit(conn)
+    assert rows[0]["action"] == "venue.add"
+    assert rows[1]["detail"] == {"k": "v"}
+    filtered = audit.list_audit(conn, entity="venue", actor="Sam")
+    assert len(filtered) == 2
+    assert audit.list_audit(conn, actor="Nobody") == []
