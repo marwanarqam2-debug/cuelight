@@ -103,6 +103,88 @@ MIGRATIONS: list[tuple[int, str]] = [
         CREATE INDEX idx_seats_section ON seats (section_id, status);
         """,
     ),
+    (
+        2,
+        """
+        CREATE TABLE seasons (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            starts_on TEXT NOT NULL,
+            ends_on TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'planning'
+                CHECK (status IN ('planning', 'announced', 'active', 'closed')),
+            CHECK (ends_on >= starts_on)
+        );
+
+        CREATE TABLE productions (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL,
+            season_id INTEGER REFERENCES seasons (id),
+            stage_id INTEGER REFERENCES stages (id),
+            genre TEXT NOT NULL DEFAULT '',
+            synopsis TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'proposed'
+                CHECK (status IN ('proposed', 'approved', 'casting', 'rehearsing',
+                                  'tech', 'previews', 'running', 'closed',
+                                  'cancelled')),
+            runtime_minutes INTEGER NOT NULL DEFAULT 0
+                CHECK (runtime_minutes >= 0),
+            intervals INTEGER NOT NULL DEFAULT 0 CHECK (intervals >= 0),
+            age_guidance TEXT NOT NULL DEFAULT '',
+            opens_on TEXT,
+            closes_on TEXT,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK (closes_on IS NULL OR opens_on IS NULL OR closes_on >= opens_on)
+        );
+        CREATE INDEX idx_productions_season ON productions (season_id);
+        CREATE INDEX idx_productions_stage ON productions (stage_id, status);
+
+        CREATE TABLE acts (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            act_number INTEGER NOT NULL CHECK (act_number >= 1),
+            title TEXT NOT NULL DEFAULT '',
+            UNIQUE (production_id, act_number)
+        );
+
+        CREATE TABLE scenes (
+            id INTEGER PRIMARY KEY,
+            act_id INTEGER NOT NULL REFERENCES acts (id),
+            scene_number INTEGER NOT NULL CHECK (scene_number >= 1),
+            title TEXT NOT NULL DEFAULT '',
+            location TEXT NOT NULL DEFAULT '',
+            synopsis TEXT NOT NULL DEFAULT '',
+            pages INTEGER NOT NULL DEFAULT 0 CHECK (pages >= 0),
+            est_minutes INTEGER NOT NULL DEFAULT 0 CHECK (est_minutes >= 0),
+            UNIQUE (act_id, scene_number)
+        );
+        CREATE INDEX idx_scenes_act ON scenes (act_id);
+
+        CREATE TABLE roles (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            code TEXT NOT NULL,
+            name TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            age_min INTEGER CHECK (age_min IS NULL OR age_min >= 0),
+            age_max INTEGER CHECK (age_max IS NULL OR age_max >= 0),
+            requires_singing INTEGER NOT NULL DEFAULT 0
+                CHECK (requires_singing IN (0, 1)),
+            requires_dancing INTEGER NOT NULL DEFAULT 0
+                CHECK (requires_dancing IN (0, 1)),
+            is_ensemble INTEGER NOT NULL DEFAULT 0 CHECK (is_ensemble IN (0, 1)),
+            understudy_required INTEGER NOT NULL DEFAULT 0
+                CHECK (understudy_required IN (0, 1)),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'cut')),
+            UNIQUE (production_id, code),
+            CHECK (age_max IS NULL OR age_min IS NULL OR age_max >= age_min)
+        );
+        CREATE INDEX idx_roles_production ON roles (production_id, status);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
