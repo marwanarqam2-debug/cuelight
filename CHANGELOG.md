@@ -2,6 +2,18 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.2.0
+
+- Seasons with forward-only lifecycle; a season cannot close with live
+  productions and closed seasons refuse new productions.
+- Productions with a lifecycle state machine (proposed to closed, with
+  cancellation and tech/preview fallbacks), season date containment, and
+  stage assignment guards (open venue, active stage, fixed once running).
+- Scripts: acts and scenes with page/minute estimates and roll-ups
+  against the advertised runtime.
+- Roles with casting requirements (age range, singing, dancing,
+  ensemble, understudy required); roles are cut, never deleted.
+
 ## 0.1.0
 
 - Project scaffold: stdlib-only Python package, SQLite storage with

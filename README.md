@@ -43,10 +43,15 @@ command for machine-readable output.
 | `stage` | stages within a venue, with licensed capacity |
 | `section` | seating sections (stalls, circle, balcony, box, ...) |
 | `seat` | physical seats, generated row by row with accessibility flags |
+| `season` | seasons with forward-only lifecycle |
+| `production` | productions and their lifecycle state machine |
+| `script` | acts and scenes with page/minute roll-ups |
+| `role` | characters with casting requirements |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
-See [docs/venues.md](docs/venues.md) for the seating-plan rules.
+See [docs/venues.md](docs/venues.md) for the seating-plan rules and
+[docs/productions.md](docs/productions.md) for seasons and productions.
 
 ## Development
 
