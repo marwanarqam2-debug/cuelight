@@ -185,6 +185,71 @@ MIGRATIONS: list[tuple[int, str]] = [
         CREATE INDEX idx_roles_production ON roles (production_id, status);
         """,
     ),
+    (
+        3,
+        """
+        CREATE TABLE people (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            email TEXT NOT NULL UNIQUE,
+            phone TEXT NOT NULL DEFAULT '',
+            disciplines TEXT NOT NULL DEFAULT '',
+            union_member INTEGER NOT NULL DEFAULT 0 CHECK (union_member IN (0, 1)),
+            agent_name TEXT NOT NULL DEFAULT '',
+            agent_email TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'inactive')),
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now'))
+        );
+
+        CREATE TABLE contracts (
+            id INTEGER PRIMARY KEY,
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            engagement TEXT NOT NULL
+                CHECK (engagement IN ('cast', 'crew', 'creative', 'musician',
+                                      'front_of_house')),
+            job_title TEXT NOT NULL DEFAULT '',
+            starts_on TEXT NOT NULL,
+            ends_on TEXT NOT NULL,
+            weekly_fee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (weekly_fee_cents >= 0),
+            per_performance_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (per_performance_cents >= 0),
+            exclusive INTEGER NOT NULL DEFAULT 0 CHECK (exclusive IN (0, 1)),
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'offered', 'signed', 'active',
+                                  'completed', 'terminated', 'declined')),
+            CHECK (ends_on >= starts_on)
+        );
+        CREATE INDEX idx_contracts_person ON contracts (person_id, status);
+        CREATE INDEX idx_contracts_production ON contracts (production_id, status);
+
+        CREATE TABLE casting (
+            id INTEGER PRIMARY KEY,
+            role_id INTEGER NOT NULL REFERENCES roles (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            kind TEXT NOT NULL DEFAULT 'principal'
+                CHECK (kind IN ('principal', 'understudy', 'alternate', 'swing')),
+            status TEXT NOT NULL DEFAULT 'offered'
+                CHECK (status IN ('offered', 'confirmed', 'declined', 'withdrawn')),
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now'))
+        );
+        CREATE INDEX idx_casting_role ON casting (role_id, status);
+        CREATE INDEX idx_casting_person ON casting (person_id, status);
+
+        CREATE TABLE unavailability (
+            id INTEGER PRIMARY KEY,
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            starts_on TEXT NOT NULL,
+            ends_on TEXT NOT NULL,
+            reason TEXT NOT NULL DEFAULT '',
+            CHECK (ends_on >= starts_on)
+        );
+        CREATE INDEX idx_unavailability_person ON unavailability (person_id);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
