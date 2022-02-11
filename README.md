@@ -47,11 +47,16 @@ command for machine-readable output.
 | `production` | productions and their lifecycle state machine |
 | `script` | acts and scenes with page/minute roll-ups |
 | `role` | characters with casting requirements |
+| `person` | company roster by discipline |
+| `contract` | engagement contracts with fees and exclusivity |
+| `casting` | principal/understudy/alternate/swing casting and gaps |
+| `availability` | unavailability records and conflict checks |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
 See [docs/venues.md](docs/venues.md) for the seating-plan rules and
-[docs/productions.md](docs/productions.md) for seasons and productions.
+[docs/productions.md](docs/productions.md) for seasons and productions,
+and [docs/people.md](docs/people.md) for contracts and casting.
 
 ## Development
 

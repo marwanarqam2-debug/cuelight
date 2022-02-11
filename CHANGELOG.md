@@ -2,6 +2,19 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.3.0
+
+- People roster with disciplines, union flag and agent details; unique
+  email; deactivation blocked by live contracts.
+- Contracts (cast/crew/creative/musician/front-of-house) with weekly
+  and per-performance fees in integer cents, a draft-to-completed
+  lifecycle, exclusive-engagement clash checks and unavailability
+  checks at signing, and cost estimation.
+- Casting as principal/understudy/alternate/swing with confirmation
+  requiring a signed cast contract, one-principal and no-double-principal
+  rules, ensemble exceptions, and a cast list with coverage gaps.
+- Unavailability records with range conflict checks.
+
 ## 0.2.0
 
 - Seasons with forward-only lifecycle; a season cannot close with live
