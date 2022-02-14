@@ -250,6 +250,73 @@ MIGRATIONS: list[tuple[int, str]] = [
         CREATE INDEX idx_unavailability_person ON unavailability (person_id);
         """,
     ),
+    (
+        4,
+        """
+        CREATE TABLE rehearsal_rooms (
+            id INTEGER PRIMARY KEY,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            code TEXT NOT NULL,
+            name TEXT NOT NULL,
+            capacity INTEGER NOT NULL DEFAULT 0 CHECK (capacity >= 0),
+            has_piano INTEGER NOT NULL DEFAULT 0 CHECK (has_piano IN (0, 1)),
+            has_mirrors INTEGER NOT NULL DEFAULT 0 CHECK (has_mirrors IN (0, 1)),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'maintenance', 'retired')),
+            UNIQUE (venue_id, code)
+        );
+        CREATE INDEX idx_rooms_venue ON rehearsal_rooms (venue_id, status);
+
+        CREATE TABLE rehearsals (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            stage_id INTEGER REFERENCES stages (id),
+            room_id INTEGER REFERENCES rehearsal_rooms (id),
+            kind TEXT NOT NULL DEFAULT 'blocking'
+                CHECK (kind IN ('table_read', 'blocking', 'music', 'dance',
+                                'fight', 'tech', 'dress', 'understudy',
+                                'notes')),
+            title TEXT NOT NULL DEFAULT '',
+            starts_at TEXT NOT NULL,
+            ends_at TEXT NOT NULL,
+            call_minutes_before INTEGER NOT NULL DEFAULT 30
+                CHECK (call_minutes_before >= 0),
+            act_number INTEGER CHECK (act_number IS NULL OR act_number >= 1),
+            scene_number INTEGER
+                CHECK (scene_number IS NULL OR scene_number >= 1),
+            status TEXT NOT NULL DEFAULT 'scheduled'
+                CHECK (status IN ('scheduled', 'confirmed', 'completed',
+                                  'cancelled')),
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK (ends_at > starts_at),
+            CHECK (stage_id IS NOT NULL OR room_id IS NOT NULL),
+            CHECK (scene_number IS NULL OR act_number IS NOT NULL)
+        );
+        CREATE INDEX idx_rehearsals_production
+            ON rehearsals (production_id, starts_at);
+        CREATE INDEX idx_rehearsals_stage ON rehearsals (stage_id, starts_at);
+        CREATE INDEX idx_rehearsals_room ON rehearsals (room_id, starts_at);
+
+        CREATE TABLE rehearsal_calls (
+            id INTEGER PRIMARY KEY,
+            rehearsal_id INTEGER NOT NULL REFERENCES rehearsals (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            call_minutes_before INTEGER NOT NULL DEFAULT 30
+                CHECK (call_minutes_before >= 0),
+            call_at TEXT NOT NULL,
+            note TEXT NOT NULL DEFAULT '',
+            attendance TEXT NOT NULL DEFAULT 'called'
+                CHECK (attendance IN ('called', 'confirmed', 'declined',
+                                      'present', 'late', 'absent', 'excused')),
+            arrived_at TEXT,
+            UNIQUE (rehearsal_id, person_id)
+        );
+        CREATE INDEX idx_calls_person ON rehearsal_calls (person_id, call_at);
+        CREATE INDEX idx_calls_rehearsal
+            ON rehearsal_calls (rehearsal_id, attendance);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
