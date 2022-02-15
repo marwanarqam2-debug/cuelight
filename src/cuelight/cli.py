@@ -15,7 +15,14 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from cuelight import __version__, audit, commands_people, commands_productions, commands_venues
+from cuelight import (
+    __version__,
+    audit,
+    commands_people,
+    commands_productions,
+    commands_rehearsals,
+    commands_venues,
+)
 from cuelight.cli_common import Context, Result, add_command
 from cuelight.db import SCHEMA_VERSION, connect, default_db_path
 from cuelight.errors import CuelightError
@@ -44,6 +51,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands_venues.register(subparsers)
     commands_productions.register(subparsers)
     commands_people.register(subparsers)
+    commands_rehearsals.register(subparsers)
     return parser
 
 
