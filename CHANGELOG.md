@@ -2,6 +2,21 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.4.0
+
+- Rehearsal rooms per venue with capacity, piano and mirrors; a room
+  with live sessions cannot leave active service.
+- Rehearsal sessions on a stage or in a room (table read to dress),
+  with act/scene focus, space double-booking refusal (back-to-back
+  allowed), a scheduled/confirmed/completed/cancelled lifecycle, and
+  rescheduling that re-checks space and people.
+- Calls requiring engagement (signed contract covering the date or
+  confirmed casting), availability and no overlapping call, with
+  per-person call offsets and room-capacity enforcement.
+- Attendance (confirmed/declined/present/late/absent/excused) with
+  measurable lateness, call sheets, per-person agendas and a
+  per-production attendance report.
+
 ## 0.3.0
 
 - People roster with disciplines, union flag and agent details; unique

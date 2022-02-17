@@ -51,12 +51,15 @@ command for machine-readable output.
 | `contract` | engagement contracts with fees and exclusivity |
 | `casting` | principal/understudy/alternate/swing casting and gaps |
 | `availability` | unavailability records and conflict checks |
+| `room` | rehearsal rooms with capacity, piano and mirrors |
+| `rehearsal` | sessions, calls, attendance, agendas and reports |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
 See [docs/venues.md](docs/venues.md) for the seating-plan rules and
 [docs/productions.md](docs/productions.md) for seasons and productions,
-and [docs/people.md](docs/people.md) for contracts and casting.
+[docs/people.md](docs/people.md) for contracts and casting, and
+[docs/rehearsals.md](docs/rehearsals.md) for scheduling and attendance.
 
 ## Development
 
