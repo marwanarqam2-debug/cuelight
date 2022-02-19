@@ -317,6 +317,95 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON rehearsal_calls (rehearsal_id, attendance);
         """,
     ),
+    (
+        5,
+        """
+        CREATE TABLE performances (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            stage_id INTEGER NOT NULL REFERENCES stages (id),
+            starts_at TEXT NOT NULL,
+            doors_minutes_before INTEGER NOT NULL DEFAULT 45
+                CHECK (doors_minutes_before >= 0),
+            kind TEXT NOT NULL DEFAULT 'regular'
+                CHECK (kind IN ('preview', 'regular', 'matinee', 'opening',
+                                'press', 'charity', 'relaxed')),
+            capacity INTEGER NOT NULL DEFAULT 0 CHECK (capacity >= 0),
+            status TEXT NOT NULL DEFAULT 'scheduled'
+                CHECK (status IN ('scheduled', 'on_sale', 'performed',
+                                  'cancelled', 'postponed')),
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            UNIQUE (production_id, starts_at)
+        );
+        CREATE INDEX idx_performances_production
+            ON performances (production_id, starts_at);
+        CREATE INDEX idx_performances_stage
+            ON performances (stage_id, starts_at);
+
+        CREATE TABLE ticket_classes (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            code TEXT NOT NULL,
+            name TEXT NOT NULL,
+            price_cents INTEGER NOT NULL CHECK (price_cents >= 0),
+            section_id INTEGER REFERENCES seating_sections (id),
+            max_per_order INTEGER NOT NULL DEFAULT 0
+                CHECK (max_per_order >= 0),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'retired')),
+            UNIQUE (production_id, code)
+        );
+        CREATE INDEX idx_ticket_classes_production
+            ON ticket_classes (production_id, status);
+
+        CREATE TABLE orders (
+            id INTEGER PRIMARY KEY,
+            performance_id INTEGER NOT NULL REFERENCES performances (id),
+            buyer_name TEXT NOT NULL,
+            buyer_email TEXT NOT NULL DEFAULT '',
+            channel TEXT NOT NULL DEFAULT 'box_office'
+                CHECK (channel IN ('box_office', 'online', 'phone', 'group',
+                                   'comp')),
+            group_name TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'completed', 'partially_refunded',
+                                  'refunded', 'exchanged', 'cancelled')),
+            subtotal_cents INTEGER NOT NULL DEFAULT 0,
+            discount_cents INTEGER NOT NULL DEFAULT 0,
+            fee_cents INTEGER NOT NULL DEFAULT 0 CHECK (fee_cents >= 0),
+            total_cents INTEGER NOT NULL DEFAULT 0,
+            refunded_cents INTEGER NOT NULL DEFAULT 0,
+            exchanged_from_order_id INTEGER REFERENCES orders (id),
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now'))
+        );
+        CREATE INDEX idx_orders_performance ON orders (performance_id, status);
+
+        CREATE TABLE tickets (
+            id INTEGER PRIMARY KEY,
+            order_id INTEGER NOT NULL REFERENCES orders (id),
+            performance_id INTEGER NOT NULL REFERENCES performances (id),
+            seat_id INTEGER NOT NULL REFERENCES seats (id),
+            ticket_class_id INTEGER NOT NULL REFERENCES ticket_classes (id),
+            price_cents INTEGER NOT NULL CHECK (price_cents >= 0),
+            discount_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (discount_cents >= 0),
+            status TEXT NOT NULL DEFAULT 'sold'
+                CHECK (status IN ('held', 'sold', 'refunded', 'exchanged',
+                                  'expired', 'void')),
+            hold_expires_at TEXT,
+            holder_name TEXT NOT NULL DEFAULT '',
+            refunded_cents INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now'))
+        );
+        CREATE INDEX idx_tickets_performance
+            ON tickets (performance_id, status);
+        CREATE INDEX idx_tickets_order ON tickets (order_id, status);
+        CREATE UNIQUE INDEX idx_tickets_live_seat
+            ON tickets (performance_id, seat_id)
+            WHERE status IN ('held', 'sold');
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
