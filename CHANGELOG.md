@@ -2,6 +2,23 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.5.0
+
+- Performances with capacity snapshots from sellable seats, running
+  windows that cannot overlap other performances or rehearsals on the
+  stage, preview guards, and a scheduled/on-sale/performed lifecycle
+  with postponement and cancellation (full refunds including fees).
+- Ticket classes with section restrictions, per-order caps, repricing
+  that leaves sold tickets at their snapshot price, and retirement.
+- Seat-level orders: holds with expiry (lazy release plus a sweep),
+  group discounts (10% at 10+, 15% at 20+), comp rules, and
+  accessible/companion/restricted-view seat safeguards, backed by a
+  partial unique index against double-selling.
+- Refunds under a time-to-curtain policy (72h+ full, 24-72h 75%,
+  inside 24h manager override only), whole-order exchanges settling
+  the price difference, best-contiguous-seats search, house reports
+  and a run sales summary.
+
 ## 0.4.0
 
 - Rehearsal rooms per venue with capacity, piano and mirrors; a room
