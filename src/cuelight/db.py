@@ -406,6 +406,126 @@ MIGRATIONS: list[tuple[int, str]] = [
             WHERE status IN ('held', 'sold');
         """,
     ),
+    (
+        6,
+        """
+        CREATE TABLE stock_items (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            kind TEXT NOT NULL CHECK (kind IN ('prop', 'costume')),
+            name TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            category TEXT NOT NULL DEFAULT '',
+            size_label TEXT NOT NULL DEFAULT '',
+            chest_cm INTEGER CHECK (chest_cm IS NULL OR chest_cm >= 0),
+            waist_cm INTEGER CHECK (waist_cm IS NULL OR waist_cm >= 0),
+            hip_cm INTEGER CHECK (hip_cm IS NULL OR hip_cm >= 0),
+            inseam_cm INTEGER CHECK (inseam_cm IS NULL OR inseam_cm >= 0),
+            condition TEXT NOT NULL DEFAULT 'good'
+                CHECK (condition IN ('excellent', 'good', 'fair', 'damaged')),
+            status TEXT NOT NULL DEFAULT 'available'
+                CHECK (status IN ('available', 'assigned', 'fitting',
+                                  'laundry', 'maintenance', 'checked_out',
+                                  'lost', 'retired')),
+            replacement_value_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (replacement_value_cents >= 0),
+            location TEXT NOT NULL DEFAULT '',
+            wears_since_laundry INTEGER NOT NULL DEFAULT 0
+                CHECK (wears_since_laundry >= 0),
+            laundry_after_wears INTEGER NOT NULL DEFAULT 3
+                CHECK (laundry_after_wears >= 1),
+            last_laundered_on TEXT,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now'))
+        );
+        CREATE INDEX idx_stock_kind_status ON stock_items (kind, status);
+
+        CREATE TABLE stock_assignments (
+            id INTEGER PRIMARY KEY,
+            item_id INTEGER NOT NULL REFERENCES stock_items (id),
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            role_id INTEGER REFERENCES roles (id),
+            person_id INTEGER REFERENCES people (id),
+            assigned_on TEXT NOT NULL,
+            due_back_on TEXT,
+            returned_on TEXT,
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'returned')),
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (due_back_on IS NULL OR due_back_on >= assigned_on),
+            CHECK (returned_on IS NULL OR returned_on >= assigned_on)
+        );
+        CREATE INDEX idx_assignments_item ON stock_assignments (item_id, status);
+        CREATE INDEX idx_assignments_production
+            ON stock_assignments (production_id, status);
+        CREATE UNIQUE INDEX idx_assignments_one_active
+            ON stock_assignments (item_id) WHERE status = 'active';
+
+        CREATE TABLE fittings (
+            id INTEGER PRIMARY KEY,
+            item_id INTEGER NOT NULL REFERENCES stock_items (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            production_id INTEGER REFERENCES productions (id),
+            scheduled_at TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'scheduled'
+                CHECK (status IN ('scheduled', 'completed', 'cancelled',
+                                  'no_show')),
+            chest_cm INTEGER CHECK (chest_cm IS NULL OR chest_cm >= 0),
+            waist_cm INTEGER CHECK (waist_cm IS NULL OR waist_cm >= 0),
+            hip_cm INTEGER CHECK (hip_cm IS NULL OR hip_cm >= 0),
+            fit_result TEXT
+                CHECK (fit_result IS NULL OR fit_result IN
+                    ('perfect', 'alteration_needed', 'too_small', 'too_large')),
+            alteration_notes TEXT NOT NULL DEFAULT '',
+            alteration_cost_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (alteration_cost_cents >= 0),
+            completed_at TEXT
+        );
+        CREATE INDEX idx_fittings_item ON fittings (item_id, status);
+        CREATE INDEX idx_fittings_person ON fittings (person_id, scheduled_at);
+
+        CREATE TABLE care_events (
+            id INTEGER PRIMARY KEY,
+            item_id INTEGER NOT NULL REFERENCES stock_items (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('laundry', 'repair', 'alteration', 'cleaning',
+                                'inspection')),
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'done', 'cancelled')),
+            started_on TEXT NOT NULL,
+            finished_on TEXT,
+            cost_cents INTEGER NOT NULL DEFAULT 0 CHECK (cost_cents >= 0),
+            condition_after TEXT
+                CHECK (condition_after IS NULL OR condition_after IN
+                    ('excellent', 'good', 'fair', 'damaged')),
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (finished_on IS NULL OR finished_on >= started_on)
+        );
+        CREATE INDEX idx_care_item ON care_events (item_id, status);
+
+        CREATE TABLE stock_checkouts (
+            id INTEGER PRIMARY KEY,
+            item_id INTEGER NOT NULL REFERENCES stock_items (id),
+            performance_id INTEGER NOT NULL REFERENCES performances (id),
+            person_id INTEGER REFERENCES people (id),
+            checked_out_at TEXT NOT NULL,
+            due_back_at TEXT NOT NULL,
+            returned_at TEXT,
+            condition_on_return TEXT
+                CHECK (condition_on_return IS NULL OR condition_on_return IN
+                    ('excellent', 'good', 'fair', 'damaged', 'lost')),
+            charge_cents INTEGER NOT NULL DEFAULT 0 CHECK (charge_cents >= 0),
+            status TEXT NOT NULL DEFAULT 'out'
+                CHECK (status IN ('out', 'returned', 'lost')),
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (due_back_at >= checked_out_at)
+        );
+        CREATE INDEX idx_checkouts_item ON stock_checkouts (item_id, status);
+        CREATE INDEX idx_checkouts_performance
+            ON stock_checkouts (performance_id, status);
+        CREATE UNIQUE INDEX idx_checkouts_one_out
+            ON stock_checkouts (item_id) WHERE status = 'out';
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
