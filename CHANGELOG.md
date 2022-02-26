@@ -2,6 +2,25 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.6.0
+
+- Props and costume stock in one register: costumes with size and
+  body measurements plus a laundry cycle, props with category and
+  condition, replacement values and locations. Item status is an
+  event-driven state machine; working states cannot be set directly.
+- Assignments to a production (role/person optional, one active per
+  item), with fit-aware refusal and return flows into laundry or
+  repair.
+- Costume fittings with measurement-based fit assessment
+  (too small/large/perfect), double-booking refusal, and alteration
+  tickets at quoted cost.
+- Care events (laundry, repair, alteration, cleaning, inspection)
+  with costs; finishing laundry resets the wear counter.
+- Performance checkouts/check-ins: wear counting to the laundry
+  threshold, damage charges at 25% of replacement value, loss at
+  full value closing the assignment, plus overdue, charges and stock
+  reports.
+
 ## 0.5.0
 
 - Performances with capacity snapshots from sellable seats, running
