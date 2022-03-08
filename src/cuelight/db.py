@@ -526,6 +526,68 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON stock_checkouts (item_id) WHERE status = 'out';
         """,
     ),
+    (
+        7,
+        """
+        CREATE TABLE cue_lists (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            department TEXT NOT NULL
+                CHECK (department IN ('lighting', 'sound', 'fly', 'stage',
+                                      'video', 'automation', 'pyro')),
+            name TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'locked', 'archived')),
+            revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            UNIQUE (production_id, department, name)
+        );
+        CREATE INDEX idx_cue_lists_production
+            ON cue_lists (production_id, department, status);
+
+        CREATE TABLE cues (
+            id INTEGER PRIMARY KEY,
+            cue_list_id INTEGER NOT NULL REFERENCES cue_lists (id),
+            number_tenths INTEGER NOT NULL CHECK (number_tenths >= 1),
+            label TEXT NOT NULL,
+            act_number INTEGER CHECK (act_number IS NULL OR act_number >= 1),
+            scene_number INTEGER
+                CHECK (scene_number IS NULL OR scene_number >= 1),
+            trigger_kind TEXT NOT NULL DEFAULT 'manual'
+                CHECK (trigger_kind IN ('manual', 'auto_follow', 'timecode')),
+            follow_seconds INTEGER NOT NULL DEFAULT 0
+                CHECK (follow_seconds >= 0),
+            timecode TEXT NOT NULL DEFAULT '',
+            fade_seconds INTEGER NOT NULL DEFAULT 0 CHECK (fade_seconds >= 0),
+            warn_seconds INTEGER NOT NULL DEFAULT 30 CHECK (warn_seconds >= 0),
+            standby_text TEXT NOT NULL DEFAULT '',
+            description TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'cut')),
+            CHECK (scene_number IS NULL OR act_number IS NOT NULL),
+            CHECK (trigger_kind != 'auto_follow' OR follow_seconds > 0),
+            CHECK (trigger_kind != 'timecode' OR timecode != '')
+        );
+        CREATE INDEX idx_cues_list ON cues (cue_list_id, status, number_tenths);
+        CREATE UNIQUE INDEX idx_cues_live_number
+            ON cues (cue_list_id, number_tenths) WHERE status = 'active';
+
+        CREATE TABLE cue_executions (
+            id INTEGER PRIMARY KEY,
+            performance_id INTEGER NOT NULL REFERENCES performances (id),
+            cue_id INTEGER NOT NULL REFERENCES cues (id),
+            executed_at TEXT NOT NULL,
+            result TEXT NOT NULL DEFAULT 'go'
+                CHECK (result IN ('go', 'late', 'missed', 'held')),
+            called_by TEXT NOT NULL DEFAULT '',
+            note TEXT NOT NULL DEFAULT '',
+            UNIQUE (performance_id, cue_id)
+        );
+        CREATE INDEX idx_cue_exec_performance
+            ON cue_executions (performance_id, result);
+        CREATE INDEX idx_cue_exec_cue ON cue_executions (cue_id);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
