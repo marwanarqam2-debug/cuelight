@@ -2,6 +2,22 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.7.0
+
+- Department cue sheets (lighting, sound, fly, stage, video,
+  automation, pyro) with fractional cue numbering for tech insertions,
+  cut/reuse of numbers, sequential renumbering, and a sheet view
+  reporting gaps, unanchored cues, fade totals and the longest
+  auto-follow chain.
+- Manual, auto-follow and timecode triggers with ordering rules:
+  auto-follow cues need an earlier cue and cannot be stranded by a
+  cut; timecode cues must run in increasing order.
+- List lifecycle draft/locked/archived tied to the production
+  lifecycle (lock from tech, no unlock while running), with revision
+  bumps on lock/unlock.
+- Per-performance cue execution records (go/late/missed/held) and a
+  calling-accuracy report with problem cues.
+
 ## 0.6.0
 
 - Props and costume stock in one register: costumes with size and

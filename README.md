@@ -58,6 +58,7 @@ command for machine-readable output.
 | `order` | seat-level sales, holds, refunds and exchanges |
 | `boxoffice` | hold expiry sweep, best seats, sales summary |
 | `stock` | props/costumes: assignments, fittings, care, checkouts, charges |
+| `cue` | department cue sheets, locking, execution and calling reports |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -65,7 +66,8 @@ See [docs/venues.md](docs/venues.md) for the seating-plan rules and
 [docs/productions.md](docs/productions.md) for seasons and productions,
 [docs/people.md](docs/people.md) for contracts and casting, [docs/rehearsals.md](docs/rehearsals.md) for scheduling and attendance,
 [docs/boxoffice.md](docs/boxoffice.md) for sales, holds and refunds,
-and [docs/stock.md](docs/stock.md) for props and costumes.
+[docs/stock.md](docs/stock.md) for props and costumes, and
+[docs/cues.md](docs/cues.md) for cue sheets.
 
 ## Development
 
