@@ -588,6 +588,100 @@ MIGRATIONS: list[tuple[int, str]] = [
         CREATE INDEX idx_cue_exec_cue ON cue_executions (cue_id);
         """,
     ),
+    (
+        8,
+        """
+        CREATE TABLE licensors (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'estate'
+                CHECK (kind IN ('author', 'estate', 'publisher', 'agency',
+                                'composer', 'choreographer', 'designer')),
+            email TEXT NOT NULL DEFAULT '',
+            agent_name TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'inactive')),
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now'))
+        );
+
+        CREATE TABLE licences (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            licensor_id INTEGER NOT NULL REFERENCES licensors (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('play', 'musical_book', 'music', 'lyrics',
+                                'choreography', 'design', 'translation')),
+            territory TEXT NOT NULL DEFAULT '',
+            starts_on TEXT NOT NULL,
+            ends_on TEXT NOT NULL,
+            royalty_bp INTEGER NOT NULL DEFAULT 0
+                CHECK (royalty_bp BETWEEN 0 AND 10000),
+            minimum_per_performance_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (minimum_per_performance_cents >= 0),
+            advance_cents INTEGER NOT NULL DEFAULT 0 CHECK (advance_cents >= 0),
+            max_performances INTEGER
+                CHECK (max_performances IS NULL OR max_performances >= 1),
+            exclusive INTEGER NOT NULL DEFAULT 1 CHECK (exclusive IN (0, 1)),
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'active', 'expired', 'terminated')),
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (ends_on >= starts_on)
+        );
+        CREATE INDEX idx_licences_production
+            ON licences (production_id, kind, status);
+        CREATE INDEX idx_licences_licensor ON licences (licensor_id, status);
+
+        CREATE TABLE royalty_statements (
+            id INTEGER PRIMARY KEY,
+            licence_id INTEGER NOT NULL REFERENCES licences (id),
+            period_start TEXT NOT NULL,
+            period_end TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'issued', 'paid', 'void')),
+            performances_count INTEGER NOT NULL DEFAULT 0
+                CHECK (performances_count >= 0),
+            gross_cents INTEGER NOT NULL DEFAULT 0,
+            royalty_cents INTEGER NOT NULL DEFAULT 0,
+            minimum_applied_count INTEGER NOT NULL DEFAULT 0
+                CHECK (minimum_applied_count >= 0),
+            advance_recouped_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (advance_recouped_cents >= 0),
+            amount_due_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (amount_due_cents >= 0),
+            issued_on TEXT,
+            due_on TEXT,
+            CHECK (period_end >= period_start)
+        );
+        CREATE INDEX idx_statements_licence
+            ON royalty_statements (licence_id, status, period_start);
+
+        CREATE TABLE royalty_statement_lines (
+            id INTEGER PRIMARY KEY,
+            statement_id INTEGER NOT NULL REFERENCES royalty_statements (id),
+            performance_id INTEGER NOT NULL REFERENCES performances (id),
+            gross_cents INTEGER NOT NULL DEFAULT 0,
+            royalty_cents INTEGER NOT NULL DEFAULT 0,
+            minimum_applied INTEGER NOT NULL DEFAULT 0
+                CHECK (minimum_applied IN (0, 1)),
+            UNIQUE (statement_id, performance_id)
+        );
+        CREATE INDEX idx_statement_lines_statement
+            ON royalty_statement_lines (statement_id);
+
+        CREATE TABLE royalty_payments (
+            id INTEGER PRIMARY KEY,
+            statement_id INTEGER NOT NULL REFERENCES royalty_statements (id),
+            amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+            paid_on TEXT NOT NULL,
+            method TEXT NOT NULL DEFAULT 'transfer'
+                CHECK (method IN ('transfer', 'cheque', 'cash', 'card')),
+            reference TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_royalty_payments_statement
+            ON royalty_payments (statement_id);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
