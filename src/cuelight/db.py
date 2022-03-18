@@ -682,6 +682,83 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON royalty_payments (statement_id);
         """,
     ),
+    (
+        9,
+        """
+        CREATE TABLE subscription_plans (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('flex_pass', 'fixed_series', 'membership')),
+            season_id INTEGER REFERENCES seasons (id),
+            price_cents INTEGER NOT NULL CHECK (price_cents >= 0),
+            credits INTEGER NOT NULL DEFAULT 0 CHECK (credits >= 0),
+            discount_bp INTEGER NOT NULL DEFAULT 0
+                CHECK (discount_bp BETWEEN 0 AND 10000),
+            max_per_performance INTEGER NOT NULL DEFAULT 0
+                CHECK (max_per_performance >= 0),
+            valid_from TEXT NOT NULL,
+            valid_to TEXT NOT NULL,
+            transferable INTEGER NOT NULL DEFAULT 0
+                CHECK (transferable IN (0, 1)),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'retired')),
+            CHECK (valid_to >= valid_from),
+            CHECK (kind = 'membership' OR credits > 0)
+        );
+        CREATE INDEX idx_plans_season ON subscription_plans (season_id, status);
+
+        CREATE TABLE subscribers (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            plan_id INTEGER NOT NULL REFERENCES subscription_plans (id),
+            name TEXT NOT NULL,
+            email TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'suspended', 'expired', 'cancelled')),
+            starts_on TEXT NOT NULL,
+            ends_on TEXT NOT NULL,
+            credits_total INTEGER NOT NULL DEFAULT 0 CHECK (credits_total >= 0),
+            credits_used INTEGER NOT NULL DEFAULT 0 CHECK (credits_used >= 0),
+            paid_cents INTEGER NOT NULL DEFAULT 0 CHECK (paid_cents >= 0),
+            renewals INTEGER NOT NULL DEFAULT 0 CHECK (renewals >= 0),
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK (ends_on >= starts_on),
+            CHECK (credits_used <= credits_total)
+        );
+        CREATE INDEX idx_subscribers_plan ON subscribers (plan_id, status);
+        CREATE INDEX idx_subscribers_email ON subscribers (email, status);
+
+        CREATE TABLE credit_redemptions (
+            id INTEGER PRIMARY KEY,
+            subscriber_id INTEGER NOT NULL REFERENCES subscribers (id),
+            performance_id INTEGER NOT NULL REFERENCES performances (id),
+            order_id INTEGER REFERENCES orders (id),
+            seats INTEGER NOT NULL CHECK (seats >= 1),
+            redeemed_at TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'redeemed'
+                CHECK (status IN ('redeemed', 'cancelled', 'attended', 'no_show')),
+            note TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_redemptions_subscriber
+            ON credit_redemptions (subscriber_id, status);
+        CREATE INDEX idx_redemptions_performance
+            ON credit_redemptions (performance_id, status);
+
+        CREATE TABLE subscription_renewals (
+            id INTEGER PRIMARY KEY,
+            subscriber_id INTEGER NOT NULL REFERENCES subscribers (id),
+            renewed_on TEXT NOT NULL,
+            previous_ends_on TEXT NOT NULL,
+            new_ends_on TEXT NOT NULL,
+            credits_added INTEGER NOT NULL DEFAULT 0 CHECK (credits_added >= 0),
+            amount_cents INTEGER NOT NULL DEFAULT 0 CHECK (amount_cents >= 0)
+        );
+        CREATE INDEX idx_renewals_subscriber
+            ON subscription_renewals (subscriber_id);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
