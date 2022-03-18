@@ -59,6 +59,7 @@ command for machine-readable output.
 | `boxoffice` | hold expiry sweep, best seats, sales summary |
 | `stock` | props/costumes: assignments, fittings, care, checkouts, charges |
 | `cue` | department cue sheets, locking, execution and calling reports |
+| `rights` | licensors, licences, royalty statements and payments |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 

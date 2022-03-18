@@ -2,6 +2,21 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.8.0
+
+- Rights licensors and licences per production and right kind (play,
+  musical book, music, lyrics, choreography, design, translation) with
+  royalty rate, per-performance minimum guarantee, advance and
+  performance cap; exclusive active licences for the same right may
+  not overlap in time.
+- Royalty statements computed per performed night from net box-office
+  gross (price less discounts less refunds), greater of rate or
+  minimum, with non-overlapping periods per licence and per-line
+  detail.
+- Advance recoupment across statements, voiding that releases
+  recoupment and frees the period, partial payments with overpayment
+  refusal, cap-exceeded warnings and a production royalty report.
+
 ## 0.7.0
 
 - Department cue sheets (lighting, sound, fly, stage, video,
