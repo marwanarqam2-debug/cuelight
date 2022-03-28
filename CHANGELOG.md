@@ -2,6 +2,21 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.9.0
+
+- Subscription plans: flex passes, season fixed series and
+  memberships with price, ticket credits, member discount,
+  per-performance seat caps, validity windows and retirement.
+- Subscribers with credit snapshots, window clipping, one active
+  subscription per email per plan, and an active/suspended/expired/
+  cancelled lifecycle.
+- Credit redemption against performances with season, window, balance
+  and cap checks, optional order linkage, and pre-curtain cancellation
+  returning credits (post-curtain is a no-show).
+- Renewals extending by the plan term with credit top-up, member
+  price quotes, and a liability report (credits outstanding,
+  redemption rate, revenue, expiring subscriptions).
+
 ## 0.8.0
 
 - Rights licensors and licences per production and right kind (play,
