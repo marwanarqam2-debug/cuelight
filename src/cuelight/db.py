@@ -759,6 +759,90 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON subscription_renewals (subscriber_id);
         """,
     ),
+    (
+        10,
+        """
+        CREATE TABLE show_reports (
+            id INTEGER PRIMARY KEY,
+            performance_id INTEGER NOT NULL UNIQUE REFERENCES performances (id),
+            filed_by_person_id INTEGER REFERENCES people (id),
+            house_open_at TEXT,
+            curtain_up_at TEXT,
+            interval_start_at TEXT,
+            interval_end_at TEXT,
+            curtain_down_at TEXT,
+            audience_count INTEGER NOT NULL DEFAULT 0
+                CHECK (audience_count >= 0),
+            latecomers INTEGER NOT NULL DEFAULT 0 CHECK (latecomers >= 0),
+            walkouts INTEGER NOT NULL DEFAULT 0 CHECK (walkouts >= 0),
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'filed')),
+            summary TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            filed_at TEXT,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK ((interval_start_at IS NULL) = (interval_end_at IS NULL)),
+            CHECK (house_open_at IS NULL OR curtain_up_at IS NULL
+                   OR house_open_at <= curtain_up_at),
+            CHECK (curtain_up_at IS NULL OR interval_start_at IS NULL
+                   OR curtain_up_at <= interval_start_at),
+            CHECK (interval_start_at IS NULL OR interval_end_at IS NULL
+                   OR interval_start_at <= interval_end_at),
+            CHECK (interval_end_at IS NULL OR curtain_down_at IS NULL
+                   OR interval_end_at <= curtain_down_at),
+            CHECK (curtain_up_at IS NULL OR curtain_down_at IS NULL
+                   OR curtain_up_at <= curtain_down_at),
+            CHECK (status = 'draft' OR filed_at IS NOT NULL)
+        );
+        CREATE INDEX idx_show_reports_status ON show_reports (status);
+
+        CREATE TABLE show_incidents (
+            id INTEGER PRIMARY KEY,
+            report_id INTEGER NOT NULL REFERENCES show_reports (id),
+            occurred_at TEXT NOT NULL,
+            category TEXT NOT NULL
+                CHECK (category IN ('technical', 'medical', 'audience',
+                                    'safety', 'performance', 'other')),
+            severity TEXT NOT NULL DEFAULT 'minor'
+                CHECK (severity IN ('minor', 'major', 'critical')),
+            description TEXT NOT NULL,
+            action_taken TEXT NOT NULL DEFAULT '',
+            resolved_at TEXT,
+            follow_up_required INTEGER NOT NULL DEFAULT 0
+                CHECK (follow_up_required IN (0, 1)),
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'resolved')),
+            CHECK (resolved_at IS NULL OR resolved_at >= occurred_at),
+            CHECK ((status = 'resolved') = (resolved_at IS NOT NULL)),
+            CHECK (severity != 'critical' OR follow_up_required = 1)
+        );
+        CREATE INDEX idx_incidents_report
+            ON show_incidents (report_id, status, severity);
+
+        CREATE TABLE performance_calls (
+            id INTEGER PRIMARY KEY,
+            performance_id INTEGER NOT NULL REFERENCES performances (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            call_kind TEXT NOT NULL
+                CHECK (call_kind IN ('cast', 'crew', 'foh', 'musician')),
+            call_at TEXT NOT NULL,
+            sign_in_at TEXT,
+            sign_out_at TEXT,
+            status TEXT NOT NULL DEFAULT 'expected'
+                CHECK (status IN ('expected', 'signed_in', 'late',
+                                  'absent', 'excused')),
+            note TEXT NOT NULL DEFAULT '',
+            UNIQUE (performance_id, person_id, call_kind),
+            CHECK (sign_out_at IS NULL OR sign_in_at IS NOT NULL),
+            CHECK (sign_out_at IS NULL OR sign_out_at > sign_in_at),
+            CHECK (status NOT IN ('signed_in', 'late') OR sign_in_at IS NOT NULL)
+        );
+        CREATE INDEX idx_perf_calls_performance
+            ON performance_calls (performance_id, call_kind, status);
+        CREATE INDEX idx_perf_calls_person
+            ON performance_calls (person_id, status);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
