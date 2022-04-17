@@ -61,6 +61,7 @@ command for machine-readable output.
 | `cue` | department cue sheets, locking, execution and calling reports |
 | `rights` | licensors, licences, royalty statements and payments |
 | `subs` | flex passes, fixed series, memberships and credit redemption |
+| `show` | show reports, incidents, performance calls and reliability |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -69,7 +70,9 @@ See [docs/venues.md](docs/venues.md) for the seating-plan rules and
 [docs/people.md](docs/people.md) for contracts and casting, [docs/rehearsals.md](docs/rehearsals.md) for scheduling and attendance,
 [docs/boxoffice.md](docs/boxoffice.md) for sales, holds and refunds,
 [docs/stock.md](docs/stock.md) for props and costumes, and
-[docs/cues.md](docs/cues.md) for cue sheets.
+[docs/cues.md](docs/cues.md) for cue sheets,
+[docs/subscriptions.md](docs/subscriptions.md) for passes and memberships, and
+[docs/show.md](docs/show.md) for show reports and call sheets.
 
 ## Development
 

@@ -2,6 +2,27 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.10.0
+
+- Stage-management show reports, one per performed performance: the
+  running clock (house open, curtain, interval, curtain down) with
+  order validation, computed actual runtime, curtain delay, occupancy
+  and variance against the advertised runtime, and house counts that
+  cannot exceed capacity. Drafts can be amended; filing needs both
+  curtain times and locks the report.
+- Incidents on the report by category and severity; critical
+  incidents always require follow-up and block filing while open,
+  resolution cannot predate the incident, and follow-up resolution
+  remains possible after filing.
+- Performance call sheets generated from confirmed casting and
+  signed/active contracts covering the date, de-duplicated per person
+  and kind with per-kind call offsets (cast 90, crew 120, FOH 60,
+  musician 75 minutes), plus manual calls.
+- Sign-in with a fifteen-minute grace before a call counts as late,
+  absence only after curtain, excused calls, sign-out with worked
+  minutes, per-performance attendance summaries and per-person
+  reliability (late rate, absence rate, average lateness).
+
 ## 0.9.0
 
 - Subscription plans: flex passes, season fixed series and
