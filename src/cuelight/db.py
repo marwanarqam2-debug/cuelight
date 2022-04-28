@@ -843,6 +843,50 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON performance_calls (person_id, status);
         """,
     ),
+    (
+        11,
+        """
+        CREATE TABLE foh_shifts (
+            id INTEGER PRIMARY KEY,
+            performance_id INTEGER NOT NULL REFERENCES performances (id),
+            role TEXT NOT NULL
+                CHECK (role IN ('usher', 'box_office', 'bar', 'programmes',
+                                'cloakroom', 'house_manager', 'access_host')),
+            needed_count INTEGER NOT NULL DEFAULT 1 CHECK (needed_count >= 1),
+            starts_at TEXT NOT NULL,
+            ends_at TEXT NOT NULL,
+            hourly_rate_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (hourly_rate_cents >= 0),
+            status TEXT NOT NULL DEFAULT 'planned'
+                CHECK (status IN ('planned', 'filled', 'closed', 'cancelled')),
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (ends_at > starts_at),
+            CHECK (role != 'house_manager' OR needed_count = 1)
+        );
+        CREATE INDEX idx_foh_shifts_performance
+            ON foh_shifts (performance_id, role, status);
+        CREATE INDEX idx_foh_shifts_window ON foh_shifts (starts_at, ends_at);
+
+        CREATE TABLE foh_assignments (
+            id INTEGER PRIMARY KEY,
+            shift_id INTEGER NOT NULL REFERENCES foh_shifts (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            status TEXT NOT NULL DEFAULT 'assigned'
+                CHECK (status IN ('assigned', 'confirmed', 'declined',
+                                  'completed', 'no_show')),
+            hours_worked_minutes INTEGER
+                CHECK (hours_worked_minutes IS NULL OR hours_worked_minutes >= 0),
+            pay_cents INTEGER NOT NULL DEFAULT 0 CHECK (pay_cents >= 0),
+            note TEXT NOT NULL DEFAULT '',
+            UNIQUE (shift_id, person_id),
+            CHECK (status != 'completed' OR hours_worked_minutes IS NOT NULL)
+        );
+        CREATE INDEX idx_foh_assignments_shift
+            ON foh_assignments (shift_id, status);
+        CREATE INDEX idx_foh_assignments_person
+            ON foh_assignments (person_id, status);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
