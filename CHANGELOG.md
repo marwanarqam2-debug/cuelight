@@ -2,6 +2,23 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.11.0
+
+- Front-of-house shifts per performance by role (usher, box office,
+  bar, programmes, cloakroom, house manager, access host) with needed
+  counts and hourly rates. House-facing shifts must cover doors
+  through curtain, a house-manager shift needs exactly one person,
+  and a performance carries at most one live house-manager shift.
+- Assignments with capacity enforcement and double-booking refusal
+  across other FOH shifts, performance calls and rehearsal calls,
+  checked on assign and on confirm; declining frees the slot and a
+  declined/no-show person can be assigned again.
+- Computed pay on completion: actual minutes at the hourly rate with
+  time-and-a-half beyond the planned window, rounded half up.
+- Coverage reports per performance (needed vs confirmed per role,
+  shortfalls, missing-house-manager warnings), payroll per person
+  over a period, and an understaffed-upcoming-performances list.
+
 ## 0.10.0
 
 - Stage-management show reports, one per performed performance: the

@@ -62,6 +62,7 @@ command for machine-readable output.
 | `rights` | licensors, licences, royalty statements and payments |
 | `subs` | flex passes, fixed series, memberships and credit redemption |
 | `show` | show reports, incidents, performance calls and reliability |
+| `foh` | front-of-house shifts, assignments, coverage and payroll |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -72,7 +73,8 @@ See [docs/venues.md](docs/venues.md) for the seating-plan rules and
 [docs/stock.md](docs/stock.md) for props and costumes, and
 [docs/cues.md](docs/cues.md) for cue sheets,
 [docs/subscriptions.md](docs/subscriptions.md) for passes and memberships, and
-[docs/show.md](docs/show.md) for show reports and call sheets.
+[docs/show.md](docs/show.md) for show reports and call sheets, and
+[docs/foh.md](docs/foh.md) for front-of-house staffing.
 
 ## Development
 
