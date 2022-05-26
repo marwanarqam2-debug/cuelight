@@ -887,6 +887,96 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON foh_assignments (person_id, status);
         """,
     ),
+    (
+        12,
+        """
+        CREATE TABLE budgets (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            name TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'approved', 'locked', 'closed')),
+            contingency_bp INTEGER NOT NULL DEFAULT 0
+                CHECK (contingency_bp BETWEEN 0 AND 10000),
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now'))
+        );
+        CREATE INDEX idx_budgets_production ON budgets (production_id, status);
+
+        CREATE TABLE budget_lines (
+            id INTEGER PRIMARY KEY,
+            budget_id INTEGER NOT NULL REFERENCES budgets (id),
+            category TEXT NOT NULL
+                CHECK (category IN ('cast_fees', 'crew_fees', 'venue', 'set',
+                                    'costume', 'props', 'lighting', 'sound',
+                                    'marketing', 'royalties', 'other')),
+            description TEXT NOT NULL DEFAULT '',
+            planned_cents INTEGER NOT NULL DEFAULT 0 CHECK (planned_cents >= 0),
+            committed_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (committed_cents >= 0),
+            actual_cents INTEGER NOT NULL DEFAULT 0 CHECK (actual_cents >= 0)
+        );
+        CREATE INDEX idx_budget_lines_budget
+            ON budget_lines (budget_id, category);
+
+        CREATE TABLE invoices (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            budget_id INTEGER REFERENCES budgets (id),
+            production_id INTEGER REFERENCES productions (id),
+            payee_name TEXT NOT NULL,
+            payee_email TEXT NOT NULL DEFAULT '',
+            issued_on TEXT,
+            due_on TEXT,
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'issued', 'partially_paid',
+                                  'paid', 'overdue', 'void')),
+            tax_bp INTEGER NOT NULL DEFAULT 0
+                CHECK (tax_bp BETWEEN 0 AND 10000),
+            subtotal_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (subtotal_cents >= 0),
+            tax_cents INTEGER NOT NULL DEFAULT 0 CHECK (tax_cents >= 0),
+            total_cents INTEGER NOT NULL DEFAULT 0 CHECK (total_cents >= 0),
+            paid_cents INTEGER NOT NULL DEFAULT 0 CHECK (paid_cents >= 0),
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK (paid_cents <= total_cents),
+            CHECK (issued_on IS NULL OR due_on IS NULL OR due_on >= issued_on),
+            CHECK (status = 'draft' OR status = 'void' OR issued_on IS NOT NULL)
+        );
+        CREATE INDEX idx_invoices_status ON invoices (status, due_on);
+        CREATE INDEX idx_invoices_budget ON invoices (budget_id, status);
+        CREATE INDEX idx_invoices_production ON invoices (production_id, status);
+
+        CREATE TABLE invoice_lines (
+            id INTEGER PRIMARY KEY,
+            invoice_id INTEGER NOT NULL REFERENCES invoices (id),
+            budget_line_id INTEGER REFERENCES budget_lines (id),
+            description TEXT NOT NULL,
+            quantity INTEGER NOT NULL DEFAULT 1 CHECK (quantity >= 1),
+            unit_cents INTEGER NOT NULL CHECK (unit_cents >= 0),
+            amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0),
+            actual_posted INTEGER NOT NULL DEFAULT 0
+                CHECK (actual_posted IN (0, 1)),
+            CHECK (amount_cents = quantity * unit_cents)
+        );
+        CREATE INDEX idx_invoice_lines_invoice ON invoice_lines (invoice_id);
+        CREATE INDEX idx_invoice_lines_budget_line
+            ON invoice_lines (budget_line_id);
+
+        CREATE TABLE invoice_payments (
+            id INTEGER PRIMARY KEY,
+            invoice_id INTEGER NOT NULL REFERENCES invoices (id),
+            paid_on TEXT NOT NULL,
+            amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+            method TEXT NOT NULL DEFAULT 'transfer'
+                CHECK (method IN ('transfer', 'cheque', 'cash', 'card')),
+            reference TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_invoice_payments_invoice
+            ON invoice_payments (invoice_id, paid_on);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
