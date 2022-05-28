@@ -2,6 +2,27 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.12.0
+
+- Production budgets with category lines carrying planned, committed
+  and actual money plus a contingency percentage on the planned
+  total. Draft/approved/locked/closed lifecycle: approval freezes
+  planned amounts, locking freezes everything including new
+  invoices, and a variance report shows per-category headroom,
+  percentage spent and over-budget flags.
+- Invoices from payees, charged against a budget and/or production,
+  with quantity x unit-price lines and basis-point tax. Issuing
+  requires lines and a positive total, defaults to 30-day terms and
+  posts linked lines into budget actuals exactly once; voiding
+  before any payment reverses the posting.
+- Payments capped at the outstanding balance with partial/paid
+  transitions, an overdue sweep that sticks until settlement, and
+  an aging report (current / 1-30 / 31-60 / over 60 days).
+- Production cost summary bringing budget actuals, invoice
+  balances, royalty statement balances, contract fee estimates and
+  front-of-house payroll together as components, without
+  double-counting overlaps into a single total.
+
 ## 0.11.0
 
 - Front-of-house shifts per performance by role (usher, box office,
