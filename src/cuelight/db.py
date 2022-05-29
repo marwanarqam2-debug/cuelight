@@ -977,6 +977,100 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON invoice_payments (invoice_id, paid_on);
         """,
     ),
+    (
+        13,
+        """
+        CREATE TABLE tour_legs (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            starts_on TEXT NOT NULL,
+            ends_on TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'planned'
+                CHECK (status IN ('planned', 'confirmed', 'completed',
+                                  'cancelled')),
+            company_capacity INTEGER NOT NULL DEFAULT 0
+                CHECK (company_capacity >= 0),
+            venue_fee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (venue_fee_cents >= 0),
+            guarantee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (guarantee_cents >= 0),
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK (ends_on >= starts_on)
+        );
+        CREATE INDEX idx_tour_legs_production
+            ON tour_legs (production_id, starts_on, status);
+        CREATE INDEX idx_tour_legs_venue ON tour_legs (venue_id, starts_on);
+
+        CREATE TABLE freight_shipments (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            from_venue_id INTEGER NOT NULL REFERENCES venues (id),
+            to_venue_id INTEGER NOT NULL REFERENCES venues (id),
+            from_leg_id INTEGER REFERENCES tour_legs (id),
+            to_leg_id INTEGER REFERENCES tour_legs (id),
+            carrier TEXT NOT NULL DEFAULT '',
+            ship_on TEXT NOT NULL,
+            arrive_by TEXT,
+            shipped_on TEXT,
+            delivered_on TEXT,
+            status TEXT NOT NULL DEFAULT 'planned'
+                CHECK (status IN ('planned', 'booked', 'in_transit',
+                                  'delivered', 'cancelled')),
+            cost_cents INTEGER NOT NULL DEFAULT 0 CHECK (cost_cents >= 0),
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK (from_venue_id != to_venue_id),
+            CHECK (arrive_by IS NULL OR arrive_by >= ship_on),
+            CHECK (shipped_on IS NULL OR shipped_on >= ship_on),
+            CHECK (delivered_on IS NULL OR shipped_on IS NOT NULL),
+            CHECK (delivered_on IS NULL OR delivered_on >= shipped_on),
+            CHECK (status != 'delivered' OR delivered_on IS NOT NULL),
+            CHECK (status != 'in_transit' OR shipped_on IS NOT NULL)
+        );
+        CREATE INDEX idx_freight_production
+            ON freight_shipments (production_id, status, ship_on);
+        CREATE INDEX idx_freight_to_leg ON freight_shipments (to_leg_id, status);
+        CREATE INDEX idx_freight_from_leg
+            ON freight_shipments (from_leg_id, status);
+
+        CREATE TABLE freight_items (
+            id INTEGER PRIMARY KEY,
+            shipment_id INTEGER NOT NULL REFERENCES freight_shipments (id),
+            description TEXT NOT NULL,
+            category TEXT NOT NULL DEFAULT 'set'
+                CHECK (category IN ('set', 'props', 'costume', 'lighting',
+                                    'sound', 'backline', 'other')),
+            quantity INTEGER NOT NULL DEFAULT 1 CHECK (quantity >= 1),
+            weight_grams INTEGER NOT NULL DEFAULT 0 CHECK (weight_grams >= 0),
+            volume_litres INTEGER NOT NULL DEFAULT 0 CHECK (volume_litres >= 0),
+            fragile INTEGER NOT NULL DEFAULT 0 CHECK (fragile IN (0, 1))
+        );
+        CREATE INDEX idx_freight_items_shipment ON freight_items (shipment_id);
+
+        CREATE TABLE tour_roster (
+            id INTEGER PRIMARY KEY,
+            leg_id INTEGER NOT NULL REFERENCES tour_legs (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            role TEXT NOT NULL DEFAULT 'cast'
+                CHECK (role IN ('cast', 'crew', 'creative', 'musician',
+                                'front_of_house', 'company_manager')),
+            status TEXT NOT NULL DEFAULT 'invited'
+                CHECK (status IN ('invited', 'confirmed', 'declined',
+                                  'withdrawn')),
+            daily_allowance_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (daily_allowance_cents >= 0),
+            accommodation TEXT NOT NULL DEFAULT '',
+            note TEXT NOT NULL DEFAULT '',
+            UNIQUE (leg_id, person_id)
+        );
+        CREATE INDEX idx_tour_roster_leg ON tour_roster (leg_id, status);
+        CREATE INDEX idx_tour_roster_person ON tour_roster (person_id, status);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
