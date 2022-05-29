@@ -29,6 +29,7 @@ from cuelight import (
     commands_show,
     commands_stock,
     commands_subscriptions,
+    commands_touring,
     commands_venues,
 )
 from cuelight.cli_common import Context, Result, add_command
@@ -68,6 +69,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands_show.register(subparsers)
     commands_foh.register(subparsers)
     commands_finance.register(subparsers)
+    commands_touring.register(subparsers)
     return parser
 
 
