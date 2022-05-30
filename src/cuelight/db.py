@@ -1071,6 +1071,27 @@ MIGRATIONS: list[tuple[int, str]] = [
         CREATE INDEX idx_tour_roster_person ON tour_roster (person_id, status);
         """,
     ),
+    (
+        14,
+        """
+        CREATE TABLE data_transfer_runs (
+            id INTEGER PRIMARY KEY,
+            kind TEXT NOT NULL CHECK (kind IN ('export', 'import', 'backup')),
+            actor TEXT NOT NULL,
+            format_version INTEGER NOT NULL DEFAULT 1 CHECK (format_version >= 1),
+            schema_version INTEGER NOT NULL CHECK (schema_version >= 1),
+            conflict_policy TEXT
+                CHECK (conflict_policy IS NULL
+                       OR conflict_policy IN ('skip', 'fail')),
+            dry_run INTEGER NOT NULL DEFAULT 0 CHECK (dry_run IN (0, 1)),
+            table_counts TEXT NOT NULL DEFAULT '{}',
+            detail TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now'))
+        );
+        CREATE INDEX idx_transfer_runs_kind
+            ON data_transfer_runs (kind, created_at);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
