@@ -2,6 +2,26 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.13.0
+
+- Touring legs: a production visiting a venue over a date range with
+  venue fee, guarantee and company capacity. Legs of one production
+  cannot overlap, the venue must be open, only planned legs reschedule
+  (re-checking roster conflicts), and a leg cannot cancel under
+  in-transit freight or complete with inbound freight undelivered.
+- Freight shipments between venues, optionally tied to the leg they
+  leave and the leg they serve (production and venue must agree, due
+  no later than the leg opens). Items carry quantity, weight, volume
+  and fragility; booking needs items and a carrier, delivery cannot
+  predate shipping, late deliveries are flagged, and in-transit
+  freight cannot be cancelled.
+- Company rosters per leg with daily allowances: capacity, other tour
+  legs, unavailability and other productions' rehearsal/performance
+  calls are all checked on assignment and re-invite. Per-leg cost
+  (venue fee + inbound freight + confirmed allowances) against the
+  guarantee, and a whole-tour summary with cities, days, peak company
+  and freight weight/volume.
+
 ## 0.12.0
 
 - Production budgets with category lines carrying planned, committed
