@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from datetime import timedelta
 from typing import Any
 
 from cuelight.db import rows_list
+from cuelight.validation import parse_date, parse_datetime
 
 
 def record(
@@ -30,15 +32,41 @@ def record(
     )
 
 
+def _bound(value: str, field: str, *, upper: bool) -> tuple[str, str]:
+    """Normalise a date/datetime filter bound to (operator, timestamp).
+
+    A bare date covers the whole day: ``since`` starts at its midnight,
+    ``until`` ends at the next midnight (exclusive). A datetime is taken
+    at minute precision, inclusive at both ends.
+    """
+    text = value.strip()
+    if len(text) == 10:
+        day = parse_date(text, field)
+        if upper:
+            return "<", f"{(day + timedelta(days=1)).isoformat()}T00:00:00"
+        return ">=", f"{day.isoformat()}T00:00:00"
+    moment = parse_datetime(text, field)
+    if upper:
+        return "<=", moment.strftime("%Y-%m-%dT%H:%M:59")
+    return ">=", moment.strftime("%Y-%m-%dT%H:%M:00")
+
+
 def list_audit(
     conn: sqlite3.Connection,
     *,
     entity: str | None = None,
     entity_id: int | None = None,
     actor: str | None = None,
+    action: str | None = None,
+    since: str | None = None,
+    until: str | None = None,
     limit: int = 50,
 ) -> list[dict[str, Any]]:
-    """Return the most recent audit rows, newest first."""
+    """Return the most recent audit rows, newest first, optionally filtered.
+
+    ``action`` matches a prefix, so ``finance.`` finds every finance
+    action. ``since``/``until`` accept a date (whole day) or a datetime.
+    """
     clauses: list[str] = []
     params: list[Any] = []
     if entity is not None:
@@ -50,6 +78,18 @@ def list_audit(
     if actor is not None:
         clauses.append("actor = ?")
         params.append(actor)
+    if action is not None:
+        clauses.append("action LIKE ? ESCAPE '\\'")
+        escaped = action.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        params.append(escaped + "%")
+    if since is not None:
+        operator, stamp = _bound(since, "since", upper=False)
+        clauses.append(f"created_at {operator} ?")
+        params.append(stamp)
+    if until is not None:
+        operator, stamp = _bound(until, "until", upper=True)
+        clauses.append(f"created_at {operator} ?")
+        params.append(stamp)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     params.append(max(1, min(limit, 500)))
     rows = conn.execute(

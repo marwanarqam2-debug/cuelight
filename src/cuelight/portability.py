@@ -1,0 +1,548 @@
+"""Data portability and the house digest.
+
+**Export** writes every domain table to one JSON document, in foreign
+key order, with row ids preserved. The audit trail, schema metadata
+and transfer log are deliberately excluded: an export is the house's
+data, not its history. **Import** validates the whole document before
+touching the database (format marker, known tables and columns, scalar
+values, unique ids), then inserts in the same FK order inside one
+transaction. Rows whose id already exists are either skipped or refuse
+the whole import, per the conflict policy; ``dry_run`` performs the
+real inserts and rolls them back, so its counts are exact. Every real
+export, import and backup is recorded in ``data_transfer_runs`` and the
+audit trail.
+
+**Backup** uses SQLite's online backup into a fresh ``0600`` file,
+refuses to overwrite, and verifies the copy with ``integrity_check``
+before reporting success.
+
+**Digest** is the morning report: performances coming up, front of
+house cover that is short, invoices already overdue, and rights
+licences and contracts expiring inside a window.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+from datetime import date, timedelta
+from pathlib import Path
+from typing import Any
+
+from cuelight import audit, foh
+from cuelight.db import SCHEMA_VERSION, mutate, rows_list
+from cuelight.errors import ConflictError, ValidationError
+from cuelight.validation import bounded_int, parse_date
+
+FORMAT = "cuelight-export"
+FORMAT_VERSION = 1
+CONFLICT_POLICIES = ("skip", "fail")
+
+# Every domain table, parents before children, so an import can insert
+# in this order with foreign keys on. Audit/schema/transfer tables are
+# excluded by design.
+EXPORT_TABLES: tuple[str, ...] = (
+    "venues",
+    "stages",
+    "seating_sections",
+    "seats",
+    "seasons",
+    "productions",
+    "acts",
+    "scenes",
+    "roles",
+    "people",
+    "contracts",
+    "casting",
+    "unavailability",
+    "rehearsal_rooms",
+    "rehearsals",
+    "rehearsal_calls",
+    "performances",
+    "ticket_classes",
+    "orders",
+    "tickets",
+    "stock_items",
+    "stock_assignments",
+    "fittings",
+    "care_events",
+    "stock_checkouts",
+    "cue_lists",
+    "cues",
+    "cue_executions",
+    "licensors",
+    "licences",
+    "royalty_statements",
+    "royalty_statement_lines",
+    "royalty_payments",
+    "subscription_plans",
+    "subscribers",
+    "credit_redemptions",
+    "subscription_renewals",
+    "show_reports",
+    "show_incidents",
+    "performance_calls",
+    "foh_shifts",
+    "foh_assignments",
+    "budgets",
+    "budget_lines",
+    "invoices",
+    "invoice_lines",
+    "invoice_payments",
+    "tour_legs",
+    "freight_shipments",
+    "freight_items",
+    "tour_roster",
+)
+
+
+class _DryRunRollback(Exception):
+    """Internal control flow: roll the import transaction back."""
+
+
+def _columns(conn: sqlite3.Connection, table: str) -> list[str]:
+    return [str(row["name"]) for row in conn.execute(f"PRAGMA table_info({table})").fetchall()]
+
+
+def _record_run(
+    conn: sqlite3.Connection,
+    actor: str,
+    kind: str,
+    *,
+    counts: dict[str, int],
+    conflict_policy: str | None = None,
+    detail: dict[str, Any] | None = None,
+) -> int:
+    """Insert a transfer-run row plus its audit row; call inside mutate."""
+    cursor = conn.execute(
+        "INSERT INTO data_transfer_runs (kind, actor, format_version, schema_version,"
+        " conflict_policy, dry_run, table_counts, detail) VALUES (?, ?, ?, ?, ?, 0, ?, ?)",
+        (
+            kind,
+            actor,
+            FORMAT_VERSION,
+            SCHEMA_VERSION,
+            conflict_policy,
+            json.dumps(counts, sort_keys=True),
+            json.dumps(detail or {}, sort_keys=True),
+        ),
+    )
+    run_id = int(cursor.lastrowid or 0)
+    audit.record(conn, actor, f"data.{kind}", "data_transfer_run", run_id, detail or {})
+    return run_id
+
+
+def list_runs(conn: sqlite3.Connection, *, limit: int = 20) -> list[dict[str, Any]]:
+    """Recent export/import/backup runs, newest first."""
+    bounded_int(limit, "limit", minimum=1, maximum=500)
+    rows = rows_list(
+        conn.execute(
+            "SELECT * FROM data_transfer_runs ORDER BY id DESC LIMIT ?", (limit,)
+        ).fetchall()
+    )
+    for row in rows:
+        row["table_counts"] = json.loads(str(row["table_counts"]))
+        row["detail"] = json.loads(str(row["detail"]))
+    return rows
+
+
+# ------------------------------------------------------------------- export
+
+
+def build_export(conn: sqlite3.Connection) -> dict[str, Any]:
+    """Build the export document for the current database."""
+    tables: dict[str, list[dict[str, Any]]] = {}
+    for table in EXPORT_TABLES:
+        tables[table] = rows_list(conn.execute(f"SELECT * FROM {table} ORDER BY id").fetchall())
+    return {
+        "format": FORMAT,
+        "format_version": FORMAT_VERSION,
+        "schema_version": SCHEMA_VERSION,
+        "counts": {table: len(rows) for table, rows in tables.items()},
+        "tables": tables,
+    }
+
+
+def export_to_file(
+    conn: sqlite3.Connection, actor: str, path: Path, *, force: bool = False
+) -> dict[str, Any]:
+    """Write the export JSON to ``path`` (0600, no overwrite unless forced)."""
+    if path.exists() and not force:
+        raise ConflictError(f"{path} already exists; pass --force to replace", code="file_exists")
+    document = build_export(conn)
+    text = json.dumps(document, indent=2, sort_keys=True) + "\n"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, text.encode("utf-8"))
+    finally:
+        os.close(fd)
+    os.chmod(path, 0o600)
+    counts = {str(k): int(v) for k, v in document["counts"].items() if int(v)}
+    with mutate(conn):
+        run_id = _record_run(conn, actor, "export", counts=counts, detail={"path": str(path)})
+    return {
+        "path": str(path),
+        "run_id": run_id,
+        "schema_version": SCHEMA_VERSION,
+        "counts": document["counts"],
+        "total_rows": sum(int(v) for v in document["counts"].values()),
+        "bytes": len(text.encode("utf-8")),
+    }
+
+
+# ------------------------------------------------------------------- import
+
+
+def _validate_document(conn: sqlite3.Connection, document: Any) -> dict[str, list[dict[str, Any]]]:
+    if not isinstance(document, dict):
+        raise ValidationError("export document must be a JSON object", code="bad_export")
+    if document.get("format") != FORMAT:
+        raise ValidationError(f"document format must be {FORMAT!r}", code="bad_export")
+    if document.get("format_version") != FORMAT_VERSION:
+        raise ValidationError(
+            f"unsupported format_version {document.get('format_version')!r}", code="bad_export"
+        )
+    tables = document.get("tables")
+    if not isinstance(tables, dict):
+        raise ValidationError("export document needs a 'tables' object", code="bad_export")
+    unknown = sorted(set(tables) - set(EXPORT_TABLES))
+    if unknown:
+        raise ValidationError(f"unknown tables in export: {', '.join(unknown)}", code="bad_export")
+    cleaned: dict[str, list[dict[str, Any]]] = {}
+    for table in EXPORT_TABLES:
+        rows = tables.get(table, [])
+        if not isinstance(rows, list):
+            raise ValidationError(f"tables.{table} must be a list", code="bad_export")
+        allowed = set(_columns(conn, table))
+        seen_ids: set[int] = set()
+        for row in rows:
+            if not isinstance(row, dict):
+                raise ValidationError(f"tables.{table} rows must be objects", code="bad_export")
+            extra = sorted(set(row) - allowed)
+            if extra:
+                raise ValidationError(
+                    f"tables.{table} has unknown columns: {', '.join(extra)}", code="bad_export"
+                )
+            row_id = row.get("id")
+            if not isinstance(row_id, int) or isinstance(row_id, bool):
+                raise ValidationError(f"tables.{table} rows need an integer id", code="bad_export")
+            if row_id in seen_ids:
+                raise ValidationError(f"tables.{table} repeats id {row_id}", code="bad_export")
+            seen_ids.add(row_id)
+            for column, value in row.items():
+                if value is not None and not isinstance(value, int | str):
+                    raise ValidationError(
+                        f"tables.{table}.{column} must be a string, integer or null",
+                        code="bad_export",
+                    )
+                if isinstance(value, bool):
+                    raise ValidationError(
+                        f"tables.{table}.{column} must not be a boolean", code="bad_export"
+                    )
+        cleaned[table] = rows
+    return cleaned
+
+
+def import_document(
+    conn: sqlite3.Connection,
+    actor: str,
+    document: Any,
+    *,
+    on_conflict: str = "skip",
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Import a validated export document in FK order, atomically.
+
+    ``on_conflict='fail'`` refuses the whole import if any row id (or
+    unique value) already exists; ``'skip'`` leaves existing rows alone
+    and imports the rest. ``dry_run`` runs the same inserts and rolls
+    them back, reporting exact counts and recording nothing.
+    """
+    if on_conflict not in CONFLICT_POLICIES:
+        raise ValidationError(
+            f"on_conflict must be one of: {', '.join(CONFLICT_POLICIES)}", code="bad_choice"
+        )
+    tables = _validate_document(conn, document)
+    inserted: dict[str, int] = {}
+    skipped: dict[str, int] = {}
+    try:
+        with mutate(conn):
+            for table in EXPORT_TABLES:
+                rows = tables[table]
+                if not rows:
+                    continue
+                existing = {
+                    int(row["id"]) for row in conn.execute(f"SELECT id FROM {table}").fetchall()
+                }
+                columns = _columns(conn, table)
+                for row in rows:
+                    if int(row["id"]) in existing:
+                        if on_conflict == "fail":
+                            raise ConflictError(
+                                f"{table} id {row['id']} already exists; import refused",
+                                code="import_conflict",
+                            )
+                        skipped[table] = skipped.get(table, 0) + 1
+                        continue
+                    present = [c for c in columns if c in row]
+                    placeholders = ", ".join("?" for _ in present)
+                    sql = f"INSERT INTO {table} ({', '.join(present)}) VALUES ({placeholders})"
+                    values = [row[c] for c in present]
+                    if on_conflict == "skip":
+                        conn.execute("SAVEPOINT import_row")
+                        try:
+                            conn.execute(sql, values)
+                        except sqlite3.IntegrityError:
+                            conn.execute("ROLLBACK TO import_row")
+                            conn.execute("RELEASE import_row")
+                            skipped[table] = skipped.get(table, 0) + 1
+                            continue
+                        conn.execute("RELEASE import_row")
+                    else:
+                        try:
+                            conn.execute(sql, values)
+                        except sqlite3.IntegrityError as exc:
+                            raise ConflictError(
+                                f"importing {table} id {row['id']} conflicts: {exc}",
+                                code="import_conflict",
+                            ) from None
+                    inserted[table] = inserted.get(table, 0) + 1
+            run_id = None
+            if dry_run:
+                raise _DryRunRollback
+            run_id = _record_run(
+                conn,
+                actor,
+                "import",
+                counts=inserted,
+                conflict_policy=on_conflict,
+                detail={
+                    "inserted": sum(inserted.values()),
+                    "skipped": sum(skipped.values()),
+                },
+            )
+    except _DryRunRollback:
+        run_id = None
+    return {
+        "dry_run": dry_run,
+        "on_conflict": on_conflict,
+        "run_id": run_id,
+        "inserted": inserted,
+        "skipped": skipped,
+        "inserted_total": sum(inserted.values()),
+        "skipped_total": sum(skipped.values()),
+    }
+
+
+def import_from_file(
+    conn: sqlite3.Connection,
+    actor: str,
+    path: Path,
+    *,
+    on_conflict: str = "skip",
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Read an export JSON file and import it."""
+    if not path.exists():
+        raise ValidationError(f"import file {path} does not exist", code="file_not_found")
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValidationError(f"cannot read import file {path}: {exc}", code="bad_export") from None
+    result = import_document(conn, actor, document, on_conflict=on_conflict, dry_run=dry_run)
+    result["path"] = str(path)
+    return result
+
+
+# ------------------------------------------------------------------- backup
+
+
+def backup_database(conn: sqlite3.Connection, actor: str, path: Path) -> dict[str, Any]:
+    """Copy the database to a fresh 0600 file and verify its integrity."""
+    if path.exists():
+        raise ConflictError(f"{path} already exists; backups never overwrite", code="file_exists")
+    source_rows = conn.execute("PRAGMA database_list").fetchall()
+    source = str(source_rows[0]["file"]) if source_rows else ""
+    if source and Path(source).resolve() == path.resolve():
+        raise ValidationError("backup path must differ from the live database", code="bad_backup")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    os.close(fd)
+    try:
+        dest = sqlite3.connect(path, isolation_level=None)
+        dest.row_factory = sqlite3.Row
+        try:
+            conn.backup(dest)
+            check = dest.execute("PRAGMA integrity_check").fetchone()
+            tables = dest.execute(
+                "SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table'"
+            ).fetchone()
+        finally:
+            dest.close()
+        if check is None or str(check[0]) != "ok":
+            raise ValidationError(
+                f"backup integrity check failed: {check[0] if check else 'no result'}",
+                code="backup_corrupt",
+            )
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
+    os.chmod(path, 0o600)
+    size = path.stat().st_size
+    with mutate(conn):
+        run_id = _record_run(
+            conn,
+            actor,
+            "backup",
+            counts={},
+            detail={"path": str(path), "bytes": size},
+        )
+    return {
+        "path": str(path),
+        "run_id": run_id,
+        "bytes": size,
+        "tables": int(tables["n"]),
+        "integrity": "ok",
+        "schema_version": SCHEMA_VERSION,
+    }
+
+
+# ------------------------------------------------------------------- digest
+
+
+def digest(conn: sqlite3.Connection, *, as_of: str, days: int = 14) -> dict[str, Any]:
+    """The morning report for the window starting ``as_of``.
+
+    Upcoming performances and understaffed front of house look forward
+    ``days`` days; overdue invoices are already due; licences and
+    contracts listed expire inside the window.
+    """
+    start = parse_date(as_of, "as_of")
+    bounded_int(days, "days", minimum=1, maximum=366)
+    end = start + timedelta(days=days)
+    performances = rows_list(
+        conn.execute(
+            """
+            SELECT pf.id AS performance_id, pr.code AS production_code,
+                   pr.title, pf.starts_at, pf.status, pf.capacity,
+                   v.code AS venue_code, st.code AS stage_code
+              FROM performances pf
+              JOIN productions pr ON pr.id = pf.production_id
+              JOIN stages st ON st.id = pf.stage_id
+              JOIN venues v ON v.id = st.venue_id
+             WHERE date(pf.starts_at) >= ? AND date(pf.starts_at) < ?
+               AND pf.status IN ('scheduled', 'on_sale')
+             ORDER BY pf.starts_at, pf.id
+            """,
+            (start.isoformat(), end.isoformat()),
+        ).fetchall()
+    )
+    understaffed = [
+        row
+        for row in foh.understaffed(conn, as_of=f"{start.isoformat()}T00:00")
+        if str(row["curtain"])[:10] < end.isoformat()
+    ]
+    overdue = rows_list(
+        conn.execute(
+            """
+            SELECT code, payee_name, status, due_on,
+                   total_cents - paid_cents AS balance_cents,
+                   CAST(julianday(?) - julianday(due_on) AS INTEGER) AS days_overdue
+              FROM invoices
+             WHERE status IN ('issued', 'partially_paid', 'overdue')
+               AND due_on IS NOT NULL AND due_on < ?
+               AND total_cents > paid_cents
+             ORDER BY due_on, code
+            """,
+            (start.isoformat(), start.isoformat()),
+        ).fetchall()
+    )
+    licences = rows_list(
+        conn.execute(
+            """
+            SELECT l.id AS licence_id, pr.code AS production_code,
+                   lc.code AS licensor_code, l.kind, l.ends_on,
+                   CAST(julianday(l.ends_on) - julianday(?) AS INTEGER) AS days_left
+              FROM licences l
+              JOIN productions pr ON pr.id = l.production_id
+              JOIN licensors lc ON lc.id = l.licensor_id
+             WHERE l.status = 'active' AND l.ends_on >= ? AND l.ends_on < ?
+             ORDER BY l.ends_on, l.id
+            """,
+            (start.isoformat(), start.isoformat(), end.isoformat()),
+        ).fetchall()
+    )
+    contracts = rows_list(
+        conn.execute(
+            """
+            SELECT c.id AS contract_id, p.code AS person_code,
+                   pr.code AS production_code, c.engagement, c.ends_on,
+                   CAST(julianday(c.ends_on) - julianday(?) AS INTEGER) AS days_left
+              FROM contracts c
+              JOIN people p ON p.id = c.person_id
+              JOIN productions pr ON pr.id = c.production_id
+             WHERE c.status IN ('signed', 'active')
+               AND c.ends_on >= ? AND c.ends_on < ?
+             ORDER BY c.ends_on, c.id
+            """,
+            (start.isoformat(), start.isoformat(), end.isoformat()),
+        ).fetchall()
+    )
+    legs = rows_list(
+        conn.execute(
+            """
+            SELECT l.code, pr.code AS production_code, v.code AS venue_code,
+                   l.starts_on, l.ends_on, l.status
+              FROM tour_legs l
+              JOIN productions pr ON pr.id = l.production_id
+              JOIN venues v ON v.id = l.venue_id
+             WHERE l.status IN ('planned', 'confirmed')
+               AND l.starts_on >= ? AND l.starts_on < ?
+             ORDER BY l.starts_on, l.code
+            """,
+            (start.isoformat(), end.isoformat()),
+        ).fetchall()
+    )
+    return {
+        "as_of": start.isoformat(),
+        "days": days,
+        "window_end": (end - timedelta(days=1)).isoformat(),
+        "counts": {
+            "performances": len(performances),
+            "understaffed_foh": len(understaffed),
+            "overdue_invoices": len(overdue),
+            "expiring_licences": len(licences),
+            "expiring_contracts": len(contracts),
+            "tour_legs_starting": len(legs),
+        },
+        "overdue_balance_cents": sum(int(row["balance_cents"]) for row in overdue),
+        "performances": performances,
+        "understaffed_foh": understaffed,
+        "overdue_invoices": overdue,
+        "expiring_licences": licences,
+        "expiring_contracts": contracts,
+        "tour_legs_starting": legs,
+    }
+
+
+def today() -> str:
+    """Today's date, for digest defaults."""
+    return date.today().isoformat()
+
+
+__all__ = [
+    "CONFLICT_POLICIES",
+    "EXPORT_TABLES",
+    "FORMAT",
+    "FORMAT_VERSION",
+    "backup_database",
+    "build_export",
+    "digest",
+    "export_to_file",
+    "import_document",
+    "import_from_file",
+    "list_runs",
+    "today",
+]

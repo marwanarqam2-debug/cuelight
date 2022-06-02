@@ -20,6 +20,7 @@ from cuelight import (
     audit,
     commands_boxoffice,
     commands_cues,
+    commands_data,
     commands_finance,
     commands_foh,
     commands_people,
@@ -55,6 +56,9 @@ def build_parser() -> argparse.ArgumentParser:
     audit_cmd.add_argument("--entity")
     audit_cmd.add_argument("--entity-id", type=int)
     audit_cmd.add_argument("--actor-filter", dest="actor_filter")
+    audit_cmd.add_argument("--action", help="action prefix, e.g. finance.")
+    audit_cmd.add_argument("--since", help="date or datetime lower bound")
+    audit_cmd.add_argument("--until", help="date or datetime upper bound")
     audit_cmd.add_argument("--limit", type=int, default=50)
 
     commands_venues.register(subparsers)
@@ -70,6 +74,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands_foh.register(subparsers)
     commands_finance.register(subparsers)
     commands_touring.register(subparsers)
+    commands_data.register(subparsers)
     return parser
 
 
@@ -84,6 +89,9 @@ def _audit(ctx: Context, args: argparse.Namespace) -> Result:
         entity=args.entity,
         entity_id=args.entity_id,
         actor=args.actor_filter,
+        action=args.action,
+        since=args.since,
+        until=args.until,
         limit=args.limit,
     )
     text = table(
