@@ -65,6 +65,7 @@ command for machine-readable output.
 | `foh` | front-of-house shifts, assignments, coverage and payroll |
 | `finance` | budgets, variance, invoices, payments and aging |
 | `tour` | tour legs, freight shipments and company rosters |
+| `data` | JSON export/import, database backup, transfer runs, digest |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -78,7 +79,9 @@ See [docs/venues.md](docs/venues.md) for the seating-plan rules and
 [docs/show.md](docs/show.md) for show reports and call sheets, and
 [docs/foh.md](docs/foh.md) for front-of-house staffing, and
 [docs/finance.md](docs/finance.md) for budgets and invoicing, and
-[docs/touring.md](docs/touring.md) for touring and freight.
+[docs/touring.md](docs/touring.md) for touring and freight, and
+[docs/portability.md](docs/portability.md) for export, import, backup,
+audit queries and the digest.
 
 ## Development
 

@@ -2,6 +2,24 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.14.0
+
+- JSON export of every domain table in foreign-key order with ids
+  preserved (audit trail and schema metadata excluded), written 0600
+  with no silent overwrite. Import validates the document first
+  (format, known tables/columns, scalar values, unique ids), inserts
+  parents-first in one transaction, and follows a skip-or-fail
+  conflict policy; dry runs execute and roll back for exact counts.
+- Database backup via SQLite online backup into a fresh 0600 file,
+  refusing overwrites and the live path, verified with
+  integrity_check before success. Every export, import and backup is
+  recorded in a transfer-run log and the audit trail.
+- Audit queries gain action-prefix, since and until filters (dates
+  cover whole days) alongside entity and actor filters.
+- Morning digest: upcoming performances, understaffed front of house,
+  overdue invoices with total balance, licences and contracts
+  expiring in the window, and tour legs starting.
+
 ## 0.13.0
 
 - Touring legs: a production visiting a venue over a date range with
