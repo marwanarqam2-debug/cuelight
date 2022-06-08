@@ -1092,6 +1092,114 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON data_transfer_runs (kind, created_at);
         """,
     ),
+    (
+        15,
+        """
+        CREATE TABLE risk_assessments (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL,
+            production_id INTEGER REFERENCES productions (id),
+            venue_id INTEGER REFERENCES venues (id),
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'in_review', 'approved',
+                                  'rejected', 'superseded', 'expired')),
+            assessor_name TEXT NOT NULL DEFAULT '',
+            review_due_on TEXT,
+            approved_on TEXT,
+            approved_by TEXT NOT NULL DEFAULT '',
+            decision_note TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK (production_id IS NOT NULL OR venue_id IS NOT NULL)
+        );
+        CREATE INDEX idx_risk_assessments_status
+            ON risk_assessments (status, review_due_on);
+        CREATE INDEX idx_risk_assessments_production
+            ON risk_assessments (production_id, status);
+        CREATE INDEX idx_risk_assessments_venue
+            ON risk_assessments (venue_id, status);
+
+        CREATE TABLE hazards (
+            id INTEGER PRIMARY KEY,
+            assessment_id INTEGER NOT NULL REFERENCES risk_assessments (id),
+            category TEXT NOT NULL
+                CHECK (category IN ('fire', 'rigging', 'electrical',
+                                    'working_at_height', 'pyrotechnics',
+                                    'crowd', 'manual_handling', 'other')),
+            description TEXT NOT NULL,
+            who_at_risk TEXT NOT NULL DEFAULT '',
+            likelihood INTEGER NOT NULL CHECK (likelihood BETWEEN 1 AND 5),
+            severity INTEGER NOT NULL CHECK (severity BETWEEN 1 AND 5),
+            controls TEXT NOT NULL DEFAULT '',
+            residual_likelihood INTEGER
+                CHECK (residual_likelihood IS NULL
+                       OR residual_likelihood BETWEEN 1 AND 5),
+            residual_severity INTEGER
+                CHECK (residual_severity IS NULL
+                       OR residual_severity BETWEEN 1 AND 5),
+            owner_person_id INTEGER REFERENCES people (id),
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'mitigated', 'accepted', 'closed')),
+            acceptance_note TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK ((residual_likelihood IS NULL) = (residual_severity IS NULL)),
+            CHECK (residual_likelihood IS NULL
+                   OR residual_likelihood <= likelihood),
+            CHECK (residual_severity IS NULL OR residual_severity <= severity)
+        );
+        CREATE INDEX idx_hazards_assessment ON hazards (assessment_id, status);
+        CREATE INDEX idx_hazards_owner ON hazards (owner_person_id, status);
+
+        CREATE TABLE corrective_actions (
+            id INTEGER PRIMARY KEY,
+            hazard_id INTEGER NOT NULL REFERENCES hazards (id),
+            description TEXT NOT NULL,
+            assignee_person_id INTEGER REFERENCES people (id),
+            priority TEXT NOT NULL DEFAULT 'medium'
+                CHECK (priority IN ('low', 'medium', 'high', 'critical')),
+            due_on TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'in_progress', 'done', 'verified',
+                                  'cancelled')),
+            completed_on TEXT,
+            completed_by TEXT NOT NULL DEFAULT '',
+            completion_note TEXT NOT NULL DEFAULT '',
+            verified_on TEXT,
+            verified_by TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK (status NOT IN ('done', 'verified')
+                   OR (completed_on IS NOT NULL AND completion_note != '')),
+            CHECK (status != 'verified'
+                   OR (verified_on IS NOT NULL AND verified_by != ''))
+        );
+        CREATE INDEX idx_actions_hazard ON corrective_actions (hazard_id, status);
+        CREATE INDEX idx_actions_due ON corrective_actions (status, due_on);
+        CREATE INDEX idx_actions_assignee
+            ON corrective_actions (assignee_person_id, status);
+
+        CREATE TABLE safety_inspections (
+            id INTEGER PRIMARY KEY,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            stage_id INTEGER REFERENCES stages (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('fire_alarm', 'emergency_lighting', 'rigging',
+                                'electrical', 'seating', 'other')),
+            performed_on TEXT NOT NULL,
+            next_due_on TEXT NOT NULL,
+            result TEXT NOT NULL
+                CHECK (result IN ('pass', 'pass_with_actions', 'fail')),
+            inspector_name TEXT NOT NULL DEFAULT '',
+            note TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK (next_due_on > performed_on),
+            CHECK (result != 'fail' OR note != '')
+        );
+        CREATE INDEX idx_inspections_venue
+            ON safety_inspections (venue_id, kind, performed_on);
+        CREATE INDEX idx_inspections_due
+            ON safety_inspections (next_due_on);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
