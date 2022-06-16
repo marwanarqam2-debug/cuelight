@@ -2,6 +2,24 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.15.0
+
+- Safety and compliance: risk assessments scoped to a production
+  and/or venue with a draft/in-review/approved lifecycle (rejected,
+  superseded, expired), hazards scored on the 5x5 matrix with
+  inherent and residual bands, and approval gates that refuse empty
+  assessments, open extreme residual risk, and high-risk hazards
+  without controls.
+- Corrective actions per hazard with due dates, assignees and
+  priorities; completion requires a note and verification must come
+  from a different actor than the completer. Overdue is derived
+  against an explicit as-of date.
+- Venue/stage safety inspections (fire alarm, rigging, electrical,
+  ...) with next-due dates and failure notes, plus a compliance
+  report: assessments by status, open hazards by band, overdue
+  actions, inspections overdue or due soon, and venues without a
+  current passing inspection.
+
 ## 0.14.0
 
 - JSON export of every domain table in foreign-key order with ids
