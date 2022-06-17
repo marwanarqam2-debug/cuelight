@@ -1200,6 +1200,84 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON safety_inspections (next_due_on);
         """,
     ),
+    (
+        16,
+        """
+        CREATE TABLE access_provisions (
+            id INTEGER PRIMARY KEY,
+            performance_id INTEGER NOT NULL REFERENCES performances (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('captioned', 'audio_described',
+                                'sign_language', 'relaxed', 'touch_tour',
+                                'large_print', 'hearing_loop')),
+            provider_name TEXT NOT NULL DEFAULT '',
+            equipment_note TEXT NOT NULL DEFAULT '',
+            capacity INTEGER NOT NULL CHECK (capacity >= 1),
+            booking_deadline TEXT,
+            start_offset_minutes INTEGER
+                CHECK (start_offset_minutes IS NULL
+                       OR start_offset_minutes >= 0),
+            status TEXT NOT NULL DEFAULT 'planned'
+                CHECK (status IN ('planned', 'confirmed', 'delivered',
+                                  'cancelled')),
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK (kind != 'touch_tour'
+                   OR (start_offset_minutes IS NOT NULL
+                       AND start_offset_minutes > 0))
+        );
+        CREATE UNIQUE INDEX idx_access_provision_live_kind
+            ON access_provisions (performance_id, kind)
+            WHERE status != 'cancelled';
+        CREATE INDEX idx_access_provisions_performance
+            ON access_provisions (performance_id, status);
+
+        CREATE TABLE access_requests (
+            id INTEGER PRIMARY KEY,
+            provision_id INTEGER NOT NULL REFERENCES access_provisions (id),
+            patron_name TEXT NOT NULL,
+            patron_email TEXT NOT NULL DEFAULT '',
+            party_size INTEGER NOT NULL DEFAULT 1 CHECK (party_size >= 1),
+            seats_requested INTEGER NOT NULL DEFAULT 1
+                CHECK (seats_requested >= 1),
+            status TEXT NOT NULL DEFAULT 'requested'
+                CHECK (status IN ('requested', 'approved', 'waitlisted',
+                                  'fulfilled', 'declined', 'cancelled')),
+            decline_reason TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK (status != 'declined' OR decline_reason != '')
+        );
+        CREATE INDEX idx_access_requests_provision
+            ON access_requests (provision_id, status, id);
+
+        CREATE TABLE access_equipment_pools (
+            id INTEGER PRIMARY KEY,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('headset', 'receiver', 'caption_unit',
+                                'hearing_loop_unit', 'other')),
+            total_count INTEGER NOT NULL CHECK (total_count >= 0),
+            notes TEXT NOT NULL DEFAULT '',
+            UNIQUE (venue_id, kind)
+        );
+
+        CREATE TABLE access_equipment_allocations (
+            id INTEGER PRIMARY KEY,
+            provision_id INTEGER NOT NULL REFERENCES access_provisions (id),
+            pool_id INTEGER NOT NULL REFERENCES access_equipment_pools (id),
+            quantity INTEGER NOT NULL CHECK (quantity >= 1),
+            status TEXT NOT NULL DEFAULT 'allocated'
+                CHECK (status IN ('allocated', 'released')),
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now'))
+        );
+        CREATE UNIQUE INDEX idx_access_allocation_live
+            ON access_equipment_allocations (provision_id, pool_id)
+            WHERE status = 'allocated';
+        CREATE INDEX idx_access_allocations_pool
+            ON access_equipment_allocations (pool_id, status);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
