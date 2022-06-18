@@ -18,6 +18,7 @@ from typing import Any
 from cuelight import (
     __version__,
     audit,
+    commands_access,
     commands_boxoffice,
     commands_cues,
     commands_data,
@@ -77,6 +78,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands_touring.register(subparsers)
     commands_data.register(subparsers)
     commands_safety.register(subparsers)
+    commands_access.register(subparsers)
     return parser
 
 
