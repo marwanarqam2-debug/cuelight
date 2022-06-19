@@ -2,6 +2,21 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.16.0
+
+- Accessibility services: provisions per performance (captioned,
+  audio-described, sign language, relaxed, touch tour, large print,
+  hearing loop), one live kind per performance, with provider and
+  booking-deadline rules and a planned/confirmed/delivered lifecycle;
+  cancelling cascades to open requests and equipment.
+- Patron access requests with capacity-checked approval, FIFO
+  waitlist promotion on cancellation (skipping parties that do not
+  fit), reasoned declines and fulfilment.
+- Venue equipment pools (headsets, receivers, caption units) with
+  allocations that respect overlapping performance windows and pools
+  that cannot shrink below peak commitment. Coverage per production,
+  unmet-demand and upcoming-unconfirmed reports.
+
 ## 0.15.0
 
 - Safety and compliance: risk assessments scoped to a production
