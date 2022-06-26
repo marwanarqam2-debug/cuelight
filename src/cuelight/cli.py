@@ -22,6 +22,7 @@ from cuelight import (
     commands_boxoffice,
     commands_cues,
     commands_data,
+    commands_education,
     commands_finance,
     commands_foh,
     commands_people,
@@ -79,6 +80,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands_data.register(subparsers)
     commands_safety.register(subparsers)
     commands_access.register(subparsers)
+    commands_education.register(subparsers)
     return parser
 
 
