@@ -1278,6 +1278,94 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON access_equipment_allocations (pool_id, status);
         """,
     ),
+    (
+        17,
+        """
+        CREATE TABLE education_programmes (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('workshop', 'masterclass', 'school_visit',
+                                'backstage_tour', 'talk')),
+            production_id INTEGER REFERENCES productions (id),
+            age_min INTEGER CHECK (age_min IS NULL OR age_min >= 0),
+            age_max INTEGER CHECK (age_max IS NULL OR age_max >= 0),
+            capacity INTEGER NOT NULL CHECK (capacity >= 1),
+            fee_cents INTEGER NOT NULL DEFAULT 0 CHECK (fee_cents >= 0),
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'open', 'closed', 'cancelled',
+                                  'completed')),
+            description TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK (age_max IS NULL OR age_min IS NULL OR age_max >= age_min)
+        );
+        CREATE INDEX idx_education_programmes_status
+            ON education_programmes (status, kind);
+        CREATE INDEX idx_education_programmes_production
+            ON education_programmes (production_id, status);
+
+        CREATE TABLE education_sessions (
+            id INTEGER PRIMARY KEY,
+            programme_id INTEGER NOT NULL REFERENCES education_programmes (id),
+            room_id INTEGER REFERENCES rehearsal_rooms (id),
+            venue_name TEXT NOT NULL DEFAULT '',
+            starts_at TEXT NOT NULL,
+            ends_at TEXT NOT NULL,
+            facilitator_person_id INTEGER NOT NULL REFERENCES people (id),
+            status TEXT NOT NULL DEFAULT 'scheduled'
+                CHECK (status IN ('scheduled', 'completed', 'cancelled')),
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK (ends_at > starts_at),
+            CHECK (room_id IS NOT NULL OR venue_name != '')
+        );
+        CREATE INDEX idx_education_sessions_programme
+            ON education_sessions (programme_id, starts_at, status);
+        CREATE INDEX idx_education_sessions_facilitator
+            ON education_sessions (facilitator_person_id, starts_at, status);
+        CREATE INDEX idx_education_sessions_room
+            ON education_sessions (room_id, starts_at, status);
+
+        CREATE TABLE education_enrolments (
+            id INTEGER PRIMARY KEY,
+            programme_id INTEGER NOT NULL REFERENCES education_programmes (id),
+            participant_name TEXT NOT NULL,
+            email TEXT NOT NULL DEFAULT '',
+            seats INTEGER NOT NULL DEFAULT 1 CHECK (seats >= 1),
+            concession_bp INTEGER NOT NULL DEFAULT 0
+                CHECK (concession_bp BETWEEN 0 AND 10000),
+            amount_due_cents INTEGER NOT NULL CHECK (amount_due_cents >= 0),
+            amount_paid_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (amount_paid_cents >= 0),
+            payment_status TEXT NOT NULL DEFAULT 'unpaid'
+                CHECK (payment_status IN ('unpaid', 'part_paid', 'paid',
+                                          'waived')),
+            waive_reason TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'enrolled'
+                CHECK (status IN ('enrolled', 'waitlisted', 'cancelled',
+                                  'attended', 'no_show')),
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK (amount_paid_cents <= amount_due_cents
+                   OR payment_status = 'waived'),
+            CHECK (payment_status != 'waived' OR waive_reason != '')
+        );
+        CREATE INDEX idx_education_enrolments_programme
+            ON education_enrolments (programme_id, status, id);
+
+        CREATE TABLE education_payments (
+            id INTEGER PRIMARY KEY,
+            enrolment_id INTEGER NOT NULL REFERENCES education_enrolments (id),
+            paid_on TEXT NOT NULL,
+            amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+            method TEXT NOT NULL DEFAULT 'card'
+                CHECK (method IN ('card', 'transfer', 'cheque', 'cash')),
+            reference TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_education_payments_enrolment
+            ON education_payments (enrolment_id, paid_on);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
