@@ -2,6 +2,22 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.17.0
+
+- Education and outreach: programmes (workshops, masterclasses,
+  school visits, backstage tours, talks) with age ranges, capacity
+  and per-seat fees, and a draft/open/closed/completed lifecycle;
+  cancelling cascades to sessions and enrolments.
+- Sessions in rehearsal rooms or named spaces, with facilitator
+  double-booking checks across sessions, rehearsal calls,
+  performance calls and unavailability, plus room capacity and
+  room-clash rules.
+- Enrolments with computed fees (fee x seats less concession),
+  capacity enforcement and FIFO waitlist promotion, payments capped
+  at the balance, reasoned fee waivers, and attendance marking once
+  a session has started. Programme fill/money reports and
+  facilitator load.
+
 ## 0.16.0
 
 - Accessibility services: provisions per performance (captioned,
