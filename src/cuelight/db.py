@@ -1366,6 +1366,115 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON education_payments (enrolment_id, paid_on);
         """,
     ),
+    (
+        18,
+        """
+        CREATE TABLE hire_clients (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'company'
+                CHECK (kind IN ('company', 'individual', 'charity',
+                                'public', 'other')),
+            email TEXT NOT NULL DEFAULT '',
+            phone TEXT NOT NULL DEFAULT '',
+            discount_bp INTEGER NOT NULL DEFAULT 0
+                CHECK (discount_bp BETWEEN 0 AND 10000),
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now'))
+        );
+
+        CREATE TABLE hire_spaces (
+            id INTEGER PRIMARY KEY,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            stage_id INTEGER REFERENCES stages (id),
+            code TEXT NOT NULL,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('stage', 'foyer', 'studio', 'bar',
+                                'meeting', 'other')),
+            capacity INTEGER NOT NULL DEFAULT 0 CHECK (capacity >= 0),
+            hourly_rate_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (hourly_rate_cents >= 0),
+            day_rate_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (day_rate_cents >= 0),
+            min_hours INTEGER NOT NULL DEFAULT 1 CHECK (min_hours >= 1),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'inactive')),
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            UNIQUE (venue_id, code),
+            CHECK (hourly_rate_cents > 0 OR day_rate_cents > 0)
+        );
+        CREATE INDEX idx_hire_spaces_venue ON hire_spaces (venue_id, status);
+
+        CREATE TABLE hire_bookings (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            space_id INTEGER NOT NULL REFERENCES hire_spaces (id),
+            client_id INTEGER NOT NULL REFERENCES hire_clients (id),
+            title TEXT NOT NULL,
+            starts_at TEXT NOT NULL,
+            ends_at TEXT NOT NULL,
+            attendees INTEGER NOT NULL DEFAULT 0 CHECK (attendees >= 0),
+            rate_basis TEXT NOT NULL DEFAULT 'hourly'
+                CHECK (rate_basis IN ('hourly', 'day')),
+            billable_units INTEGER NOT NULL CHECK (billable_units >= 1),
+            gross_cents INTEGER NOT NULL CHECK (gross_cents >= 0),
+            discount_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (discount_cents >= 0),
+            total_cents INTEGER NOT NULL DEFAULT 0 CHECK (total_cents >= 0),
+            deposit_bp INTEGER NOT NULL DEFAULT 2500
+                CHECK (deposit_bp BETWEEN 0 AND 10000),
+            deposit_due_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (deposit_due_cents >= 0),
+            status TEXT NOT NULL DEFAULT 'enquiry'
+                CHECK (status IN ('enquiry', 'provisional', 'confirmed',
+                                  'completed', 'cancelled')),
+            cancellation_fee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (cancellation_fee_cents >= 0),
+            refund_due_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (refund_due_cents >= 0),
+            cancellation_reason TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK (ends_at > starts_at),
+            CHECK (discount_cents <= gross_cents)
+        );
+        CREATE INDEX idx_hire_bookings_space
+            ON hire_bookings (space_id, status, starts_at);
+        CREATE INDEX idx_hire_bookings_client
+            ON hire_bookings (client_id, starts_at);
+        CREATE INDEX idx_hire_bookings_status
+            ON hire_bookings (status, starts_at);
+
+        CREATE TABLE hire_extras (
+            id INTEGER PRIMARY KEY,
+            booking_id INTEGER NOT NULL REFERENCES hire_bookings (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('staffing', 'equipment', 'catering',
+                                'cleaning', 'security', 'other')),
+            description TEXT NOT NULL,
+            quantity INTEGER NOT NULL DEFAULT 1 CHECK (quantity >= 1),
+            unit_cents INTEGER NOT NULL CHECK (unit_cents >= 0)
+        );
+        CREATE INDEX idx_hire_extras_booking ON hire_extras (booking_id);
+
+        CREATE TABLE hire_payments (
+            id INTEGER PRIMARY KEY,
+            booking_id INTEGER NOT NULL REFERENCES hire_bookings (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('deposit', 'balance', 'refund')),
+            paid_on TEXT NOT NULL,
+            amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+            method TEXT NOT NULL DEFAULT 'card'
+                CHECK (method IN ('card', 'transfer', 'cheque', 'cash')),
+            reference TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_hire_payments_booking
+            ON hire_payments (booking_id, paid_on);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
