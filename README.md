@@ -69,6 +69,7 @@ command for machine-readable output.
 | `safety` | risk assessments, hazards, corrective actions, inspections |
 | `access` | accessibility provisions, patron requests, equipment pools |
 | `education` | outreach programmes, sessions, enrolments and fees |
+| `hire` | venue hire spaces, clients, bookings, deposits and refunds |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -87,7 +88,8 @@ See [docs/venues.md](docs/venues.md) for the seating-plan rules and
 audit queries and the digest, and
 [docs/safety.md](docs/safety.md) for safety and compliance, and
 [docs/access.md](docs/access.md) for accessibility services, and
-[docs/education.md](docs/education.md) for education and outreach.
+[docs/education.md](docs/education.md) for education and outreach,
+and [docs/hire.md](docs/hire.md) for venue hire.
 
 ## Development
 

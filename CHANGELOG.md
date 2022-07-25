@@ -2,6 +2,20 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.18.0
+
+- Venue hire: hireable spaces (stage, foyer, studio, bar, meeting)
+  with hourly/day rates, minimum booking lengths and optional stage
+  links, and clients with standing discounts.
+- Bookings walk enquiry/provisional/confirmed/completed with computed
+  quotes (billable hours floored at the space minimum, or part-days
+  of twelve hours, less discount, plus charged extras); live bookings
+  block their space against other bookings and, on a stage, against
+  performances from doors-open to curtain-down.
+- Deposit gate before confirmation, payments capped at the balance,
+  notice-scaled cancellation fees (free/25%/50%/full) with refund-due
+  tracking, and utilisation, outstanding and upcoming reports.
+
 ## 0.17.0
 
 - Education and outreach: programmes (workshops, masterclasses,
