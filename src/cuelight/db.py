@@ -1475,6 +1475,130 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON hire_payments (booking_id, paid_on);
         """,
     ),
+    (
+        19,
+        """
+        CREATE TABLE donors (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'individual'
+                CHECK (kind IN ('individual', 'household', 'company',
+                                'trust', 'foundation')),
+            email TEXT NOT NULL DEFAULT '',
+            anonymous_default INTEGER NOT NULL DEFAULT 0
+                CHECK (anonymous_default IN (0, 1)),
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now'))
+        );
+
+        CREATE TABLE giving_campaigns (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL,
+            production_id INTEGER REFERENCES productions (id),
+            target_cents INTEGER NOT NULL CHECK (target_cents > 0),
+            starts_on TEXT NOT NULL,
+            ends_on TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'open', 'closed', 'cancelled')),
+            description TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK (ends_on >= starts_on)
+        );
+        CREATE INDEX idx_campaigns_status
+            ON giving_campaigns (status, starts_on);
+
+        CREATE TABLE donations (
+            id INTEGER PRIMARY KEY,
+            donor_id INTEGER NOT NULL REFERENCES donors (id),
+            campaign_id INTEGER REFERENCES giving_campaigns (id),
+            production_id INTEGER REFERENCES productions (id),
+            amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+            given_on TEXT NOT NULL,
+            method TEXT NOT NULL DEFAULT 'card'
+                CHECK (method IN ('card', 'transfer', 'cheque', 'cash',
+                                  'direct_debit')),
+            gift_aid INTEGER NOT NULL DEFAULT 0 CHECK (gift_aid IN (0, 1)),
+            reclaim_bp INTEGER NOT NULL DEFAULT 2500
+                CHECK (reclaim_bp BETWEEN 0 AND 10000),
+            anonymous INTEGER NOT NULL DEFAULT 0
+                CHECK (anonymous IN (0, 1)),
+            status TEXT NOT NULL DEFAULT 'received'
+                CHECK (status IN ('received', 'refunded')),
+            refund_reason TEXT NOT NULL DEFAULT '',
+            reference TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK (status != 'refunded' OR refund_reason != '')
+        );
+        CREATE INDEX idx_donations_donor ON donations (donor_id, given_on);
+        CREATE INDEX idx_donations_campaign
+            ON donations (campaign_id, status, given_on);
+
+        CREATE TABLE pledges (
+            id INTEGER PRIMARY KEY,
+            donor_id INTEGER NOT NULL REFERENCES donors (id),
+            campaign_id INTEGER REFERENCES giving_campaigns (id),
+            total_cents INTEGER NOT NULL CHECK (total_cents > 0),
+            instalments INTEGER NOT NULL CHECK (instalments >= 1),
+            frequency TEXT NOT NULL DEFAULT 'monthly'
+                CHECK (frequency IN ('monthly', 'quarterly', 'annual')),
+            starts_on TEXT NOT NULL,
+            gift_aid INTEGER NOT NULL DEFAULT 0 CHECK (gift_aid IN (0, 1)),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'fulfilled', 'cancelled')),
+            cancel_reason TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK (status != 'cancelled' OR cancel_reason != '')
+        );
+        CREATE INDEX idx_pledges_donor ON pledges (donor_id, status);
+        CREATE INDEX idx_pledges_campaign ON pledges (campaign_id, status);
+
+        CREATE TABLE pledge_payments (
+            id INTEGER PRIMARY KEY,
+            pledge_id INTEGER NOT NULL REFERENCES pledges (id),
+            paid_on TEXT NOT NULL,
+            amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+            method TEXT NOT NULL DEFAULT 'direct_debit'
+                CHECK (method IN ('card', 'transfer', 'cheque', 'cash',
+                                  'direct_debit')),
+            reference TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_pledge_payments_pledge
+            ON pledge_payments (pledge_id, paid_on);
+
+        CREATE TABLE sponsorships (
+            id INTEGER PRIMARY KEY,
+            donor_id INTEGER NOT NULL REFERENCES donors (id),
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+            benefits TEXT NOT NULL DEFAULT '',
+            starts_on TEXT,
+            ends_on TEXT,
+            status TEXT NOT NULL DEFAULT 'proposed'
+                CHECK (status IN ('proposed', 'agreed', 'active',
+                                  'fulfilled', 'cancelled')),
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK (ends_on IS NULL OR starts_on IS NULL OR ends_on >= starts_on)
+        );
+        CREATE INDEX idx_sponsorships_production
+            ON sponsorships (production_id, status);
+        CREATE INDEX idx_sponsorships_donor ON sponsorships (donor_id, status);
+
+        CREATE TABLE sponsorship_payments (
+            id INTEGER PRIMARY KEY,
+            sponsorship_id INTEGER NOT NULL REFERENCES sponsorships (id),
+            paid_on TEXT NOT NULL,
+            amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+            method TEXT NOT NULL DEFAULT 'transfer'
+                CHECK (method IN ('card', 'transfer', 'cheque', 'cash',
+                                  'direct_debit')),
+            reference TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_sponsorship_payments
+            ON sponsorship_payments (sponsorship_id, paid_on);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
