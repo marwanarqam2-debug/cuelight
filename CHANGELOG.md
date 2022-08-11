@@ -2,6 +2,19 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.19.0
+
+- Fundraising: donors with lifetime giving and derived recognition
+  tiers (supporter/friend/patron/benefactor/founder), campaigns with
+  targets and progress that only accept money while open.
+- Donations with gift-aid tax reclaim computed at a basis-point rate
+  and totalled per period for the claim, anonymity defaults, and
+  reasoned refunds that leave every total.
+- Instalment pledges (monthly/quarterly/annual, remainder on the
+  first instalment, month-end clamping) with schedules, capped
+  payments, arrears derived at an explicit date, and production
+  sponsorships that fulfil only when paid in full.
+
 ## 0.18.0
 
 - Venue hire: hireable spaces (stage, foyer, studio, bar, meeting)

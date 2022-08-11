@@ -70,6 +70,7 @@ command for machine-readable output.
 | `access` | accessibility provisions, patron requests, equipment pools |
 | `education` | outreach programmes, sessions, enrolments and fees |
 | `hire` | venue hire spaces, clients, bookings, deposits and refunds |
+| `giving` | donors, campaigns, donations, pledges and sponsorships |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -89,7 +90,8 @@ audit queries and the digest, and
 [docs/safety.md](docs/safety.md) for safety and compliance, and
 [docs/access.md](docs/access.md) for accessibility services, and
 [docs/education.md](docs/education.md) for education and outreach,
-and [docs/hire.md](docs/hire.md) for venue hire.
+and [docs/hire.md](docs/hire.md) for venue hire, and
+[docs/giving.md](docs/giving.md) for fundraising.
 
 ## Development
 
