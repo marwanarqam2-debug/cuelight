@@ -1599,6 +1599,99 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON sponsorship_payments (sponsorship_id, paid_on);
         """,
     ),
+    (
+        20,
+        """
+        CREATE TABLE marketing_campaigns (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL,
+            production_id INTEGER REFERENCES productions (id),
+            budget_cents INTEGER NOT NULL DEFAULT 0 CHECK (budget_cents >= 0),
+            starts_on TEXT NOT NULL,
+            ends_on TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'active', 'completed',
+                                  'cancelled')),
+            objective TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK (ends_on >= starts_on)
+        );
+        CREATE INDEX idx_marketing_campaigns_status
+            ON marketing_campaigns (status, starts_on);
+
+        CREATE TABLE marketing_spend (
+            id INTEGER PRIMARY KEY,
+            campaign_id INTEGER NOT NULL REFERENCES marketing_campaigns (id),
+            channel TEXT NOT NULL
+                CHECK (channel IN ('print', 'outdoor', 'social', 'email',
+                                   'radio', 'tv', 'partnership', 'other')),
+            amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+            spent_on TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            supplier TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_marketing_spend_campaign
+            ON marketing_spend (campaign_id, spent_on);
+        CREATE INDEX idx_marketing_spend_channel
+            ON marketing_spend (channel, spent_on);
+
+        CREATE TABLE promo_codes (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            campaign_id INTEGER REFERENCES marketing_campaigns (id),
+            production_id INTEGER REFERENCES productions (id),
+            discount_kind TEXT NOT NULL
+                CHECK (discount_kind IN ('percent', 'fixed')),
+            discount_bp INTEGER NOT NULL DEFAULT 0
+                CHECK (discount_bp BETWEEN 0 AND 10000),
+            discount_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (discount_cents >= 0),
+            cap_cents INTEGER CHECK (cap_cents IS NULL OR cap_cents > 0),
+            valid_from TEXT,
+            valid_until TEXT,
+            max_redemptions INTEGER
+                CHECK (max_redemptions IS NULL OR max_redemptions >= 1),
+            min_basket_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (min_basket_cents >= 0),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'retired')),
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK (valid_until IS NULL OR valid_from IS NULL
+                   OR valid_until >= valid_from),
+            CHECK ((discount_kind = 'percent' AND discount_bp > 0)
+                   OR (discount_kind = 'fixed' AND discount_cents > 0))
+        );
+        CREATE INDEX idx_promo_codes_campaign
+            ON promo_codes (campaign_id, status);
+
+        CREATE TABLE promo_redemptions (
+            id INTEGER PRIMARY KEY,
+            promo_code_id INTEGER NOT NULL REFERENCES promo_codes (id),
+            redeemed_on TEXT NOT NULL,
+            basket_cents INTEGER NOT NULL CHECK (basket_cents > 0),
+            discount_cents INTEGER NOT NULL CHECK (discount_cents >= 0),
+            order_reference TEXT NOT NULL DEFAULT '',
+            CHECK (discount_cents <= basket_cents)
+        );
+        CREATE INDEX idx_promo_redemptions_code
+            ON promo_redemptions (promo_code_id, redeemed_on);
+
+        CREATE TABLE press_reviews (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            outlet TEXT NOT NULL,
+            critic TEXT NOT NULL DEFAULT '',
+            stars_x2 INTEGER NOT NULL CHECK (stars_x2 BETWEEN 0 AND 10),
+            published_on TEXT NOT NULL,
+            quote TEXT NOT NULL DEFAULT '',
+            url TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now'))
+        );
+        CREATE INDEX idx_press_reviews_production
+            ON press_reviews (production_id, stars_x2);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]

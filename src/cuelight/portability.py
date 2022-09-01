@@ -118,6 +118,11 @@ EXPORT_TABLES: tuple[str, ...] = (
     "pledge_payments",
     "sponsorships",
     "sponsorship_payments",
+    "marketing_campaigns",
+    "marketing_spend",
+    "promo_codes",
+    "promo_redemptions",
+    "press_reviews",
 )
 
 
