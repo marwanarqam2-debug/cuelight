@@ -2,6 +2,18 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.20.0
+
+- Marketing campaigns with budgets and channel spend lines that may
+  not overspend a live campaign; performance figures (attributed
+  revenue, net, cost per redemption, return on spend) are derived.
+- Promo codes: percentage or fixed discounts with per-redemption
+  caps, validity windows, redemption limits, minimum baskets and
+  production scoping; redemption computes the discount and attributes
+  the basket to the campaign.
+- Press reviews in half stars per production with derived averages
+  and four-star-plus share, plus channel spend reporting.
+
 ## 0.19.0
 
 - Fundraising: donors with lifetime giving and derived recognition
