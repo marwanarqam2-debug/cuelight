@@ -1692,6 +1692,103 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON press_reviews (production_id, stars_x2);
         """,
     ),
+    (
+        21,
+        """
+        CREATE TABLE audition_sessions (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            role_id INTEGER REFERENCES roles (id),
+            kind TEXT NOT NULL DEFAULT 'initial'
+                CHECK (kind IN ('initial', 'callback')),
+            title TEXT NOT NULL DEFAULT '',
+            location TEXT NOT NULL DEFAULT '',
+            starts_at TEXT NOT NULL,
+            ends_at TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'open', 'closed', 'completed',
+                                  'cancelled')),
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK (ends_at > starts_at)
+        );
+        CREATE INDEX idx_audition_sessions_production
+            ON audition_sessions (production_id, starts_at);
+        CREATE INDEX idx_audition_sessions_status
+            ON audition_sessions (status, starts_at);
+
+        CREATE TABLE audition_slots (
+            id INTEGER PRIMARY KEY,
+            session_id INTEGER NOT NULL REFERENCES audition_sessions (id),
+            starts_at TEXT NOT NULL,
+            ends_at TEXT NOT NULL,
+            room TEXT NOT NULL DEFAULT '',
+            capacity INTEGER NOT NULL DEFAULT 1 CHECK (capacity >= 1),
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'closed', 'cancelled')),
+            CHECK (ends_at > starts_at)
+        );
+        CREATE INDEX idx_audition_slots_session
+            ON audition_slots (session_id, starts_at);
+
+        CREATE TABLE audition_applications (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            role_id INTEGER REFERENCES roles (id),
+            person_id INTEGER REFERENCES people (id),
+            applicant_name TEXT NOT NULL,
+            email TEXT NOT NULL,
+            phone TEXT NOT NULL DEFAULT '',
+            agent_name TEXT NOT NULL DEFAULT '',
+            stage TEXT NOT NULL DEFAULT 'initial'
+                CHECK (stage IN ('initial', 'callback')),
+            status TEXT NOT NULL DEFAULT 'applied'
+                CHECK (status IN ('applied', 'booked', 'seen', 'callback',
+                                  'offered', 'waitlisted', 'rejected',
+                                  'withdrawn')),
+            decision_note TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now'))
+        );
+        CREATE INDEX idx_audition_applications_production
+            ON audition_applications (production_id, status);
+        CREATE INDEX idx_audition_applications_email
+            ON audition_applications (production_id, email);
+
+        CREATE TABLE audition_bookings (
+            id INTEGER PRIMARY KEY,
+            application_id INTEGER NOT NULL
+                REFERENCES audition_applications (id),
+            slot_id INTEGER NOT NULL REFERENCES audition_slots (id),
+            status TEXT NOT NULL DEFAULT 'booked'
+                CHECK (status IN ('booked', 'checked_in', 'no_show',
+                                  'cancelled')),
+            checked_in_at TEXT,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now'))
+        );
+        CREATE INDEX idx_audition_bookings_slot
+            ON audition_bookings (slot_id, status);
+        CREATE INDEX idx_audition_bookings_application
+            ON audition_bookings (application_id, status);
+
+        CREATE TABLE audition_scores (
+            id INTEGER PRIMARY KEY,
+            application_id INTEGER NOT NULL
+                REFERENCES audition_applications (id),
+            session_id INTEGER NOT NULL REFERENCES audition_sessions (id),
+            panellist TEXT NOT NULL,
+            criterion TEXT NOT NULL
+                CHECK (criterion IN ('acting', 'singing', 'dancing',
+                                     'presence', 'suitability')),
+            score_x2 INTEGER NOT NULL CHECK (score_x2 BETWEEN 0 AND 20),
+            comment TEXT NOT NULL DEFAULT '',
+            UNIQUE (application_id, session_id, panellist, criterion)
+        );
+        CREATE INDEX idx_audition_scores_application
+            ON audition_scores (application_id, session_id);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
