@@ -123,6 +123,11 @@ EXPORT_TABLES: tuple[str, ...] = (
     "promo_codes",
     "promo_redemptions",
     "press_reviews",
+    "audition_sessions",
+    "audition_slots",
+    "audition_applications",
+    "audition_bookings",
+    "audition_scores",
 )
 
 
