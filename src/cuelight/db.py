@@ -1789,6 +1789,91 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON audition_scores (application_id, session_id);
         """,
     ),
+    (
+        22,
+        """
+        CREATE TABLE pay_rates (
+            id INTEGER PRIMARY KEY,
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            production_id INTEGER REFERENCES productions (id),
+            kind TEXT NOT NULL CHECK (kind IN ('hourly', 'weekly')),
+            rate_cents INTEGER NOT NULL CHECK (rate_cents > 0),
+            effective_from TEXT NOT NULL,
+            effective_to TEXT,
+            overtime_bp INTEGER NOT NULL DEFAULT 15000
+                CHECK (overtime_bp BETWEEN 10000 AND 40000),
+            min_call_minutes INTEGER NOT NULL DEFAULT 180
+                CHECK (min_call_minutes BETWEEN 0 AND 720),
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK (effective_to IS NULL OR effective_to >= effective_from)
+        );
+        CREATE INDEX idx_pay_rates_person
+            ON pay_rates (person_id, effective_from);
+
+        CREATE TABLE pay_runs (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            period_start TEXT NOT NULL,
+            period_end TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'approved', 'paid', 'cancelled')),
+            tax_bp INTEGER NOT NULL DEFAULT 0 CHECK (tax_bp BETWEEN 0 AND 10000),
+            pension_bp INTEGER NOT NULL DEFAULT 0
+                CHECK (pension_bp BETWEEN 0 AND 10000),
+            union_bp INTEGER NOT NULL DEFAULT 0
+                CHECK (union_bp BETWEEN 0 AND 10000),
+            pay_date TEXT,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK (period_end >= period_start),
+            CHECK (tax_bp + pension_bp + union_bp <= 10000)
+        );
+        CREATE INDEX idx_pay_runs_period ON pay_runs (period_start, status);
+
+        CREATE TABLE timesheet_entries (
+            id INTEGER PRIMARY KEY,
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            production_id INTEGER REFERENCES productions (id),
+            contract_id INTEGER REFERENCES contracts (id),
+            performance_id INTEGER REFERENCES performances (id),
+            work_date TEXT NOT NULL,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('rehearsal', 'performance', 'tech', 'office',
+                                'travel')),
+            minutes INTEGER NOT NULL CHECK (minutes BETWEEN 1 AND 960),
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'submitted', 'approved',
+                                  'rejected')),
+            pay_run_id INTEGER REFERENCES pay_runs (id),
+            note TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now'))
+        );
+        CREATE INDEX idx_timesheets_person
+            ON timesheet_entries (person_id, work_date);
+        CREATE INDEX idx_timesheets_run
+            ON timesheet_entries (pay_run_id, status);
+        CREATE INDEX idx_timesheets_date
+            ON timesheet_entries (work_date, status);
+
+        CREATE TABLE pay_run_lines (
+            id INTEGER PRIMARY KEY,
+            pay_run_id INTEGER NOT NULL REFERENCES pay_runs (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            production_id INTEGER REFERENCES productions (id),
+            rate_kind TEXT NOT NULL CHECK (rate_kind IN ('hourly', 'weekly')),
+            entries INTEGER NOT NULL DEFAULT 0 CHECK (entries >= 0),
+            straight_minutes INTEGER NOT NULL DEFAULT 0
+                CHECK (straight_minutes >= 0),
+            overtime_minutes INTEGER NOT NULL DEFAULT 0
+                CHECK (overtime_minutes >= 0),
+            billed_minutes INTEGER NOT NULL DEFAULT 0
+                CHECK (billed_minutes >= 0),
+            gross_cents INTEGER NOT NULL DEFAULT 0 CHECK (gross_cents >= 0),
+            UNIQUE (pay_run_id, person_id, production_id, rate_kind)
+        );
+        CREATE INDEX idx_pay_run_lines_run
+            ON pay_run_lines (pay_run_id, person_id);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
