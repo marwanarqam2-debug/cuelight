@@ -72,6 +72,7 @@ command for machine-readable output.
 | `hire` | venue hire spaces, clients, bookings, deposits and refunds |
 | `giving` | donors, campaigns, donations, pledges and sponsorships |
 | `marketing` | campaigns, channel spend, promo codes and press reviews |
+| `audition` | audition sessions, slots, panel scores, callbacks, decisions |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 

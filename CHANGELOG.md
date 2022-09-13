@@ -2,6 +2,20 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.21.0
+
+- Auditions: sessions (initial/callback, production- and role-scoped)
+  with room slots that clash on overlap, and applications linked to a
+  roster person or registered by name/email, one live application per
+  email per role.
+- Booking conflict rules (open session/slot, capacity, one place per
+  session, no overlapping live bookings, callback invitations),
+  check-in/no-show handling that frees seats and applicants.
+- Panel scores per panellist and criterion in half points, only for
+  applicants seen in that session, with averaged rankings per role,
+  callback invitations, offered/waitlisted/rejected decisions, and
+  session-fill plus conversion-funnel reports.
+
 ## 0.20.0
 
 - Marketing campaigns with budgets and channel spend lines that may
