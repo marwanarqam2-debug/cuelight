@@ -73,6 +73,7 @@ command for machine-readable output.
 | `giving` | donors, campaigns, donations, pledges and sponsorships |
 | `marketing` | campaigns, channel spend, promo codes and press reviews |
 | `audition` | audition sessions, slots, panel scores, callbacks, decisions |
+| `payroll` | pay rates, timesheets, overtime, pay runs and payslips |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 

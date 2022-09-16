@@ -2,6 +2,21 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.22.0
+
+- Payroll: effective-dated hourly/weekly pay rates per person,
+  optionally production-scoped (scoped beats general, same-scope
+  overlaps clash), seedable from a contract's weekly fee; each rate
+  carries an overtime multiplier and a minimum performance call.
+- Timesheets by kind with contract/performance links, a sixteen-hour
+  day cap and draft/submitted/approved/rejected states; weekly
+  summaries split straight time from overtime beyond 40 billed hours.
+- Pay runs sweep and lock approved unpaid entries, computing gross
+  per person/production (chronological overtime, weekly fee once per
+  week plus overtime at the fee's hourly equivalent), with
+  tax/pension/union deductions, payslips, draft refresh/cancel, and
+  production-total plus unpaid-time reports.
+
 ## 0.21.0
 
 - Auditions: sessions (initial/callback, production- and role-scoped)
