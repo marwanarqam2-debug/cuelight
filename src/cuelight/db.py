@@ -1874,6 +1874,113 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON pay_run_lines (pay_run_id, person_id);
         """,
     ),
+    (
+        23,
+        """
+        CREATE TABLE concession_products (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            category TEXT NOT NULL
+                CHECK (category IN ('bar', 'snack', 'merch', 'programme',
+                                    'other')),
+            cost_cents INTEGER NOT NULL DEFAULT 0 CHECK (cost_cents >= 0),
+            price_cents INTEGER NOT NULL CHECK (price_cents >= 0),
+            perishable INTEGER NOT NULL DEFAULT 0 CHECK (perishable IN (0, 1)),
+            reorder_level INTEGER NOT NULL DEFAULT 0 CHECK (reorder_level >= 0),
+            unit TEXT NOT NULL DEFAULT 'each',
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'retired')),
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now'))
+        );
+        CREATE INDEX idx_concession_products_category
+            ON concession_products (category, status);
+
+        CREATE TABLE concession_batches (
+            id INTEGER PRIMARY KEY,
+            product_id INTEGER NOT NULL REFERENCES concession_products (id),
+            batch_code TEXT NOT NULL,
+            quantity_received INTEGER NOT NULL CHECK (quantity_received > 0),
+            quantity_remaining INTEGER NOT NULL CHECK (quantity_remaining >= 0),
+            unit_cost_cents INTEGER NOT NULL CHECK (unit_cost_cents >= 0),
+            received_on TEXT NOT NULL,
+            expires_on TEXT,
+            supplier TEXT NOT NULL DEFAULT '',
+            UNIQUE (product_id, batch_code),
+            CHECK (quantity_remaining <= quantity_received),
+            CHECK (expires_on IS NULL OR expires_on >= received_on)
+        );
+        CREATE INDEX idx_concession_batches_product
+            ON concession_batches (product_id, expires_on);
+
+        CREATE TABLE concession_sales (
+            id INTEGER PRIMARY KEY,
+            performance_id INTEGER REFERENCES performances (id),
+            sold_on TEXT NOT NULL,
+            payment_method TEXT NOT NULL DEFAULT 'card'
+                CHECK (payment_method IN ('cash', 'card', 'contactless',
+                                          'comp')),
+            status TEXT NOT NULL DEFAULT 'completed'
+                CHECK (status IN ('completed', 'refunded')),
+            subtotal_cents INTEGER NOT NULL DEFAULT 0 CHECK (subtotal_cents >= 0),
+            discount_bp INTEGER NOT NULL DEFAULT 0
+                CHECK (discount_bp BETWEEN 0 AND 10000),
+            discount_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (discount_cents >= 0),
+            total_cents INTEGER NOT NULL DEFAULT 0 CHECK (total_cents >= 0),
+            cost_cents INTEGER NOT NULL DEFAULT 0 CHECK (cost_cents >= 0),
+            refunded_on TEXT,
+            refund_reason TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK (discount_cents <= subtotal_cents)
+        );
+        CREATE INDEX idx_concession_sales_performance
+            ON concession_sales (performance_id, status);
+        CREATE INDEX idx_concession_sales_date
+            ON concession_sales (sold_on, status);
+
+        CREATE TABLE concession_sale_lines (
+            id INTEGER PRIMARY KEY,
+            sale_id INTEGER NOT NULL REFERENCES concession_sales (id),
+            product_id INTEGER NOT NULL REFERENCES concession_products (id),
+            quantity INTEGER NOT NULL CHECK (quantity > 0),
+            unit_price_cents INTEGER NOT NULL CHECK (unit_price_cents >= 0),
+            line_total_cents INTEGER NOT NULL CHECK (line_total_cents >= 0)
+        );
+        CREATE INDEX idx_concession_sale_lines_sale
+            ON concession_sale_lines (sale_id);
+        CREATE INDEX idx_concession_sale_lines_product
+            ON concession_sale_lines (product_id);
+
+        CREATE TABLE concession_allocations (
+            id INTEGER PRIMARY KEY,
+            sale_line_id INTEGER NOT NULL
+                REFERENCES concession_sale_lines (id),
+            batch_id INTEGER NOT NULL REFERENCES concession_batches (id),
+            quantity INTEGER NOT NULL CHECK (quantity > 0),
+            unit_cost_cents INTEGER NOT NULL CHECK (unit_cost_cents >= 0)
+        );
+        CREATE INDEX idx_concession_allocations_line
+            ON concession_allocations (sale_line_id);
+        CREATE INDEX idx_concession_allocations_batch
+            ON concession_allocations (batch_id);
+
+        CREATE TABLE concession_wastage (
+            id INTEGER PRIMARY KEY,
+            product_id INTEGER NOT NULL REFERENCES concession_products (id),
+            batch_id INTEGER REFERENCES concession_batches (id),
+            quantity INTEGER NOT NULL CHECK (quantity > 0),
+            reason TEXT NOT NULL
+                CHECK (reason IN ('spoilage', 'breakage', 'expiry', 'theft',
+                                  'other')),
+            cost_cents INTEGER NOT NULL DEFAULT 0 CHECK (cost_cents >= 0),
+            recorded_on TEXT NOT NULL,
+            note TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_concession_wastage_product
+            ON concession_wastage (product_id, recorded_on);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
