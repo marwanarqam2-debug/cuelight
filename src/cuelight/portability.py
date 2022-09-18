@@ -132,6 +132,12 @@ EXPORT_TABLES: tuple[str, ...] = (
     "pay_runs",
     "timesheet_entries",
     "pay_run_lines",
+    "concession_products",
+    "concession_batches",
+    "concession_sales",
+    "concession_sale_lines",
+    "concession_allocations",
+    "concession_wastage",
 )
 
 
