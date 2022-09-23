@@ -74,6 +74,7 @@ command for machine-readable output.
 | `marketing` | campaigns, channel spend, promo codes and press reviews |
 | `audition` | audition sessions, slots, panel scores, callbacks, decisions |
 | `payroll` | pay rates, timesheets, overtime, pay runs and payslips |
+| `concessions` | bar/merch products, FIFO batches, sales, wastage, margins |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 

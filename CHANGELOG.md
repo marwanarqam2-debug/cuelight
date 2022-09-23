@@ -2,6 +2,19 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.23.0
+
+- Concessions and merchandise: bar/snack/merch/programme products
+  with cost, price, reorder levels and perishable flags, stocked in
+  batches with their own unit cost, supplier and expiry dates.
+- Sales per performance with payment methods and percentage
+  discounts (comps free), allocating stock first-expiry-first-out so
+  sale cost is real batch cost; unfillable sales are refused whole,
+  expired stock is unsellable, and refunds restock exact batches.
+- Wastage by reason valued at batch cost, low-stock and expiry-risk
+  reports with stock valuation, best sellers, and revenue/cost/margin
+  per performance, production and period split by category/payment.
+
 ## 0.22.0
 
 - Payroll: effective-dated hourly/weekly pay rates per person,
