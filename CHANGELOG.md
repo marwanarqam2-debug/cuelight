@@ -2,6 +2,20 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.24.0
+
+- Gift vouchers: fixed-denomination and open-amount designs with
+  validity windows, partial-spend and transfer policies; issuing
+  records face value against what was actually paid (promotions and
+  comps show as discount), with generated check-digit codes or
+  printed stock codes.
+- Redemption by purpose against optional box-office orders and
+  performances, exact-balance reversals, top-ups that extend expiry,
+  counted transfers, void for unspent vouchers and pro-rata refunds
+  of the unspent paid share.
+- Expiry sweep recognising breakage, plus liability-by-design,
+  period-activity and expiring-soon reports.
+
 ## 0.23.0
 
 - Concessions and merchandise: bar/snack/merch/programme products
