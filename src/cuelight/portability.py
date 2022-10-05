@@ -138,6 +138,10 @@ EXPORT_TABLES: tuple[str, ...] = (
     "concession_sale_lines",
     "concession_allocations",
     "concession_wastage",
+    "voucher_designs",
+    "vouchers",
+    "voucher_redemptions",
+    "voucher_topups",
 )
 
 

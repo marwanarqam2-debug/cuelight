@@ -1981,6 +1981,103 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON concession_wastage (product_id, recorded_on);
         """,
     ),
+    (
+        24,
+        """
+        CREATE TABLE voucher_designs (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            face_value_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (face_value_cents >= 0),
+            min_value_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (min_value_cents >= 0),
+            max_value_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (max_value_cents >= 0),
+            validity_days INTEGER NOT NULL DEFAULT 365
+                CHECK (validity_days > 0),
+            allow_partial INTEGER NOT NULL DEFAULT 1
+                CHECK (allow_partial IN (0, 1)),
+            transferable INTEGER NOT NULL DEFAULT 1
+                CHECK (transferable IN (0, 1)),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'retired')),
+            CHECK (max_value_cents = 0 OR max_value_cents >= min_value_cents)
+        );
+
+        CREATE TABLE vouchers (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            design_id INTEGER NOT NULL REFERENCES voucher_designs (id),
+            face_value_cents INTEGER NOT NULL CHECK (face_value_cents > 0),
+            loaded_cents INTEGER NOT NULL CHECK (loaded_cents > 0),
+            balance_cents INTEGER NOT NULL CHECK (balance_cents >= 0),
+            paid_cents INTEGER NOT NULL DEFAULT 0 CHECK (paid_cents >= 0),
+            refunded_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (refunded_cents >= 0),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'redeemed', 'expired',
+                                  'void', 'refunded')),
+            channel TEXT NOT NULL DEFAULT 'box_office'
+                CHECK (channel IN ('box_office', 'online', 'phone',
+                                   'comp')),
+            issued_on TEXT NOT NULL,
+            expires_on TEXT NOT NULL,
+            purchaser_name TEXT NOT NULL DEFAULT '',
+            purchaser_email TEXT NOT NULL DEFAULT '',
+            recipient_name TEXT NOT NULL DEFAULT '',
+            recipient_email TEXT NOT NULL DEFAULT '',
+            message TEXT NOT NULL DEFAULT '',
+            transfers INTEGER NOT NULL DEFAULT 0 CHECK (transfers >= 0),
+            closed_on TEXT,
+            close_reason TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+                DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK (expires_on >= issued_on),
+            CHECK (balance_cents <= loaded_cents)
+        );
+        CREATE INDEX idx_vouchers_status_expiry
+            ON vouchers (status, expires_on);
+        CREATE INDEX idx_vouchers_design ON vouchers (design_id, status);
+        CREATE INDEX idx_vouchers_issued ON vouchers (issued_on);
+
+        CREATE TABLE voucher_redemptions (
+            id INTEGER PRIMARY KEY,
+            voucher_id INTEGER NOT NULL REFERENCES vouchers (id),
+            redeemed_on TEXT NOT NULL,
+            amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+            purpose TEXT NOT NULL DEFAULT 'tickets'
+                CHECK (purpose IN ('tickets', 'concessions', 'education',
+                                   'hire', 'other')),
+            order_id INTEGER REFERENCES orders (id),
+            performance_id INTEGER REFERENCES performances (id),
+            status TEXT NOT NULL DEFAULT 'completed'
+                CHECK (status IN ('completed', 'reversed')),
+            reversed_on TEXT,
+            reverse_reason TEXT NOT NULL DEFAULT '',
+            note TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_voucher_redemptions_voucher
+            ON voucher_redemptions (voucher_id, status);
+        CREATE INDEX idx_voucher_redemptions_date
+            ON voucher_redemptions (redeemed_on, status);
+
+        CREATE TABLE voucher_topups (
+            id INTEGER PRIMARY KEY,
+            voucher_id INTEGER NOT NULL REFERENCES vouchers (id),
+            topped_on TEXT NOT NULL,
+            amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+            paid_cents INTEGER NOT NULL CHECK (paid_cents >= 0),
+            payment_method TEXT NOT NULL DEFAULT 'card'
+                CHECK (payment_method IN ('cash', 'card', 'contactless',
+                                          'comp')),
+            previous_expires_on TEXT NOT NULL,
+            new_expires_on TEXT NOT NULL
+        );
+        CREATE INDEX idx_voucher_topups_voucher
+            ON voucher_topups (voucher_id, topped_on);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
