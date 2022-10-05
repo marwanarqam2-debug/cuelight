@@ -2078,6 +2078,121 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON voucher_topups (voucher_id, topped_on);
         """,
     ),
+    (
+        25,
+        """
+        CREATE TABLE orchestra_chairs (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            instrument TEXT NOT NULL,
+            chair_no INTEGER NOT NULL CHECK (chair_no > 0),
+            is_principal INTEGER NOT NULL DEFAULT 0
+                CHECK (is_principal IN (0, 1)),
+            doubling TEXT NOT NULL DEFAULT '',
+            fee_cents INTEGER NOT NULL DEFAULT 0 CHECK (fee_cents >= 0),
+            rehearsal_fee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (rehearsal_fee_cents >= 0),
+            doubling_fee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (doubling_fee_cents >= 0),
+            cartage_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (cartage_cents >= 0),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'cut')),
+            UNIQUE (production_id, instrument, chair_no)
+        );
+        CREATE INDEX idx_orchestra_chairs_production
+            ON orchestra_chairs (production_id, instrument, chair_no);
+
+        CREATE TABLE orchestra_assignments (
+            id INTEGER PRIMARY KEY,
+            chair_id INTEGER NOT NULL REFERENCES orchestra_chairs (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            kind TEXT NOT NULL DEFAULT 'regular'
+                CHECK (kind IN ('regular', 'deputy')),
+            starts_on TEXT NOT NULL,
+            ends_on TEXT,
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'ended')),
+            CHECK (ends_on IS NULL OR ends_on >= starts_on)
+        );
+        CREATE INDEX idx_orchestra_assignments_chair
+            ON orchestra_assignments (chair_id, status, starts_on);
+        CREATE INDEX idx_orchestra_assignments_person
+            ON orchestra_assignments (person_id, status);
+
+        CREATE TABLE orchestra_rosters (
+            id INTEGER PRIMARY KEY,
+            performance_id INTEGER NOT NULL UNIQUE
+                REFERENCES performances (id),
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'confirmed', 'paid')),
+            created_at TEXT NOT NULL
+                DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            confirmed_at TEXT,
+            paid_at TEXT
+        );
+
+        CREATE TABLE orchestra_roster_lines (
+            id INTEGER PRIMARY KEY,
+            roster_id INTEGER NOT NULL REFERENCES orchestra_rosters (id),
+            chair_id INTEGER NOT NULL REFERENCES orchestra_chairs (id),
+            person_id INTEGER REFERENCES people (id),
+            kind TEXT NOT NULL DEFAULT 'regular'
+                CHECK (kind IN ('regular', 'deputy', 'vacant')),
+            base_fee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (base_fee_cents >= 0),
+            doubling_fee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (doubling_fee_cents >= 0),
+            cartage_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (cartage_cents >= 0),
+            deputy_premium_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (deputy_premium_cents >= 0),
+            total_cents INTEGER NOT NULL DEFAULT 0 CHECK (total_cents >= 0),
+            UNIQUE (roster_id, chair_id)
+        );
+        CREATE INDEX idx_orchestra_lines_roster
+            ON orchestra_roster_lines (roster_id);
+        CREATE INDEX idx_orchestra_lines_person
+            ON orchestra_roster_lines (person_id);
+
+        CREATE TABLE music_parts (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            code TEXT NOT NULL,
+            title TEXT NOT NULL,
+            instrument TEXT NOT NULL DEFAULT '',
+            copies INTEGER NOT NULL DEFAULT 1 CHECK (copies > 0),
+            hire_fee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (hire_fee_cents >= 0),
+            replacement_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (replacement_cents >= 0),
+            status TEXT NOT NULL DEFAULT 'held'
+                CHECK (status IN ('held', 'returned')),
+            UNIQUE (production_id, code)
+        );
+        CREATE INDEX idx_music_parts_production
+            ON music_parts (production_id, status);
+
+        CREATE TABLE music_part_issues (
+            id INTEGER PRIMARY KEY,
+            part_id INTEGER NOT NULL REFERENCES music_parts (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            issued_on TEXT NOT NULL,
+            due_on TEXT,
+            returned_on TEXT,
+            status TEXT NOT NULL DEFAULT 'out'
+                CHECK (status IN ('out', 'returned', 'lost')),
+            charge_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (charge_cents >= 0),
+            CHECK (due_on IS NULL OR due_on >= issued_on),
+            CHECK (returned_on IS NULL OR returned_on >= issued_on)
+        );
+        CREATE INDEX idx_music_part_issues_part
+            ON music_part_issues (part_id, status);
+        CREATE INDEX idx_music_part_issues_person
+            ON music_part_issues (person_id, status);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]

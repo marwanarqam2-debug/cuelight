@@ -142,6 +142,12 @@ EXPORT_TABLES: tuple[str, ...] = (
     "vouchers",
     "voucher_redemptions",
     "voucher_topups",
+    "orchestra_chairs",
+    "orchestra_assignments",
+    "orchestra_rosters",
+    "orchestra_roster_lines",
+    "music_parts",
+    "music_part_issues",
 )
 
 
