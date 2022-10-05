@@ -41,6 +41,7 @@ from cuelight import (
     commands_subscriptions,
     commands_touring,
     commands_venues,
+    commands_vouchers,
 )
 from cuelight.cli_common import Context, Result, add_command
 from cuelight.db import SCHEMA_VERSION, connect, default_db_path
@@ -93,6 +94,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands_auditions.register(subparsers)
     commands_payroll.register(subparsers)
     commands_concessions.register(subparsers)
+    commands_vouchers.register(subparsers)
     return parser
 
 
