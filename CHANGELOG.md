@@ -2,6 +2,20 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.25.0
+
+- Orchestra pit: chairs per production with one principal per
+  section, doubling instruments, performance/rehearsal/doubling fees
+  and cartage; assignments seat regulars and deputies for date
+  ranges with one-regular-per-chair and one-chair-per-player rules.
+- Per-performance rosters built from covering assignments (regulars
+  first, deputy premium on the base fee, unfilled chairs vacant
+  rather than double-booked), draft swaps, confirm/pay lifecycle
+  with snapshotted line fees.
+- Hired music parts: copy-count issue/return, lost copies at the
+  replacement charge, set return to the library, overdue listing;
+  production pit-cost, player-statement and vacancy reports.
+
 ## 0.24.0
 
 - Gift vouchers: fixed-denomination and open-amount designs with

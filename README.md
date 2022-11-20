@@ -76,6 +76,7 @@ command for machine-readable output.
 | `payroll` | pay rates, timesheets, overtime, pay runs and payslips |
 | `concessions` | bar/merch products, FIFO batches, sales, wastage, margins |
 | `voucher` | gift voucher designs, issue, redemption, top-ups, breakage |
+| `orchestra` | pit chairs, deputies, roster fees, music parts |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
