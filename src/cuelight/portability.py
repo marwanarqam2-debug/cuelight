@@ -148,6 +148,10 @@ EXPORT_TABLES: tuple[str, ...] = (
     "orchestra_roster_lines",
     "music_parts",
     "music_part_issues",
+    "maintenance_assets",
+    "maintenance_contracts",
+    "work_orders",
+    "service_records",
 )
 
 

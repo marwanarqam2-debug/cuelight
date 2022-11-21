@@ -2193,6 +2193,112 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON music_part_issues (person_id, status);
         """,
     ),
+    (
+        26,
+        """
+        CREATE TABLE maintenance_assets (
+            id INTEGER PRIMARY KEY,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            code TEXT NOT NULL,
+            name TEXT NOT NULL,
+            category TEXT NOT NULL
+                CHECK (category IN ('hvac', 'electrical', 'plumbing',
+                                    'rigging', 'fire', 'lift',
+                                    'stage_machinery', 'other')),
+            location TEXT NOT NULL DEFAULT '',
+            installed_on TEXT,
+            service_interval_days INTEGER NOT NULL DEFAULT 365
+                CHECK (service_interval_days > 0),
+            last_serviced_on TEXT,
+            next_due_on TEXT,
+            criticality TEXT NOT NULL DEFAULT 'normal'
+                CHECK (criticality IN ('low', 'normal', 'high',
+                                       'safety')),
+            replacement_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (replacement_cents >= 0),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'retired')),
+            UNIQUE (venue_id, code)
+        );
+        CREATE INDEX idx_maintenance_assets_venue
+            ON maintenance_assets (venue_id, status, next_due_on);
+
+        CREATE TABLE maintenance_contracts (
+            id INTEGER PRIMARY KEY,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            code TEXT NOT NULL,
+            contractor TEXT NOT NULL,
+            category TEXT NOT NULL
+                CHECK (category IN ('hvac', 'electrical', 'plumbing',
+                                    'rigging', 'fire', 'lift',
+                                    'stage_machinery', 'other')),
+            starts_on TEXT NOT NULL,
+            ends_on TEXT NOT NULL,
+            annual_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (annual_cents >= 0),
+            visits_included INTEGER NOT NULL DEFAULT 0
+                CHECK (visits_included >= 0),
+            response_hours INTEGER NOT NULL DEFAULT 0
+                CHECK (response_hours >= 0),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'ended')),
+            UNIQUE (venue_id, code),
+            CHECK (ends_on >= starts_on)
+        );
+        CREATE INDEX idx_maintenance_contracts_venue
+            ON maintenance_contracts (venue_id, category, status);
+
+        CREATE TABLE work_orders (
+            id INTEGER PRIMARY KEY,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            asset_id INTEGER REFERENCES maintenance_assets (id),
+            title TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'reactive'
+                CHECK (kind IN ('planned', 'reactive', 'inspection')),
+            priority TEXT NOT NULL DEFAULT 'normal'
+                CHECK (priority IN ('low', 'normal', 'high', 'urgent')),
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'scheduled', 'in_progress',
+                                  'on_hold', 'completed', 'cancelled')),
+            reported_on TEXT NOT NULL,
+            scheduled_on TEXT,
+            completed_on TEXT,
+            contractor TEXT NOT NULL DEFAULT '',
+            estimated_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (estimated_cents >= 0),
+            actual_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (actual_cents >= 0),
+            downtime_minutes INTEGER NOT NULL DEFAULT 0
+                CHECK (downtime_minutes >= 0),
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (scheduled_on IS NULL OR scheduled_on >= reported_on),
+            CHECK (completed_on IS NULL OR completed_on >= reported_on)
+        );
+        CREATE INDEX idx_work_orders_venue
+            ON work_orders (venue_id, status, priority);
+        CREATE INDEX idx_work_orders_asset ON work_orders (asset_id, status);
+
+        CREATE TABLE service_records (
+            id INTEGER PRIMARY KEY,
+            asset_id INTEGER NOT NULL REFERENCES maintenance_assets (id),
+            work_order_id INTEGER REFERENCES work_orders (id),
+            contract_id INTEGER REFERENCES maintenance_contracts (id),
+            serviced_on TEXT NOT NULL,
+            contractor TEXT NOT NULL DEFAULT '',
+            result TEXT NOT NULL DEFAULT 'pass'
+                CHECK (result IN ('pass', 'fail', 'advisory')),
+            cost_cents INTEGER NOT NULL DEFAULT 0 CHECK (cost_cents >= 0),
+            covered_by_contract INTEGER NOT NULL DEFAULT 0
+                CHECK (covered_by_contract IN (0, 1)),
+            certificate_ref TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_service_records_asset
+            ON service_records (asset_id, serviced_on);
+        CREATE INDEX idx_service_records_contract
+            ON service_records (contract_id, serviced_on);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
