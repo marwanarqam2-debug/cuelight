@@ -77,6 +77,7 @@ command for machine-readable output.
 | `concessions` | bar/merch products, FIFO batches, sales, wastage, margins |
 | `voucher` | gift voucher designs, issue, redemption, top-ups, breakage |
 | `orchestra` | pit chairs, deputies, roster fees, music parts |
+| `maintenance` | plant assets, service contracts, work orders, compliance |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 

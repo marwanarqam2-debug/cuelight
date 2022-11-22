@@ -2,6 +2,19 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.26.0
+
+- Facilities maintenance: plant assets (HVAC, fire, rigging, lifts,
+  stage machinery) with service intervals, criticality and derived
+  next-due dates; service records with pass/fail/advisory results
+  and certificate references, where a fail does not reset the clock.
+- Term maintenance contracts by category with included visits: a
+  covered service consumes a visit and charges nothing until the
+  visits run out or the term ends.
+- Work orders with priority and a strict lifecycle; completing a
+  planned/inspection order writes the service record and rolls the
+  due date atomically. Due/backlog/spend/compliance reports.
+
 ## 0.25.0
 
 - Orchestra pit: chairs per production with one principal per
