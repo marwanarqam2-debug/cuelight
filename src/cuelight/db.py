@@ -2299,6 +2299,79 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON service_records (contract_id, serviced_on);
         """,
     ),
+    (
+        27,
+        """
+        CREATE TABLE young_performers (
+            id INTEGER PRIMARY KEY,
+            person_id INTEGER NOT NULL UNIQUE REFERENCES people (id),
+            date_of_birth TEXT NOT NULL,
+            guardian_name TEXT NOT NULL,
+            guardian_contact TEXT NOT NULL DEFAULT '',
+            school_name TEXT NOT NULL DEFAULT '',
+            medical_notes TEXT NOT NULL DEFAULT ''
+        );
+
+        CREATE TABLE performance_licences (
+            id INTEGER PRIMARY KEY,
+            young_id INTEGER NOT NULL REFERENCES young_performers (id),
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            authority TEXT NOT NULL,
+            licence_ref TEXT NOT NULL DEFAULT '',
+            valid_from TEXT NOT NULL,
+            valid_to TEXT NOT NULL,
+            max_performances INTEGER NOT NULL CHECK (max_performances > 0),
+            max_hours_per_week INTEGER NOT NULL DEFAULT 12
+                CHECK (max_hours_per_week > 0),
+            conditions TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'applied'
+                CHECK (status IN ('applied', 'granted', 'refused',
+                                  'revoked', 'expired')),
+            CHECK (valid_to >= valid_from)
+        );
+        CREATE INDEX idx_performance_licences_young
+            ON performance_licences (young_id, status);
+        CREATE INDEX idx_performance_licences_production
+            ON performance_licences (production_id, status);
+
+        CREATE TABLE chaperones (
+            id INTEGER PRIMARY KEY,
+            person_id INTEGER NOT NULL UNIQUE REFERENCES people (id),
+            licence_ref TEXT NOT NULL,
+            valid_from TEXT NOT NULL,
+            valid_to TEXT NOT NULL,
+            max_children INTEGER NOT NULL DEFAULT 12
+                CHECK (max_children > 0),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'suspended', 'retired')),
+            CHECK (valid_to >= valid_from)
+        );
+
+        CREATE TABLE young_calls (
+            id INTEGER PRIMARY KEY,
+            licence_id INTEGER NOT NULL
+                REFERENCES performance_licences (id),
+            chaperone_id INTEGER NOT NULL REFERENCES chaperones (id),
+            performance_id INTEGER REFERENCES performances (id),
+            kind TEXT NOT NULL DEFAULT 'performance'
+                CHECK (kind IN ('performance', 'rehearsal', 'fitting',
+                                'publicity')),
+            starts_at TEXT NOT NULL,
+            ends_at TEXT NOT NULL,
+            school_absence_approved INTEGER NOT NULL DEFAULT 0
+                CHECK (school_absence_approved IN (0, 1)),
+            status TEXT NOT NULL DEFAULT 'scheduled'
+                CHECK (status IN ('scheduled', 'completed', 'no_show',
+                                  'cancelled')),
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (ends_at > starts_at)
+        );
+        CREATE INDEX idx_young_calls_licence
+            ON young_calls (licence_id, status, starts_at);
+        CREATE INDEX idx_young_calls_chaperone
+            ON young_calls (chaperone_id, status, starts_at);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
