@@ -2,6 +2,19 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.27.0
+
+- Young performers: registration with guardian/school details and a
+  derived eighteenth birthday; per-production performance licences
+  (applied/granted/refused/revoked/expired) whose window may not run
+  past that birthday, with performance and weekly-hours caps.
+- Licensed chaperones with validity windows and a simultaneous-
+  children ratio; calls enforce granted-licence coverage, age-band
+  start/finish/length limits, weekday school-absence approval,
+  double-booking, and both licence caps — cancelling frees them.
+- Performer statements, licence/chaperone expiry and cap-pressure
+  compliance, production young-company and chaperone-load reports.
+
 ## 0.26.0
 
 - Facilities maintenance: plant assets (HVAC, fire, rigging, lifts,

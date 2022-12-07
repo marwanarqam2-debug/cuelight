@@ -78,6 +78,7 @@ command for machine-readable output.
 | `voucher` | gift voucher designs, issue, redemption, top-ups, breakage |
 | `orchestra` | pit chairs, deputies, roster fees, music parts |
 | `maintenance` | plant assets, service contracts, work orders, compliance |
+| `young` | young performers, performance licences, chaperones, permitted hours |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
