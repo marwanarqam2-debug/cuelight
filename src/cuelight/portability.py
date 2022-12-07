@@ -156,6 +156,12 @@ EXPORT_TABLES: tuple[str, ...] = (
     "performance_licences",
     "chaperones",
     "young_calls",
+    "coproductions",
+    "coproduction_partners",
+    "coproduction_settlements",
+    "coproduction_entries",
+    "settlement_lines",
+    "settlement_payments",
 )
 
 

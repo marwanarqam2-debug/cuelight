@@ -2372,6 +2372,105 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON young_calls (chaperone_id, status, starts_at);
         """,
     ),
+    (
+        28,
+        """
+        CREATE TABLE coproductions (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            title TEXT NOT NULL DEFAULT '',
+            agreement_ref TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'agreed', 'active', 'settling',
+                                  'closed', 'cancelled')),
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_coproductions_production
+            ON coproductions (production_id, status);
+
+        CREATE TABLE coproduction_partners (
+            id INTEGER PRIMARY KEY,
+            coproduction_id INTEGER NOT NULL
+                REFERENCES coproductions (id),
+            code TEXT NOT NULL,
+            name TEXT NOT NULL,
+            share_bp INTEGER NOT NULL CHECK (share_bp BETWEEN 1 AND 10000),
+            is_lead INTEGER NOT NULL DEFAULT 0 CHECK (is_lead IN (0, 1)),
+            contact_email TEXT NOT NULL DEFAULT '',
+            UNIQUE (coproduction_id, code)
+        );
+
+        CREATE TABLE coproduction_settlements (
+            id INTEGER PRIMARY KEY,
+            coproduction_id INTEGER NOT NULL
+                REFERENCES coproductions (id),
+            period_from TEXT NOT NULL,
+            period_to TEXT NOT NULL,
+            costs_cents INTEGER NOT NULL DEFAULT 0 CHECK (costs_cents >= 0),
+            revenues_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (revenues_cents >= 0),
+            contributions_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (contributions_cents >= 0),
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'issued', 'paid', 'void')),
+            CHECK (period_to >= period_from)
+        );
+        CREATE INDEX idx_settlements_coproduction
+            ON coproduction_settlements (coproduction_id, status);
+
+        CREATE TABLE coproduction_entries (
+            id INTEGER PRIMARY KEY,
+            coproduction_id INTEGER NOT NULL
+                REFERENCES coproductions (id),
+            partner_id INTEGER REFERENCES coproduction_partners (id),
+            settlement_id INTEGER
+                REFERENCES coproduction_settlements (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('contribution', 'cost', 'revenue')),
+            category TEXT NOT NULL DEFAULT '',
+            amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+            occurred_on TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'recorded'
+                CHECK (status IN ('recorded', 'void')),
+            CHECK (kind != 'contribution' OR partner_id IS NOT NULL)
+        );
+        CREATE INDEX idx_coproduction_entries_deal
+            ON coproduction_entries (coproduction_id, status, occurred_on);
+
+        CREATE TABLE settlement_lines (
+            id INTEGER PRIMARY KEY,
+            settlement_id INTEGER NOT NULL
+                REFERENCES coproduction_settlements (id),
+            partner_id INTEGER NOT NULL
+                REFERENCES coproduction_partners (id),
+            share_bp INTEGER NOT NULL CHECK (share_bp BETWEEN 1 AND 10000),
+            contributions_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (contributions_cents >= 0),
+            cost_share_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (cost_share_cents >= 0),
+            revenue_share_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (revenue_share_cents >= 0),
+            net_cents INTEGER NOT NULL DEFAULT 0,
+            paid_cents INTEGER NOT NULL DEFAULT 0 CHECK (paid_cents >= 0),
+            UNIQUE (settlement_id, partner_id)
+        );
+
+        CREATE TABLE settlement_payments (
+            id INTEGER PRIMARY KEY,
+            settlement_id INTEGER NOT NULL
+                REFERENCES coproduction_settlements (id),
+            partner_id INTEGER NOT NULL
+                REFERENCES coproduction_partners (id),
+            amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+            paid_on TEXT NOT NULL,
+            method TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_settlement_payments_settlement
+            ON settlement_payments (settlement_id, partner_id);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
