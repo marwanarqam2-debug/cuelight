@@ -2,6 +2,21 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.28.0
+
+- Co-productions: partners with basis-point shares built up in draft;
+  agreeing/activating requires at least two partners, exactly one
+  lead, and shares totalling precisely 10000bp. One live deal per
+  production.
+- Pool entries (contributions naming their partner, costs, revenues)
+  that can be voided until a settlement claims and freezes them.
+- Period settlements splitting costs/revenues by share with
+  largest-remainder rounding exact to the cent; partner nets
+  (contributions + revenue share - cost share) sum to the pool
+  balance, payments settle lines in either direction, voiding a
+  draft settlement releases its entries, and closing requires
+  everything settled. Deal and partner-statement reports.
+
 ## 0.27.0
 
 - Young performers: registration with guardian/school details and a

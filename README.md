@@ -79,6 +79,7 @@ command for machine-readable output.
 | `orchestra` | pit chairs, deputies, roster fees, music parts |
 | `maintenance` | plant assets, service contracts, work orders, compliance |
 | `young` | young performers, performance licences, chaperones, permitted hours |
+| `coprod` | co-production partners, pool money, share settlements |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
