@@ -2471,6 +2471,84 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON settlement_payments (settlement_id, partner_id);
         """,
     ),
+    (
+        29,
+        """
+        CREATE TABLE captures (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            performance_id INTEGER REFERENCES performances (id),
+            kind TEXT NOT NULL DEFAULT 'stream'
+                CHECK (kind IN ('archive', 'stream', 'broadcast',
+                                'educational')),
+            capture_on TEXT,
+            rights_from TEXT NOT NULL,
+            rights_to TEXT NOT NULL,
+            territory TEXT NOT NULL DEFAULT 'worldwide',
+            capture_cost_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (capture_cost_cents >= 0),
+            status TEXT NOT NULL DEFAULT 'planned'
+                CHECK (status IN ('planned', 'captured', 'editing',
+                                  'ready', 'released', 'withdrawn')),
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (rights_to >= rights_from)
+        );
+        CREATE INDEX idx_captures_production
+            ON captures (production_id, status);
+
+        CREATE TABLE capture_consents (
+            id INTEGER PRIMARY KEY,
+            capture_id INTEGER NOT NULL REFERENCES captures (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            kind TEXT NOT NULL DEFAULT 'cast'
+                CHECK (kind IN ('cast', 'creative', 'musician',
+                                'young_performer', 'venue')),
+            fee_cents INTEGER NOT NULL DEFAULT 0 CHECK (fee_cents >= 0),
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'granted', 'refused')),
+            decided_on TEXT,
+            UNIQUE (capture_id, person_id)
+        );
+        CREATE INDEX idx_capture_consents_capture
+            ON capture_consents (capture_id, status);
+
+        CREATE TABLE capture_releases (
+            id INTEGER PRIMARY KEY,
+            capture_id INTEGER NOT NULL REFERENCES captures (id),
+            platform TEXT NOT NULL,
+            window_from TEXT NOT NULL,
+            window_to TEXT NOT NULL,
+            price_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (price_cents >= 0),
+            house_share_bp INTEGER NOT NULL DEFAULT 7000
+                CHECK (house_share_bp BETWEEN 0 AND 10000),
+            status TEXT NOT NULL DEFAULT 'scheduled'
+                CHECK (status IN ('scheduled', 'live', 'ended',
+                                  'takedown')),
+            CHECK (window_to >= window_from)
+        );
+        CREATE INDEX idx_capture_releases_capture
+            ON capture_releases (capture_id, status, window_from);
+
+        CREATE TABLE streaming_sales (
+            id INTEGER PRIMARY KEY,
+            release_id INTEGER NOT NULL REFERENCES capture_releases (id),
+            occurred_on TEXT NOT NULL,
+            views INTEGER NOT NULL DEFAULT 0 CHECK (views >= 0),
+            gross_cents INTEGER NOT NULL DEFAULT 0 CHECK (gross_cents >= 0),
+            refunds_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (refunds_cents >= 0),
+            platform_fee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (platform_fee_cents >= 0),
+            house_cents INTEGER NOT NULL DEFAULT 0 CHECK (house_cents >= 0),
+            platform_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (platform_cents >= 0)
+        );
+        CREATE INDEX idx_streaming_sales_release
+            ON streaming_sales (release_id, occurred_on);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
