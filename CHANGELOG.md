@@ -2,6 +2,22 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.29.0
+
+- Digital capture: archive/stream/broadcast/educational captures
+  with rights windows and territory, moving planned -> captured ->
+  editing -> ready -> released, with withdrawal taking every open
+  platform release down in the same transaction.
+- Consent gate: cast/creative/musician/young-performer/venue
+  consents with fees; no release or platform window while any
+  consent is pending or refused, fees due once released, and a
+  grant cannot be unpicked after release.
+- Platform releases inside the rights window with no same-platform
+  overlap; daily streaming sales (views, gross, refunds, platform
+  fee) guarded against the window, takedown, cumulative-refund and
+  fee-over-net rules, net split house/platform exact to the cent.
+  Consent-gap, rights-expiry, money and fees-due reports.
+
 ## 0.28.0
 
 - Co-productions: partners with basis-point shares built up in draft;
