@@ -2549,6 +2549,93 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON streaming_sales (release_id, occurred_on);
         """,
     ),
+    (
+        30,
+        """
+        CREATE TABLE pricing_policies (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            name TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'approved', 'active',
+                                  'retired')),
+            effective_from TEXT NOT NULL,
+            effective_to TEXT NOT NULL,
+            max_uplift_bp INTEGER NOT NULL DEFAULT 5000
+                CHECK (max_uplift_bp BETWEEN 0 AND 20000),
+            max_discount_bp INTEGER NOT NULL DEFAULT 5000
+                CHECK (max_discount_bp BETWEEN 0 AND 10000),
+            min_price_cents INTEGER
+                CHECK (min_price_cents IS NULL OR min_price_cents >= 0),
+            max_price_cents INTEGER
+                CHECK (max_price_cents IS NULL OR max_price_cents >= 0),
+            created_by TEXT NOT NULL DEFAULT '',
+            approved_by TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (effective_to >= effective_from),
+            CHECK (max_price_cents IS NULL OR min_price_cents IS NULL
+                   OR max_price_cents >= min_price_cents)
+        );
+        CREATE INDEX idx_pricing_policies_production
+            ON pricing_policies (production_id, status);
+
+        CREATE TABLE pricing_rules (
+            id INTEGER PRIMARY KEY,
+            policy_id INTEGER NOT NULL REFERENCES pricing_policies (id),
+            ticket_class_id INTEGER REFERENCES ticket_classes (id),
+            min_occupancy_bp INTEGER NOT NULL
+                CHECK (min_occupancy_bp BETWEEN 0 AND 10000),
+            max_occupancy_bp INTEGER
+                CHECK (max_occupancy_bp IS NULL
+                       OR max_occupancy_bp BETWEEN 0 AND 10000),
+            adjustment_bp INTEGER NOT NULL
+                CHECK (adjustment_bp BETWEEN -10000 AND 20000
+                       AND adjustment_bp != 0),
+            priority INTEGER NOT NULL DEFAULT 0,
+            floor_cents INTEGER
+                CHECK (floor_cents IS NULL OR floor_cents >= 0),
+            cap_cents INTEGER
+                CHECK (cap_cents IS NULL OR cap_cents >= 0),
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (max_occupancy_bp IS NULL
+                   OR max_occupancy_bp >= min_occupancy_bp),
+            CHECK (cap_cents IS NULL OR floor_cents IS NULL
+                   OR cap_cents >= floor_cents)
+        );
+        CREATE INDEX idx_pricing_rules_policy
+            ON pricing_rules (policy_id, priority);
+
+        CREATE TABLE price_adjustments (
+            id INTEGER PRIMARY KEY,
+            policy_id INTEGER NOT NULL REFERENCES pricing_policies (id),
+            rule_id INTEGER REFERENCES pricing_rules (id),
+            performance_id INTEGER NOT NULL
+                REFERENCES performances (id),
+            ticket_class_id INTEGER NOT NULL
+                REFERENCES ticket_classes (id),
+            base_price_cents INTEGER NOT NULL
+                CHECK (base_price_cents >= 0),
+            adjusted_price_cents INTEGER NOT NULL
+                CHECK (adjusted_price_cents >= 0),
+            occupancy_bp INTEGER NOT NULL
+                CHECK (occupancy_bp BETWEEN 0 AND 10000),
+            status TEXT NOT NULL DEFAULT 'applied'
+                CHECK (status IN ('applied', 'superseded', 'reverted')),
+            applied_by TEXT NOT NULL DEFAULT '',
+            applied_at TEXT NOT NULL DEFAULT '',
+            reverted_by TEXT NOT NULL DEFAULT '',
+            reverted_at TEXT
+        );
+        CREATE INDEX idx_price_adjustments_performance
+            ON price_adjustments (performance_id, ticket_class_id, status);
+        CREATE INDEX idx_price_adjustments_policy
+            ON price_adjustments (policy_id, status);
+        CREATE UNIQUE INDEX idx_price_adjustments_live
+            ON price_adjustments (performance_id, ticket_class_id)
+            WHERE status = 'applied';
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
