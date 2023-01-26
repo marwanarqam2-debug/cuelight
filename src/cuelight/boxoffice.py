@@ -34,7 +34,7 @@ import sqlite3
 from datetime import datetime, timedelta
 from typing import Any
 
-from cuelight import audit, productions, venues
+from cuelight import audit, pricing, productions, venues
 from cuelight.db import mutate, row_dict, rows_list
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
@@ -905,7 +905,8 @@ def _create_order(
             raise ValidationError("a group order needs a group name", code="group_name_required")
         if len(seat_refs) < 10:
             raise ValidationError("a group order needs at least 10 seats", code="group_too_small")
-    if channel == "comp" and int(ticket_class["price_cents"]) != 0:
+    priced = pricing.effective_price(conn, performance_id, int(ticket_class["id"]))
+    if channel == "comp" and priced["effective_price_cents"] != 0:
         raise ValidationError(
             "comp orders need a zero-price ticket class", code="comp_needs_free_class"
         )
@@ -941,7 +942,9 @@ def _create_order(
         )
     email = clean_email(buyer_email, "buyer_email") if buyer_email else ""
     discount_bp = group_discount_bp(len(seats)) if channel == "group" else 0
-    price = int(ticket_class["price_cents"])
+    # Dynamic pricing: an applied policy snapshot prices the sale;
+    # otherwise the ticket-class price stands.
+    price = int(priced["effective_price_cents"])
     per_ticket_discount = apply_bp(price, discount_bp)
     subtotal = price * len(seats)
     discount = per_ticket_discount * len(seats)
@@ -1010,6 +1013,9 @@ def _create_order(
                 "seats": [f"{s['section_code']}:{s['label']}" for s in seats],
                 "total_cents": total,
                 "channel": channel,
+                "base_price_cents": priced["base_price_cents"],
+                "price_cents": price,
+                "pricing_policy": priced["policy_code"],
             },
         )
     return _order_view(conn, order_id)
@@ -1283,7 +1289,12 @@ def exchange(
     ticket_class = get_ticket_class(
         conn, str(target["production_code"]), str(sold[0]["ticket_class_code"])
     )
-    price = int(ticket_class["price_cents"])
+    # The target performance's effective (possibly dynamic) price.
+    price = int(
+        pricing.effective_price(conn, to_performance_id, int(ticket_class["id"]))[
+            "effective_price_cents"
+        ]
+    )
     discount_bp = group_discount_bp(len(seats)) if order["channel"] == "group" else 0
     per_ticket_discount = apply_bp(price, discount_bp)
     subtotal = price * len(seats)
