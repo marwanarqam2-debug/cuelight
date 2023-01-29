@@ -2636,6 +2636,85 @@ MIGRATIONS: list[tuple[int, str]] = [
             WHERE status = 'applied';
         """,
     ),
+    (
+        31,
+        """
+        CREATE TABLE cover_terms (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL UNIQUE
+                REFERENCES productions (id),
+            understudy_fee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (understudy_fee_cents >= 0),
+            alternate_fee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (alternate_fee_cents >= 0),
+            swing_fee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (swing_fee_cents >= 0),
+            emergency_fee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (emergency_fee_cents >= 0),
+            notice_hours INTEGER NOT NULL DEFAULT 0
+                CHECK (notice_hours >= 0),
+            max_covers_per_week INTEGER NOT NULL DEFAULT 0
+                CHECK (max_covers_per_week >= 0)
+        );
+
+        CREATE TABLE cover_absences (
+            id INTEGER PRIMARY KEY,
+            performance_id INTEGER NOT NULL
+                REFERENCES performances (id),
+            role_id INTEGER NOT NULL REFERENCES roles (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            reason TEXT NOT NULL DEFAULT 'illness'
+                CHECK (reason IN ('illness', 'injury', 'personal',
+                                  'emergency', 'other')),
+            status TEXT NOT NULL DEFAULT 'reported'
+                CHECK (status IN ('reported', 'covered', 'uncovered',
+                                  'cancelled')),
+            reported_by TEXT NOT NULL DEFAULT '',
+            reported_at TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_cover_absences_performance
+            ON cover_absences (performance_id, status);
+        CREATE UNIQUE INDEX idx_cover_absences_live
+            ON cover_absences (performance_id, role_id)
+            WHERE status != 'cancelled';
+
+        CREATE TABLE cover_assignments (
+            id INTEGER PRIMARY KEY,
+            absence_id INTEGER NOT NULL REFERENCES cover_absences (id),
+            performance_id INTEGER NOT NULL
+                REFERENCES performances (id),
+            role_id INTEGER NOT NULL REFERENCES roles (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            casting_id INTEGER REFERENCES casting (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('understudy', 'alternate', 'swing',
+                                'emergency')),
+            fee_cents INTEGER NOT NULL DEFAULT 0 CHECK (fee_cents >= 0),
+            emergency INTEGER NOT NULL DEFAULT 0
+                CHECK (emergency IN (0, 1)),
+            status TEXT NOT NULL DEFAULT 'assigned'
+                CHECK (status IN ('assigned', 'confirmed', 'performed',
+                                  'cancelled', 'no_show')),
+            assigned_by TEXT NOT NULL DEFAULT '',
+            assigned_at TEXT NOT NULL DEFAULT '',
+            confirmed_at TEXT,
+            paid_on TEXT,
+            paid_by TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_cover_assignments_performance
+            ON cover_assignments (performance_id, status);
+        CREATE INDEX idx_cover_assignments_person
+            ON cover_assignments (person_id, status);
+        CREATE UNIQUE INDEX idx_cover_assignments_live_absence
+            ON cover_assignments (absence_id)
+            WHERE status IN ('assigned', 'confirmed', 'performed');
+        CREATE UNIQUE INDEX idx_cover_assignments_live_person
+            ON cover_assignments (performance_id, person_id)
+            WHERE status IN ('assigned', 'confirmed', 'performed');
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
