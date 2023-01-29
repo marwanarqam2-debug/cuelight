@@ -2,6 +2,20 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.30.0
+
+- Dynamic (yield) pricing: per-production policies with an effective
+  window, uplift/discount guardrails and an optional price band,
+  moving draft -> approved -> active -> retired. Approval needs
+  rules and a second actor; one active policy per production window.
+- Occupancy-band rules (sold plus live-held over capacity), generic
+  or per ticket class, with priority, floor/cap clamps and ambiguity
+  refusal. Quotes preview the arithmetic in any status.
+- Applying snapshots the adjusted price per performance/class;
+  sales, holds and exchanges price through the snapshot while the
+  policy is active, re-applying supersedes, reverting and retiring
+  fall back to the class price. Policy and yield reports.
+
 ## 0.29.0
 
 - Digital capture: archive/stream/broadcast/educational captures
