@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from cuelight import boxoffice, pricing
-from cuelight.db import MIGRATIONS, connect, current_version
+from cuelight.db import MIGRATIONS, SCHEMA_VERSION, connect, current_version
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from tests.conftest import ACTOR
 from tests.test_show import add_performance, make_house
@@ -435,7 +435,7 @@ def test_migration_from_schema_29(tmp_path: Path) -> None:
     raw.close()
     conn = connect(path)
     try:
-        assert current_version(conn) == 30
+        assert current_version(conn) == SCHEMA_VERSION >= 30
         tables = {
             row["name"]
             for row in conn.execute(
