@@ -2,6 +2,21 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.31.0
+
+- Cover management: per-production cover terms (understudy/
+  alternate/swing/emergency fees, notice hours, rolling seven-day
+  cap) and performance-night absences for confirmed principals.
+- Cover assignments with eligibility rules: confirmed cover casting
+  (or emergency step-up from the company, never a principal of
+  another role), not absent, not already covering, available that
+  date, signed cast contract covering it, notice window and weekly
+  cap enforced; the fee snapshots from the terms.
+- Assignment lifecycle assigned -> confirmed -> performed with
+  cancelled/no-show reopening the absence; performed fees paid
+  exactly once. Cover board, person, production and readiness
+  reports.
+
 ## 0.30.0
 
 - Dynamic (yield) pricing: per-production policies with an effective

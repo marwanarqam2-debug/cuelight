@@ -82,6 +82,7 @@ command for machine-readable output.
 | `coprod` | co-production partners, pool money, share settlements |
 | `capture` | filming, consent gates, streaming windows and sales |
 | `pricing` | dynamic pricing policies, occupancy rules, yield reports |
+| `cover` | understudy/swing cover, absences, cover fees and board |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -104,7 +105,8 @@ audit queries and the digest, and
 and [docs/hire.md](docs/hire.md) for venue hire, and
 [docs/giving.md](docs/giving.md) for fundraising, and
 [docs/marketing.md](docs/marketing.md) for marketing, and
-[docs/pricing.md](docs/pricing.md) for dynamic pricing.
+[docs/pricing.md](docs/pricing.md) for dynamic pricing, and
+[docs/cover.md](docs/cover.md) for understudy and swing cover.
 
 ## Development
 
