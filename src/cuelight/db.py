@@ -2715,6 +2715,96 @@ MIGRATIONS: list[tuple[int, str]] = [
             WHERE status IN ('assigned', 'confirmed', 'performed');
         """,
     ),
+    (
+        32,
+        """
+        CREATE TABLE waitlist_policies (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL UNIQUE
+                REFERENCES productions (id),
+            offer_window_minutes INTEGER NOT NULL DEFAULT 120
+                CHECK (offer_window_minutes BETWEEN 5 AND 10080),
+            return_fee_bp INTEGER NOT NULL DEFAULT 0
+                CHECK (return_fee_bp BETWEEN 0 AND 5000)
+        );
+
+        CREATE TABLE ticket_returns (
+            id INTEGER PRIMARY KEY,
+            performance_id INTEGER NOT NULL
+                REFERENCES performances (id),
+            ticket_class_id INTEGER NOT NULL
+                REFERENCES ticket_classes (id),
+            seat_id INTEGER NOT NULL REFERENCES seats (id),
+            source_ticket_id INTEGER NOT NULL UNIQUE
+                REFERENCES tickets (id),
+            source_order_id INTEGER NOT NULL REFERENCES orders (id),
+            price_cents INTEGER NOT NULL CHECK (price_cents >= 0),
+            credit_cents INTEGER NOT NULL CHECK (credit_cents >= 0),
+            status TEXT NOT NULL DEFAULT 'pooled'
+                CHECK (status IN ('pooled', 'offered', 'allocated',
+                                  'withdrawn')),
+            returned_by TEXT NOT NULL DEFAULT '',
+            returned_at TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_ticket_returns_pool
+            ON ticket_returns (performance_id, status, ticket_class_id);
+
+        CREATE TABLE waitlist_entries (
+            id INTEGER PRIMARY KEY,
+            performance_id INTEGER NOT NULL
+                REFERENCES performances (id),
+            ticket_class_id INTEGER REFERENCES ticket_classes (id),
+            patron_name TEXT NOT NULL,
+            patron_email TEXT NOT NULL DEFAULT '',
+            party_size INTEGER NOT NULL CHECK (party_size BETWEEN 1 AND 20),
+            max_price_cents INTEGER
+                CHECK (max_price_cents IS NULL OR max_price_cents >= 0),
+            needs_accessible INTEGER NOT NULL DEFAULT 0
+                CHECK (needs_accessible IN (0, 1)),
+            tier TEXT NOT NULL DEFAULT 'public'
+                CHECK (tier IN ('member', 'subscriber', 'public')),
+            status TEXT NOT NULL DEFAULT 'waiting'
+                CHECK (status IN ('waiting', 'offered', 'fulfilled',
+                                  'cancelled')),
+            joined_at TEXT NOT NULL DEFAULT '',
+            declines INTEGER NOT NULL DEFAULT 0 CHECK (declines >= 0),
+            expiries INTEGER NOT NULL DEFAULT 0 CHECK (expiries >= 0),
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_waitlist_entries_queue
+            ON waitlist_entries (performance_id, status, tier, joined_at);
+
+        CREATE TABLE waitlist_offers (
+            id INTEGER PRIMARY KEY,
+            entry_id INTEGER NOT NULL REFERENCES waitlist_entries (id),
+            performance_id INTEGER NOT NULL
+                REFERENCES performances (id),
+            ticket_class_id INTEGER NOT NULL
+                REFERENCES ticket_classes (id),
+            total_cents INTEGER NOT NULL CHECK (total_cents >= 0),
+            status TEXT NOT NULL DEFAULT 'offered'
+                CHECK (status IN ('offered', 'accepted', 'declined',
+                                  'expired')),
+            offered_at TEXT NOT NULL DEFAULT '',
+            expires_at TEXT NOT NULL DEFAULT '',
+            responded_at TEXT,
+            order_id INTEGER REFERENCES orders (id)
+        );
+        CREATE INDEX idx_waitlist_offers_live
+            ON waitlist_offers (performance_id, status, expires_at);
+        CREATE UNIQUE INDEX idx_waitlist_offers_live_entry
+            ON waitlist_offers (entry_id) WHERE status = 'offered';
+
+        CREATE TABLE waitlist_offer_returns (
+            offer_id INTEGER NOT NULL REFERENCES waitlist_offers (id),
+            return_id INTEGER NOT NULL REFERENCES ticket_returns (id),
+            PRIMARY KEY (offer_id, return_id)
+        );
+        CREATE INDEX idx_waitlist_offer_returns_return
+            ON waitlist_offer_returns (return_id);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
