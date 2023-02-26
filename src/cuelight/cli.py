@@ -48,6 +48,7 @@ from cuelight import (
     commands_touring,
     commands_venues,
     commands_vouchers,
+    commands_waitlist,
     commands_young,
 )
 from cuelight.cli_common import Context, Result, add_command
@@ -109,6 +110,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands_capture.register(subparsers)
     commands_pricing.register(subparsers)
     commands_cover.register(subparsers)
+    commands_waitlist.register(subparsers)
     return parser
 
 
