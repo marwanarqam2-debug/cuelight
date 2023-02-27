@@ -2,6 +2,23 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.32.0
+
+- Ticket returns and waitlist allocation: per-production policy
+  (offer window, return handling fee in basis points); returning a
+  sold ticket credits the original order price paid less the fee,
+  exact to the cent, and pools the seat at its snapshot price.
+- Waitlist entries with party size, optional class and per-ticket
+  price cap, accessibility need and member/subscriber/public tiers
+  (FIFO inside a tier). Allocation bundles pooled returns into
+  exact-fit offers, reserving accessible seats for parties that
+  need them.
+- Timed offers: decline or expiry re-queues the entry and cascades
+  the seats to the next party, never re-offering a seat already
+  passed on; accepting sells through the ordinary box-office path
+  with the snapshot total kept beside the order total. Depth,
+  pool, conversion and expiring-offer reports.
+
 ## 0.31.0
 
 - Cover management: per-production cover terms (understudy/

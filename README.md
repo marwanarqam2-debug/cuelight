@@ -83,6 +83,7 @@ command for machine-readable output.
 | `capture` | filming, consent gates, streaming windows and sales |
 | `pricing` | dynamic pricing policies, occupancy rules, yield reports |
 | `cover` | understudy/swing cover, absences, cover fees and board |
+| `waitlist` | ticket returns pool, waitlist queue and timed offers |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
