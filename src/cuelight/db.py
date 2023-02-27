@@ -2805,6 +2805,98 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON waitlist_offer_returns (return_id);
         """,
     ),
+    (
+        33,
+        """
+        CREATE TABLE choreo_coordinators (
+            id INTEGER PRIMARY KEY,
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            kind TEXT NOT NULL CHECK (kind IN ('fight', 'intimacy', 'stunt')),
+            certified_on TEXT NOT NULL,
+            expires_on TEXT NOT NULL,
+            certifying_body TEXT NOT NULL DEFAULT '',
+            CHECK (expires_on >= certified_on)
+        );
+        CREATE INDEX idx_choreo_coordinators_person
+            ON choreo_coordinators (person_id, kind, expires_on);
+
+        CREATE TABLE choreo_sequences (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            code TEXT NOT NULL,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL CHECK (kind IN ('fight', 'intimacy', 'stunt')),
+            risk TEXT NOT NULL DEFAULT 'medium'
+                CHECK (risk IN ('low', 'medium', 'high')),
+            coordinator_person_id INTEGER REFERENCES people (id),
+            check_window_days INTEGER NOT NULL DEFAULT 7
+                CHECK (check_window_days BETWEEN 1 AND 90),
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'active', 'suspended', 'retired')),
+            notes TEXT NOT NULL DEFAULT '',
+            UNIQUE (production_id, code)
+        );
+        CREATE INDEX idx_choreo_sequences_production
+            ON choreo_sequences (production_id, status);
+
+        CREATE TABLE choreo_participants (
+            id INTEGER PRIMARY KEY,
+            sequence_id INTEGER NOT NULL REFERENCES choreo_sequences (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            role_id INTEGER REFERENCES roles (id),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'removed'))
+        );
+        CREATE UNIQUE INDEX idx_choreo_participants_live
+            ON choreo_participants (sequence_id, person_id)
+            WHERE status = 'active';
+
+        CREATE TABLE choreo_consents (
+            id INTEGER PRIMARY KEY,
+            sequence_id INTEGER NOT NULL REFERENCES choreo_sequences (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            status TEXT NOT NULL DEFAULT 'granted'
+                CHECK (status IN ('granted', 'withdrawn')),
+            granted_at TEXT NOT NULL DEFAULT '',
+            withdrawn_at TEXT,
+            witness TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_choreo_consents_person
+            ON choreo_consents (sequence_id, person_id, id);
+
+        CREATE TABLE choreo_checks (
+            id INTEGER PRIMARY KEY,
+            sequence_id INTEGER NOT NULL REFERENCES choreo_sequences (id),
+            performance_id INTEGER REFERENCES performances (id),
+            scheduled_for TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'scheduled'
+                CHECK (status IN ('scheduled', 'passed', 'failed', 'cancelled')),
+            checked_by_person_id INTEGER REFERENCES people (id),
+            checked_at TEXT,
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_choreo_checks_sequence
+            ON choreo_checks (sequence_id, status, checked_at);
+
+        CREATE TABLE choreo_incidents (
+            id INTEGER PRIMARY KEY,
+            sequence_id INTEGER NOT NULL REFERENCES choreo_sequences (id),
+            performance_id INTEGER REFERENCES performances (id),
+            occurred_at TEXT NOT NULL,
+            severity TEXT NOT NULL DEFAULT 'minor'
+                CHECK (severity IN ('minor', 'major')),
+            description TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'closed')),
+            reported_by TEXT NOT NULL DEFAULT '',
+            resolution TEXT NOT NULL DEFAULT '',
+            closed_by TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_choreo_incidents_sequence
+            ON choreo_incidents (sequence_id, status, severity);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
