@@ -2,6 +2,21 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.33.0
+
+- Fight, intimacy and stunt choreography safety: sequences per
+  production with kind, risk level and check window; participants
+  need a signed contract; explicit consent per participant (named
+  witness for intimacy), withdrawal suspending an active sequence
+  immediately and blocking check calls.
+- Certified coordinators per kind with expiry; high-risk sequences
+  cannot activate without one certified on the date, and a
+  coordinator never participates in their own sequence.
+- Check calls before curtain with pass/fail (a fail suspends),
+  incident log linked to sequence and performance (a major
+  incident suspends and blocks clearance until closed), and a
+  per-performance clearance report naming every blocker.
+
 ## 0.32.0
 
 - Ticket returns and waitlist allocation: per-production policy

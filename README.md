@@ -84,6 +84,7 @@ command for machine-readable output.
 | `pricing` | dynamic pricing policies, occupancy rules, yield reports |
 | `cover` | understudy/swing cover, absences, cover fees and board |
 | `waitlist` | ticket returns pool, waitlist queue and timed offers |
+| `choreo` | fight/intimacy/stunt sequences, consent, checks, clearance |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
