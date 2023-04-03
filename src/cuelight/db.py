@@ -2897,6 +2897,76 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON choreo_incidents (sequence_id, status, severity);
         """,
     ),
+    (
+        34,
+        """
+        CREATE TABLE music_hire_agreements (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            code TEXT NOT NULL,
+            publisher TEXT NOT NULL,
+            per_performance_fee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (per_performance_fee_cents >= 0),
+            parts_rental_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (parts_rental_cents >= 0),
+            deposit_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (deposit_cents >= 0),
+            starts_on TEXT NOT NULL,
+            ends_on TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'active', 'closed', 'cancelled')),
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (ends_on >= starts_on),
+            UNIQUE (production_id, code)
+        );
+        CREATE INDEX idx_music_hire_agreements_production
+            ON music_hire_agreements (production_id, status);
+
+        CREATE TABLE music_hire_parts (
+            agreement_id INTEGER NOT NULL
+                REFERENCES music_hire_agreements (id),
+            part_id INTEGER NOT NULL REFERENCES music_parts (id),
+            PRIMARY KEY (agreement_id, part_id)
+        );
+        CREATE INDEX idx_music_hire_parts_part ON music_hire_parts (part_id);
+
+        CREATE TABLE music_hire_charges (
+            id INTEGER PRIMARY KEY,
+            agreement_id INTEGER NOT NULL
+                REFERENCES music_hire_agreements (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('per_performance', 'parts_rental',
+                                'damage', 'loss', 'other')),
+            performance_id INTEGER REFERENCES performances (id),
+            issue_id INTEGER REFERENCES music_part_issues (id),
+            amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+            charged_on TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_music_hire_charges_agreement
+            ON music_hire_charges (agreement_id, kind);
+        CREATE UNIQUE INDEX idx_music_hire_charges_performance
+            ON music_hire_charges (agreement_id, performance_id)
+            WHERE kind = 'per_performance';
+        CREATE UNIQUE INDEX idx_music_hire_charges_rental
+            ON music_hire_charges (agreement_id)
+            WHERE kind = 'parts_rental';
+
+        CREATE TABLE music_hire_payments (
+            id INTEGER PRIMARY KEY,
+            agreement_id INTEGER NOT NULL
+                REFERENCES music_hire_agreements (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('deposit', 'payment', 'deposit_applied',
+                                'deposit_refund')),
+            amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+            paid_on TEXT NOT NULL,
+            reference TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_music_hire_payments_agreement
+            ON music_hire_payments (agreement_id, kind);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
