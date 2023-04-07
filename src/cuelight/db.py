@@ -2967,6 +2967,60 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON music_hire_payments (agreement_id, kind);
         """,
     ),
+    (
+        35,
+        """
+        CREATE TABLE note_sessions (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            code TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'rehearsal'
+                CHECK (kind IN ('rehearsal', 'tech', 'preview',
+                                'performance', 'general')),
+            held_on TEXT NOT NULL,
+            performance_id INTEGER REFERENCES performances (id),
+            led_by_id INTEGER REFERENCES people (id),
+            summary TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'issued', 'closed')),
+            UNIQUE (production_id, code)
+        );
+        CREATE INDEX idx_note_sessions_production
+            ON note_sessions (production_id, status, held_on);
+
+        CREATE TABLE production_notes (
+            id INTEGER PRIMARY KEY,
+            session_id INTEGER NOT NULL REFERENCES note_sessions (id),
+            number INTEGER NOT NULL CHECK (number >= 1),
+            department TEXT NOT NULL
+                CHECK (department IN ('acting', 'lighting', 'sound', 'set',
+                    'costume', 'props', 'stage_management', 'music',
+                    'choreography', 'front_of_house', 'other')),
+            severity TEXT NOT NULL DEFAULT 'minor'
+                CHECK (severity IN ('info', 'minor', 'major', 'show_stopper')),
+            text TEXT NOT NULL,
+            assignee_id INTEGER REFERENCES people (id),
+            scene_id INTEGER REFERENCES scenes (id),
+            due_on TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'acknowledged', 'actioned',
+                                  'verified', 'wont_fix')),
+            raised_by TEXT NOT NULL DEFAULT '',
+            acknowledged_by TEXT NOT NULL DEFAULT '',
+            acknowledged_on TEXT,
+            actioned_by TEXT NOT NULL DEFAULT '',
+            actioned_on TEXT,
+            verified_by TEXT NOT NULL DEFAULT '',
+            verified_on TEXT,
+            resolution TEXT NOT NULL DEFAULT '',
+            UNIQUE (session_id, number)
+        );
+        CREATE INDEX idx_production_notes_session
+            ON production_notes (session_id, status, severity);
+        CREATE INDEX idx_production_notes_assignee
+            ON production_notes (assignee_id, status, due_on);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
