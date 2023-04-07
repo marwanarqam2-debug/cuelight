@@ -2,6 +2,22 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.34.0
+
+- Music hire agreements with publishers, above the orchestra parts
+  register: per-performance fee, flat parts rental and refundable
+  deposit over a date range, draft -> active -> closed. A part set
+  belongs to at most one live agreement; activation needs a linked
+  part and the deposit held in full.
+- Charges accrue from reality: rental once, one fee per performance
+  actually performed in the window (never twice), plus hand-recorded
+  damage/loss/other charges tied to part issues. Payments, deposit
+  application and deposit refunds are bounded so no balance can go
+  negative or overpay, exact to the cent.
+- Closure blocked while copies are out, a balance is owing or
+  deposit is still held. Publisher statement, overdue unreturned
+  parts report and production hire report.
+
 ## 0.33.0
 
 - Fight, intimacy and stunt choreography safety: sequences per
