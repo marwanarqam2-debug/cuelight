@@ -166,6 +166,28 @@ EXPORT_TABLES: tuple[str, ...] = (
     "capture_consents",
     "capture_releases",
     "streaming_sales",
+    "pricing_policies",
+    "pricing_rules",
+    "price_adjustments",
+    "cover_terms",
+    "cover_absences",
+    "cover_assignments",
+    "waitlist_policies",
+    "waitlist_entries",
+    "waitlist_offers",
+    "waitlist_offer_returns",
+    "choreo_coordinators",
+    "choreo_sequences",
+    "choreo_participants",
+    "choreo_consents",
+    "choreo_checks",
+    "choreo_incidents",
+    "music_hire_agreements",
+    "music_hire_parts",
+    "music_hire_charges",
+    "music_hire_payments",
+    "note_sessions",
+    "production_notes",
 )
 
 
@@ -175,6 +197,20 @@ class _DryRunRollback(Exception):
 
 def _columns(conn: sqlite3.Connection, table: str) -> list[str]:
     return [str(row["name"]) for row in conn.execute(f"PRAGMA table_info({table})").fetchall()]
+
+
+def _primary_key(conn: sqlite3.Connection, table: str) -> list[str]:
+    """Primary-key columns in key order (``id`` for most tables)."""
+    keyed = [
+        (int(row["pk"]), str(row["name"]))
+        for row in conn.execute(f"PRAGMA table_info({table})").fetchall()
+        if int(row["pk"]) > 0
+    ]
+    return [name for _order, name in sorted(keyed)]
+
+
+def _row_key(row: dict[str, Any], key_columns: list[str]) -> tuple[Any, ...]:
+    return tuple(row.get(column) for column in key_columns)
 
 
 def _record_run(
@@ -226,7 +262,10 @@ def build_export(conn: sqlite3.Connection) -> dict[str, Any]:
     """Build the export document for the current database."""
     tables: dict[str, list[dict[str, Any]]] = {}
     for table in EXPORT_TABLES:
-        tables[table] = rows_list(conn.execute(f"SELECT * FROM {table} ORDER BY id").fetchall())
+        order = ", ".join(_primary_key(conn, table)) or "rowid"
+        tables[table] = rows_list(
+            conn.execute(f"SELECT * FROM {table} ORDER BY {order}").fetchall()
+        )
     return {
         "format": FORMAT,
         "format_version": FORMAT_VERSION,
@@ -288,7 +327,8 @@ def _validate_document(conn: sqlite3.Connection, document: Any) -> dict[str, lis
         if not isinstance(rows, list):
             raise ValidationError(f"tables.{table} must be a list", code="bad_export")
         allowed = set(_columns(conn, table))
-        seen_ids: set[int] = set()
+        key_columns = _primary_key(conn, table)
+        seen_keys: set[tuple[Any, ...]] = set()
         for row in rows:
             if not isinstance(row, dict):
                 raise ValidationError(f"tables.{table} rows must be objects", code="bad_export")
@@ -297,12 +337,16 @@ def _validate_document(conn: sqlite3.Connection, document: Any) -> dict[str, lis
                 raise ValidationError(
                     f"tables.{table} has unknown columns: {', '.join(extra)}", code="bad_export"
                 )
-            row_id = row.get("id")
-            if not isinstance(row_id, int) or isinstance(row_id, bool):
-                raise ValidationError(f"tables.{table} rows need an integer id", code="bad_export")
-            if row_id in seen_ids:
-                raise ValidationError(f"tables.{table} repeats id {row_id}", code="bad_export")
-            seen_ids.add(row_id)
+            for column in key_columns:
+                value = row.get(column)
+                if not isinstance(value, int) or isinstance(value, bool):
+                    raise ValidationError(
+                        f"tables.{table} rows need an integer {column}", code="bad_export"
+                    )
+            key = _row_key(row, key_columns)
+            if key in seen_keys:
+                raise ValidationError(f"tables.{table} repeats key {key}", code="bad_export")
+            seen_keys.add(key)
             for column, value in row.items():
                 if value is not None and not isinstance(value, int | str):
                     raise ValidationError(
@@ -345,15 +389,18 @@ def import_document(
                 rows = tables[table]
                 if not rows:
                     continue
+                key_columns = _primary_key(conn, table)
                 existing = {
-                    int(row["id"]) for row in conn.execute(f"SELECT id FROM {table}").fetchall()
+                    _row_key(dict(row), key_columns)
+                    for row in conn.execute(f"SELECT * FROM {table}").fetchall()
                 }
                 columns = _columns(conn, table)
                 for row in rows:
-                    if int(row["id"]) in existing:
+                    if _row_key(row, key_columns) in existing:
                         if on_conflict == "fail":
                             raise ConflictError(
-                                f"{table} id {row['id']} already exists; import refused",
+                                f"{table} key {_row_key(row, key_columns)} already exists;"
+                                " import refused",
                                 code="import_conflict",
                             )
                         skipped[table] = skipped.get(table, 0) + 1
@@ -377,7 +424,8 @@ def import_document(
                             conn.execute(sql, values)
                         except sqlite3.IntegrityError as exc:
                             raise ConflictError(
-                                f"importing {table} id {row['id']} conflicts: {exc}",
+                                f"importing {table} key {_row_key(row, key_columns)}"
+                                f" conflicts: {exc}",
                                 code="import_conflict",
                             ) from None
                     inserted[table] = inserted.get(table, 0) + 1
