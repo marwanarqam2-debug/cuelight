@@ -2,6 +2,23 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.35.0
+
+- Production notes: director/DSM notes sessions per production
+  (rehearsal/tech/preview/performance, optionally tied to the
+  performance), open -> issued -> closed, closing refused while a
+  major or show-stopper note is unresolved.
+- Notes carry department, severity, a scene reference validated
+  against the script breakdown, assignee and due date (severity sets
+  a default: show-stopper same day, major +2d, minor +7d, info +14d).
+  State machine open -> acknowledged -> actioned -> verified, with
+  wont_fix requiring a reason and verification barred to whoever
+  actioned the note. Overdue/aging report, department and assignee
+  backlog, repeat-scene hotspots, session call sheet.
+- Export/import now covers every table (pricing, cover, waitlist,
+  choreo, music hire, notes) including composite-key tables such as
+  music_hire_parts, which previously could not be exported at all.
+
 ## 0.34.0
 
 - Music hire agreements with publishers, above the orchestra parts
