@@ -3102,6 +3102,109 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON rig_focus_checks (rig_item_id, checked_on);
         """,
     ),
+    (
+        37,
+        """
+        CREATE TABLE trips (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            code TEXT NOT NULL,
+            purpose TEXT NOT NULL,
+            starts_on TEXT NOT NULL,
+            ends_on TEXT NOT NULL,
+            per_diem_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (per_diem_cents >= 0),
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'confirmed', 'completed',
+                                  'cancelled')),
+            CHECK (ends_on >= starts_on),
+            UNIQUE (production_id, code)
+        );
+        CREATE INDEX idx_trips_production ON trips (production_id, status);
+
+        CREATE TABLE travel_legs (
+            id INTEGER PRIMARY KEY,
+            trip_id INTEGER NOT NULL REFERENCES trips (id),
+            code TEXT NOT NULL,
+            mode TEXT NOT NULL
+                CHECK (mode IN ('rail', 'coach', 'flight', 'ferry',
+                                'minibus')),
+            from_place TEXT NOT NULL,
+            to_place TEXT NOT NULL,
+            departs_at TEXT NOT NULL,
+            arrives_at TEXT NOT NULL,
+            capacity INTEGER NOT NULL DEFAULT 0 CHECK (capacity >= 0),
+            fare_cents INTEGER NOT NULL DEFAULT 0 CHECK (fare_cents >= 0),
+            carrier TEXT NOT NULL DEFAULT '',
+            reference TEXT NOT NULL DEFAULT '',
+            CHECK (arrives_at > departs_at),
+            UNIQUE (trip_id, code)
+        );
+        CREATE INDEX idx_travel_legs_trip ON travel_legs (trip_id, departs_at);
+
+        CREATE TABLE leg_passengers (
+            id INTEGER PRIMARY KEY,
+            leg_id INTEGER NOT NULL REFERENCES travel_legs (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            seat TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'booked'
+                CHECK (status IN ('booked', 'checked_in', 'no_show',
+                                  'cancelled'))
+        );
+        CREATE INDEX idx_leg_passengers_leg
+            ON leg_passengers (leg_id, status);
+        CREATE INDEX idx_leg_passengers_person
+            ON leg_passengers (person_id, status);
+
+        CREATE TABLE lodging_blocks (
+            id INTEGER PRIMARY KEY,
+            trip_id INTEGER NOT NULL REFERENCES trips (id),
+            code TEXT NOT NULL,
+            hotel TEXT NOT NULL,
+            checkin_on TEXT NOT NULL,
+            checkout_on TEXT NOT NULL,
+            CHECK (checkout_on > checkin_on),
+            UNIQUE (trip_id, code)
+        );
+        CREATE INDEX idx_lodging_blocks_trip ON lodging_blocks (trip_id);
+
+        CREATE TABLE lodging_rooms (
+            id INTEGER PRIMARY KEY,
+            block_id INTEGER NOT NULL REFERENCES lodging_blocks (id),
+            code TEXT NOT NULL,
+            capacity INTEGER NOT NULL CHECK (capacity >= 1),
+            nightly_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (nightly_cents >= 0),
+            room_type TEXT NOT NULL DEFAULT 'twin',
+            UNIQUE (block_id, code)
+        );
+        CREATE INDEX idx_lodging_rooms_block ON lodging_rooms (block_id);
+
+        CREATE TABLE room_assignments (
+            id INTEGER PRIMARY KEY,
+            room_id INTEGER NOT NULL REFERENCES lodging_rooms (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            from_on TEXT NOT NULL,
+            to_on TEXT NOT NULL,
+            CHECK (to_on > from_on)
+        );
+        CREATE INDEX idx_room_assignments_room
+            ON room_assignments (room_id, from_on, to_on);
+        CREATE INDEX idx_room_assignments_person
+            ON room_assignments (person_id, from_on, to_on);
+
+        CREATE TABLE per_diem_payments (
+            id INTEGER PRIMARY KEY,
+            trip_id INTEGER NOT NULL REFERENCES trips (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+            paid_on TEXT NOT NULL,
+            reference TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_per_diem_payments_trip
+            ON per_diem_payments (trip_id, person_id);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
