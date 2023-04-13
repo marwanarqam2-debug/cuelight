@@ -3021,6 +3021,87 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON production_notes (assignee_id, status, due_on);
         """,
     ),
+    (
+        36,
+        """
+        CREATE TABLE rig_positions (
+            id INTEGER PRIMARY KEY,
+            stage_id INTEGER NOT NULL REFERENCES stages (id),
+            code TEXT NOT NULL,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'lx_bar'
+                CHECK (kind IN ('foh_bar', 'lx_bar', 'boom', 'ladder',
+                                'floor', 'practical', 'other')),
+            capacity INTEGER NOT NULL DEFAULT 0 CHECK (capacity >= 0),
+            max_load_grams INTEGER NOT NULL DEFAULT 0
+                CHECK (max_load_grams >= 0),
+            UNIQUE (stage_id, code)
+        );
+        CREATE INDEX idx_rig_positions_stage ON rig_positions (stage_id);
+
+        CREATE TABLE fixtures (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            fixture_type TEXT NOT NULL
+                CHECK (fixture_type IN ('profile', 'fresnel', 'par',
+                    'led_wash', 'led_profile', 'moving_head', 'cyc',
+                    'followspot', 'practical', 'other')),
+            wattage INTEGER NOT NULL CHECK (wattage > 0),
+            weight_grams INTEGER NOT NULL DEFAULT 0
+                CHECK (weight_grams >= 0),
+            dmx_footprint INTEGER NOT NULL DEFAULT 1
+                CHECK (dmx_footprint BETWEEN 1 AND 512),
+            make_model TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'available'
+                CHECK (status IN ('available', 'faulty', 'retired')),
+            status_note TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_fixtures_status ON fixtures (status);
+
+        CREATE TABLE dimmer_circuits (
+            id INTEGER PRIMARY KEY,
+            stage_id INTEGER NOT NULL REFERENCES stages (id),
+            code TEXT NOT NULL,
+            amp_rating INTEGER NOT NULL CHECK (amp_rating > 0),
+            voltage INTEGER NOT NULL DEFAULT 230 CHECK (voltage > 0),
+            UNIQUE (stage_id, code)
+        );
+        CREATE INDEX idx_dimmer_circuits_stage ON dimmer_circuits (stage_id);
+
+        CREATE TABLE rig_items (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            fixture_id INTEGER NOT NULL REFERENCES fixtures (id),
+            position_id INTEGER NOT NULL REFERENCES rig_positions (id),
+            channel INTEGER NOT NULL CHECK (channel >= 1),
+            universe INTEGER NOT NULL DEFAULT 1
+                CHECK (universe BETWEEN 1 AND 64),
+            dmx_address INTEGER
+                CHECK (dmx_address IS NULL OR dmx_address BETWEEN 1 AND 512),
+            circuit_id INTEGER REFERENCES dimmer_circuits (id),
+            colour TEXT NOT NULL DEFAULT '',
+            purpose TEXT NOT NULL DEFAULT '',
+            UNIQUE (production_id, channel),
+            UNIQUE (production_id, fixture_id)
+        );
+        CREATE INDEX idx_rig_items_production
+            ON rig_items (production_id, universe, dmx_address);
+        CREATE INDEX idx_rig_items_position ON rig_items (position_id);
+        CREATE INDEX idx_rig_items_circuit ON rig_items (circuit_id);
+
+        CREATE TABLE rig_focus_checks (
+            id INTEGER PRIMARY KEY,
+            rig_item_id INTEGER NOT NULL REFERENCES rig_items (id),
+            checked_on TEXT NOT NULL,
+            result TEXT NOT NULL DEFAULT 'ok'
+                CHECK (result IN ('ok', 'adjusted', 'faulty')),
+            note TEXT NOT NULL DEFAULT '',
+            checked_by TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_rig_focus_checks_item
+            ON rig_focus_checks (rig_item_id, checked_on);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
