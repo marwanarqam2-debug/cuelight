@@ -2,6 +2,20 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.36.0
+
+- Lighting rig and patch: hanging positions per stage with fixture
+  capacity and safe working load, fixture stock (type, wattage,
+  weight, DMX footprint, available/faulty/retired), dimmer circuits.
+- Rigging a fixture for a production enforces the real rules:
+  one rigging per fixture, unique channels, DMX footprints inside
+  1..512 with no overlap in a universe, position capacity and load,
+  and circuit load derated to 80% of rating. Faulty fixtures cannot
+  be rigged; a faulty focus check flags the fixture automatically.
+- Channel list, patch sheet in universe/address order, and a rig
+  readiness report (unpatched, unfocused, faulty-but-rigged,
+  position loads, circuit headroom, DMX usage per universe).
+
 ## 0.35.0
 
 - Production notes: director/DSM notes sessions per production

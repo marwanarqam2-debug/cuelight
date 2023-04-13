@@ -87,6 +87,7 @@ command for machine-readable output.
 | `choreo` | fight/intimacy/stunt sequences, consent, checks, clearance |
 | `musichire` | publisher hire agreements, fee accrual, deposits |
 | `notes` | director/DSM notes sessions, severities, overdue backlog |
+| `rig` | lighting positions, fixtures, DMX patch, dimmer loads |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -114,7 +115,8 @@ and [docs/hire.md](docs/hire.md) for venue hire, and
 [docs/waitlist.md](docs/waitlist.md) for ticket returns and the waitlist,
 [docs/choreo.md](docs/choreo.md) for choreography safety, and
 [docs/musichire.md](docs/musichire.md) for music hire agreements, and
-[docs/notes.md](docs/notes.md) for production notes.
+[docs/notes.md](docs/notes.md) for production notes, and
+[docs/rig.md](docs/rig.md) for the lighting rig and patch.
 
 ## Development
 
