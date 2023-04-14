@@ -193,6 +193,13 @@ EXPORT_TABLES: tuple[str, ...] = (
     "dimmer_circuits",
     "rig_items",
     "rig_focus_checks",
+    "trips",
+    "travel_legs",
+    "leg_passengers",
+    "lodging_blocks",
+    "lodging_rooms",
+    "room_assignments",
+    "per_diem_payments",
 )
 
 
