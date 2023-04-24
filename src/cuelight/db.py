@@ -3205,6 +3205,71 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON per_diem_payments (trip_id, person_id);
         """,
     ),
+    (
+        38,
+        """
+        CREATE TABLE group_contracts (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            code TEXT NOT NULL,
+            organisation TEXT NOT NULL,
+            contact_name TEXT NOT NULL,
+            contact_email TEXT NOT NULL,
+            ticket_class_id INTEGER NOT NULL REFERENCES ticket_classes (id),
+            seats_contracted INTEGER NOT NULL CHECK (seats_contracted >= 10),
+            price_per_seat_cents INTEGER NOT NULL
+                CHECK (price_per_seat_cents > 0),
+            deposit_bp INTEGER NOT NULL DEFAULT 2500
+                CHECK (deposit_bp BETWEEN 0 AND 10000),
+            attrition_bp INTEGER NOT NULL DEFAULT 8000
+                CHECK (attrition_bp BETWEEN 0 AND 10000),
+            final_count_deadline TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'signed', 'finalised',
+                                  'settled', 'cancelled')),
+            signed_on TEXT,
+            finalised_on TEXT,
+            settled_on TEXT,
+            cancelled_on TEXT,
+            cancellation_fee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (cancellation_fee_cents >= 0),
+            UNIQUE (production_id, code)
+        );
+        CREATE INDEX idx_group_contracts_production
+            ON group_contracts (production_id, status);
+        CREATE INDEX idx_group_contracts_deadline
+            ON group_contracts (status, final_count_deadline);
+
+        CREATE TABLE group_contract_performances (
+            id INTEGER PRIMARY KEY,
+            contract_id INTEGER NOT NULL REFERENCES group_contracts (id),
+            performance_id INTEGER NOT NULL REFERENCES performances (id),
+            seats_allocated INTEGER NOT NULL CHECK (seats_allocated > 0),
+            final_seats INTEGER
+                CHECK (final_seats IS NULL OR final_seats >= 0),
+            CHECK (final_seats IS NULL OR final_seats <= seats_allocated),
+            UNIQUE (contract_id, performance_id)
+        );
+        CREATE INDEX idx_group_allocations_contract
+            ON group_contract_performances (contract_id);
+        CREATE INDEX idx_group_allocations_performance
+            ON group_contract_performances (performance_id);
+
+        CREATE TABLE group_payments (
+            id INTEGER PRIMARY KEY,
+            contract_id INTEGER NOT NULL REFERENCES group_contracts (id),
+            kind TEXT NOT NULL CHECK (kind IN ('payment', 'refund')),
+            amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+            paid_on TEXT NOT NULL,
+            method TEXT NOT NULL DEFAULT 'bank_transfer'
+                CHECK (method IN ('card', 'bank_transfer', 'cash',
+                                  'cheque', 'other')),
+            reference TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_group_payments_contract
+            ON group_payments (contract_id, paid_on);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]

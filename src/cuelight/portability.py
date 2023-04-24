@@ -200,6 +200,9 @@ EXPORT_TABLES: tuple[str, ...] = (
     "lodging_rooms",
     "room_assignments",
     "per_diem_payments",
+    "group_contracts",
+    "group_contract_performances",
+    "group_payments",
 )
 
 
