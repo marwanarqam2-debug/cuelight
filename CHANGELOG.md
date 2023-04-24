@@ -2,6 +2,21 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.37.0
+
+- Company travel, lodging and per-diems: trips per production
+  (draft -> confirmed -> completed), travel legs with passenger
+  manifests, hotel blocks with rooms and assignments.
+- Manifest rules: leg capacity, no person on two overlapping legs,
+  exact fare totals. Rooming rules: capacity per night, nobody in
+  two rooms on one night, nightly cost split between occupants to
+  the cent with a deterministic remainder.
+- Per-diem accrual from actual presence (legs and rooms): arrival
+  and departure days at half rate; payments bounded by accrual.
+  Trip completion refused while passengers are still only booked.
+  Trip report reconciles fares, lodging shares and per-diem
+  balances per person.
+
 ## 0.36.0
 
 - Lighting rig and patch: hanging positions per stage with fixture

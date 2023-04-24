@@ -88,6 +88,7 @@ command for machine-readable output.
 | `musichire` | publisher hire agreements, fee accrual, deposits |
 | `notes` | director/DSM notes sessions, severities, overdue backlog |
 | `rig` | lighting positions, fixtures, DMX patch, dimmer loads |
+| `travel` | company trips, manifests, rooming, per-diems |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -116,7 +117,8 @@ and [docs/hire.md](docs/hire.md) for venue hire, and
 [docs/choreo.md](docs/choreo.md) for choreography safety, and
 [docs/musichire.md](docs/musichire.md) for music hire agreements, and
 [docs/notes.md](docs/notes.md) for production notes, and
-[docs/rig.md](docs/rig.md) for the lighting rig and patch.
+[docs/rig.md](docs/rig.md) for the lighting rig and patch, and
+[docs/travel.md](docs/travel.md) for company travel and lodging.
 
 ## Development
 
