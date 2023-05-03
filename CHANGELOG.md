@@ -2,6 +2,26 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.38.0
+
+- Group sales contracts: block bookings for an organisation against a
+  ticket class (minimum 10 seats, contracted price never above the
+  class price), seats allocated across performances while drafting,
+  signing gated on complete allocation, a paid deposit (default 25%)
+  and real house capacity net of sold/held tickets and other live
+  contracts.
+- Final-count deadline before curtain; finalising early needs every
+  count, finalising after the deadline counts unreported allocations
+  in full and releases the rest. Attrition clause (default 80%,
+  rounded up) floors the bill at max(final count, floor) seats;
+  overpayment refunded and underpayment topped up to the cent before
+  settlement.
+- Tiered cancellation forfeits for signed contracts by days before
+  the earliest performance (60+ free, 30-59 half deposit, 7-29 full
+  deposit, inside a week deposit plus half the remaining value);
+  drafts cancel free. Deadlines report (deposits and final counts
+  due, overdue first) and group revenue per production.
+
 ## 0.37.0
 
 - Company travel, lodging and per-diems: trips per production
