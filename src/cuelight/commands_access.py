@@ -8,6 +8,7 @@ from typing import Any
 from cuelight import access
 from cuelight.cli_common import Context, Result, add_command, add_group
 from cuelight.render import key_values, table
+from cuelight.validation import format_bp, format_cents, parse_cents, parse_percent_bp
 
 
 def _provision_text(provision: dict[str, Any]) -> str:
@@ -171,6 +172,59 @@ def register(subparsers: Any) -> None:
     upcoming = add_command(group, "upcoming", "Planned provisions awaiting confirmation", _upcoming)
     upcoming.add_argument("as_of")
     upcoming.add_argument("--within-days", type=int, default=14)
+
+    provider_add = add_command(group, "provider-add", "Register an access provider", _provider_add)
+    provider_add.add_argument("code")
+    provider_add.add_argument("name")
+    provider_add.add_argument("email")
+    provider_add.add_argument("kinds", help="comma-separated provision kinds")
+    provider_add.add_argument("--prep-minutes", type=int, default=60)
+    provider_add.add_argument("--turnaround-minutes", type=int, default=30)
+    provider_add.add_argument("--min-lead-days", type=int, default=7)
+    provider_list = add_command(group, "provider-list", "List access providers", _provider_list)
+    provider_list.add_argument("--status", choices=access.PROVIDER_STATUSES)
+    provider_list.add_argument("--kind", choices=access.PROVISION_KINDS)
+    provider_status = add_command(
+        group, "provider-status", "Activate/deactivate a provider", _provider_status
+    )
+    provider_status.add_argument("code")
+    provider_status.add_argument("status", choices=access.PROVIDER_STATUSES)
+
+    book = add_command(group, "book", "Book a provider for a provision", _book)
+    book.add_argument("provision_id", type=int)
+    book.add_argument("provider")
+    book.add_argument("fee")
+    book.add_argument("--booked-at")
+    bookings = add_command(group, "bookings", "List provider bookings", _bookings)
+    bookings.add_argument("--provider")
+    bookings.add_argument("--provision", type=int)
+    bookings.add_argument("--status", choices=access.BOOKING_STATUSES)
+    booking_status = add_command(
+        group, "booking-status", "Confirm/deliver/cancel a booking", _booking_status
+    )
+    booking_status.add_argument("id", type=int)
+    booking_status.add_argument("status", choices=access.BOOKING_STATUSES)
+    booking_status.add_argument("--on", help="cancellation date")
+    invoice = add_command(group, "booking-invoice", "Record a provider invoice", _booking_invoice)
+    invoice.add_argument("id", type=int)
+    invoice.add_argument("--on", required=True)
+    invoice.add_argument("--reference", required=True)
+    pay = add_command(group, "booking-pay", "Pay an invoiced booking", _booking_pay)
+    pay.add_argument("id", type=int)
+    pay.add_argument("amount")
+    pay.add_argument("--paid-on", required=True)
+    pay.add_argument("--reference", default="")
+
+    target = add_command(group, "target-set", "Set a coverage target", _target_set)
+    target.add_argument("production")
+    target.add_argument("kind", choices=access.PROVISION_KINDS)
+    target.add_argument("percent")
+    gaps = add_command(group, "gaps", "Coverage against target", _gaps)
+    gaps.add_argument("production")
+    workload = add_command(group, "workload", "Provider workload and balances", _workload)
+    workload.add_argument("--provider")
+    costs = add_command(group, "costs", "Access costs per production", _costs)
+    costs.add_argument("production")
 
 
 def _provision_add(ctx: Context, args: argparse.Namespace) -> Result:
@@ -338,3 +392,211 @@ def _unmet(ctx: Context, args: argparse.Namespace) -> Result:
 def _upcoming(ctx: Context, args: argparse.Namespace) -> Result:
     rows = access.upcoming_unconfirmed(ctx.conn, as_of=args.as_of, within_days=args.within_days)
     return Result(rows, _provision_table(rows))
+
+
+def _provider_table(rows: list[dict[str, Any]]) -> str:
+    shown = [{**row, "kinds": ", ".join(row["kinds"])} for row in rows]
+    return table(
+        shown,
+        [
+            ("code", "Provider"),
+            ("name", "Name"),
+            ("kinds", "Covers"),
+            ("prep_minutes", "Prep"),
+            ("turnaround_minutes", "Turnaround"),
+            ("min_lead_days", "Lead days"),
+            ("status", "Status"),
+        ],
+    )
+
+
+def _booking_table(rows: list[dict[str, Any]]) -> str:
+    shown = []
+    for row in rows:
+        item = dict(row)
+        item["fee"] = format_cents(int(row["fee_cents"]))
+        item["owed"] = format_cents(int(row["owed_cents"]))
+        item["paid"] = format_cents(int(row["paid_cents"]))
+        item["balance"] = format_cents(int(row["balance_cents"]))
+        shown.append(item)
+    return table(
+        shown,
+        [
+            ("id", "ID"),
+            ("provider_code", "Provider"),
+            ("provision_kind", "Service"),
+            ("production_code", "Production"),
+            ("curtain", "Curtain"),
+            ("status", "Status"),
+            ("fee", "Fee"),
+            ("owed", "Owed"),
+            ("paid", "Paid"),
+            ("balance", "Balance"),
+            ("invoice_reference", "Invoice"),
+        ],
+    )
+
+
+def _provider_add(ctx: Context, args: argparse.Namespace) -> Result:
+    kinds = tuple(part.strip() for part in args.kinds.split(",") if part.strip())
+    provider = access.add_provider(
+        ctx.conn,
+        ctx.require_actor(),
+        code=args.code,
+        name=args.name,
+        email=args.email,
+        kinds=kinds,
+        prep_minutes=args.prep_minutes,
+        turnaround_minutes=args.turnaround_minutes,
+        min_lead_days=args.min_lead_days,
+    )
+    return Result(provider, _provider_table([provider]))
+
+
+def _provider_list(ctx: Context, args: argparse.Namespace) -> Result:
+    rows = access.list_providers(ctx.conn, status=args.status, kind=args.kind)
+    return Result(rows, _provider_table(rows))
+
+
+def _provider_status(ctx: Context, args: argparse.Namespace) -> Result:
+    provider = access.set_provider_status(ctx.conn, ctx.require_actor(), args.code, args.status)
+    return Result(provider, f"Provider {provider['code']} is now {provider['status']}.")
+
+
+def _book(ctx: Context, args: argparse.Namespace) -> Result:
+    booking = access.book_provider(
+        ctx.conn,
+        ctx.require_actor(),
+        provision_id=args.provision_id,
+        provider_code=args.provider,
+        fee_cents=parse_cents(args.fee, "fee"),
+        booked_at=args.booked_at,
+    )
+    return Result(booking, _booking_table([booking]))
+
+
+def _bookings(ctx: Context, args: argparse.Namespace) -> Result:
+    rows = access.list_bookings(
+        ctx.conn, provider_code=args.provider, provision_id=args.provision, status=args.status
+    )
+    return Result(rows, _booking_table(rows))
+
+
+def _booking_status(ctx: Context, args: argparse.Namespace) -> Result:
+    booking = access.set_booking_status(
+        ctx.conn, ctx.require_actor(), args.id, args.status, on=args.on
+    )
+    text = f"Booking #{booking['id']} is now {booking['status']}."
+    if booking["status"] == "cancelled":
+        text += f" Forfeit {format_cents(int(booking['cancellation_fee_cents']))}."
+    return Result(booking, text)
+
+
+def _booking_invoice(ctx: Context, args: argparse.Namespace) -> Result:
+    booking = access.invoice_booking(
+        ctx.conn, ctx.require_actor(), args.id, invoiced_on=args.on, reference=args.reference
+    )
+    return Result(
+        booking,
+        f"Booking #{booking['id']} invoiced ({args.reference}):"
+        f" {format_cents(int(booking['owed_cents']))} owed.",
+    )
+
+
+def _booking_pay(ctx: Context, args: argparse.Namespace) -> Result:
+    booking = access.pay_booking(
+        ctx.conn,
+        ctx.require_actor(),
+        args.id,
+        amount_cents=parse_cents(args.amount, "amount"),
+        paid_on=args.paid_on,
+        reference=args.reference,
+    )
+    return Result(
+        booking,
+        f"Booking #{booking['id']}: paid {format_cents(int(booking['paid_cents']))} of"
+        f" {format_cents(int(booking['owed_cents']))}.",
+    )
+
+
+def _target_set(ctx: Context, args: argparse.Namespace) -> Result:
+    data = access.set_coverage_target(
+        ctx.conn,
+        ctx.require_actor(),
+        args.production,
+        args.kind,
+        parse_percent_bp(args.percent, "percent"),
+    )
+    return Result(
+        data,
+        f"Coverage target {data['production_code']} {data['kind']}:"
+        f" {format_bp(int(data['target_bp']))} of performances.",
+    )
+
+
+def _gaps(ctx: Context, args: argparse.Namespace) -> Result:
+    report = access.coverage_gaps(ctx.conn, args.production)
+    shown = []
+    for row in report["kinds"]:
+        item = dict(row)
+        item["target"] = format_bp(int(row["target_bp"])) if row["target_bp"] is not None else "-"
+        item["actual"] = f"{row['percent']}%"
+        shown.append(item)
+    text = (
+        f"Access coverage gaps for {report['production_code']}:"
+        f" {report['performances_total']} performance(s).\n"
+        + table(
+            shown,
+            [
+                ("kind", "Kind"),
+                ("performances_with", "With"),
+                ("actual", "Actual"),
+                ("target", "Target"),
+                ("performances_needed", "Needed"),
+                ("shortfall", "Shortfall"),
+            ],
+        )
+    )
+    return Result(report, text)
+
+
+def _workload(ctx: Context, args: argparse.Namespace) -> Result:
+    rows = access.provider_workload(ctx.conn, provider_code=args.provider)
+    shown = []
+    for row in rows:
+        item = dict(row)
+        item["kinds"] = ", ".join(row["kinds"])
+        item["delivered"] = row["bookings_by_status"]["delivered"]
+        item["confirmed"] = row["bookings_by_status"]["confirmed"]
+        item["owed"] = format_cents(int(row["fees_owed_cents"]))
+        item["paid"] = format_cents(int(row["paid_cents"]))
+        item["outstanding"] = format_cents(int(row["outstanding_cents"]))
+        shown.append(item)
+    return Result(
+        rows,
+        table(
+            shown,
+            [
+                ("provider_code", "Provider"),
+                ("kinds", "Covers"),
+                ("confirmed", "Confirmed"),
+                ("delivered", "Delivered"),
+                ("owed", "Invoiced"),
+                ("paid", "Paid"),
+                ("outstanding", "Outstanding"),
+            ],
+        ),
+    )
+
+
+def _costs(ctx: Context, args: argparse.Namespace) -> Result:
+    report = access.production_costs(ctx.conn, args.production)
+    text = (
+        f"Access costs {report['production_code']}:"
+        f" committed {format_cents(int(report['committed_cents']))},"
+        f" invoiced {format_cents(int(report['owed_cents']))},"
+        f" paid {format_cents(int(report['paid_cents']))},"
+        f" outstanding {format_cents(int(report['outstanding_cents']))}.\n"
+        + _booking_table(report["bookings"])
+    )
+    return Result(report, text)
