@@ -23,22 +23,39 @@ the pool once allocations to overlapping performances at that venue
 are counted, using each production's runtime for the window. Reports
 cover provision coverage per production, unmet demand, and upcoming
 provisions still awaiting confirmation.
+
+**Providers** are the people behind the provisions — captioners,
+audio describers, sign-language interpreters. A provider covers
+named kinds, needs prep time before the service and turnaround
+after the show, and accepts bookings only with a minimum lead time.
+A **provider booking** (``requested -> confirmed -> delivered``, or
+``cancelled``) may not overlap the provider's other live bookings
+once prep and turnaround are counted; confirming follows the
+provision's own confirmation, delivering follows its delivery.
+Cancelling a confirmed booking forfeits a tiered share of the fee.
+Delivered (or forfeited) bookings are invoiced once and paid against
+that invoice, never beyond what is owed. **Coverage targets** set
+the share of a production's performances that should carry each
+kind, and the gaps report shows the shortfall in performances.
 """
 
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from cuelight import audit, boxoffice, productions, venues
 from cuelight.db import mutate, row_dict
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
+    apply_bp,
     bounded_int,
+    clean_code,
     clean_email,
     clean_text,
     format_datetime,
+    parse_date,
     parse_datetime,
 )
 
@@ -279,8 +296,15 @@ def set_provision_status(
                 " WHERE provision_id = ? AND status = 'allocated'",
                 (provision_id,),
             )
+            bookings = conn.execute(
+                "UPDATE access_provider_bookings SET status = 'cancelled'"
+                " WHERE provision_id = ?"
+                " AND status IN ('requested', 'confirmed')",
+                (provision_id,),
+            )
             detail["requests_cancelled"] = cancelled.rowcount
             detail["allocations_released"] = released.rowcount
+            detail["provider_bookings_cancelled"] = bookings.rowcount
         audit.record(
             conn,
             actor,
@@ -933,3 +957,665 @@ def upcoming_unconfirmed(
         (format_datetime(moment), format_datetime(horizon)),
     ).fetchall()
     return [_provision_view(conn, int(row["id"])) for row in rows]
+
+
+# ------------------------------------------------- providers and bookings
+
+PROVIDER_STATUSES = ("active", "inactive")
+BOOKING_STATUSES = ("requested", "confirmed", "delivered", "cancelled")
+BOOKING_TRANSITIONS: dict[str, tuple[str, ...]] = {
+    "requested": ("confirmed", "cancelled"),
+    "confirmed": ("delivered", "cancelled"),
+    "delivered": (),
+    "cancelled": (),
+}
+MAX_FEE_CENTS = 100_000_000
+
+
+def booking_cancellation_fee_cents(fee_cents: int, days_before: int, *, confirmed: bool) -> int:
+    """Forfeit for cancelling a provider booking.
+
+    A merely requested booking cancels free. A confirmed one: 14+
+    days before curtain free, 7-13 half the fee, inside a week the
+    whole fee — the provider turned other work away.
+    """
+    if not confirmed or days_before >= 14:
+        return 0
+    if days_before >= 7:
+        return apply_bp(fee_cents, 5_000)
+    return fee_cents
+
+
+def _provider_view(conn: sqlite3.Connection, provider_id: int) -> dict[str, Any]:
+    row = conn.execute("SELECT * FROM access_providers WHERE id = ?", (provider_id,)).fetchone()
+    if row is None:
+        raise NotFoundError(f"access provider #{provider_id} not found", code="provider_not_found")
+    result = row_dict(row)
+    assert result is not None
+    result["kinds"] = [
+        str(r["kind"])
+        for r in conn.execute(
+            "SELECT kind FROM access_provider_kinds WHERE provider_id = ? ORDER BY kind",
+            (provider_id,),
+        ).fetchall()
+    ]
+    return result
+
+
+def get_provider(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
+    """Fetch one access provider by code, with the kinds they cover."""
+    row = conn.execute(
+        "SELECT id FROM access_providers WHERE code = ?", (clean_code(code, "provider code"),)
+    ).fetchone()
+    if row is None:
+        raise NotFoundError(f"access provider {code} not found", code="provider_not_found")
+    return _provider_view(conn, int(row["id"]))
+
+
+def add_provider(
+    conn: sqlite3.Connection,
+    actor: str,
+    *,
+    code: str,
+    name: str,
+    email: str,
+    kinds: tuple[str, ...],
+    prep_minutes: int = 60,
+    turnaround_minutes: int = 30,
+    min_lead_days: int = 7,
+) -> dict[str, Any]:
+    """Register an access provider (captioner, interpreter, describer...).
+
+    ``prep_minutes`` is how long before the service starts they must
+    be in the building, ``turnaround_minutes`` how long after the
+    performance ends before they can start elsewhere, and
+    ``min_lead_days`` the shortest notice they accept a booking at.
+    """
+    provider_code = clean_code(code, "provider code")
+    if not kinds:
+        raise ValidationError("a provider must cover at least one kind", code="no_kinds")
+    for kind in kinds:
+        _choice(kind, PROVISION_KINDS, "kind")
+    bounded_int(prep_minutes, "prep_minutes", minimum=0, maximum=720)
+    bounded_int(turnaround_minutes, "turnaround_minutes", minimum=0, maximum=720)
+    bounded_int(min_lead_days, "min_lead_days", minimum=0, maximum=365)
+    with mutate(conn):
+        if conn.execute(
+            "SELECT id FROM access_providers WHERE code = ?", (provider_code,)
+        ).fetchone():
+            raise ConflictError(f"provider {provider_code} already exists", code="provider_exists")
+        cursor = conn.execute(
+            "INSERT INTO access_providers (code, name, email, prep_minutes,"
+            " turnaround_minutes, min_lead_days) VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                provider_code,
+                clean_text(name, "name"),
+                clean_email(email, "email"),
+                prep_minutes,
+                turnaround_minutes,
+                min_lead_days,
+            ),
+        )
+        provider_id = int(cursor.lastrowid or 0)
+        for kind in sorted(set(kinds)):
+            conn.execute(
+                "INSERT INTO access_provider_kinds (provider_id, kind) VALUES (?, ?)",
+                (provider_id, kind),
+            )
+        audit.record(
+            conn,
+            actor,
+            "access.provider_add",
+            "access_provider",
+            provider_id,
+            {"code": provider_code, "kinds": sorted(set(kinds))},
+        )
+    return _provider_view(conn, provider_id)
+
+
+def list_providers(
+    conn: sqlite3.Connection, *, status: str | None = None, kind: str | None = None
+) -> list[dict[str, Any]]:
+    """Providers, optionally filtered by status or covered kind."""
+    clauses: list[str] = []
+    params: list[Any] = []
+    if status is not None:
+        clauses.append("p.status = ?")
+        params.append(_choice(status, PROVIDER_STATUSES, "status"))
+    if kind is not None:
+        _choice(kind, PROVISION_KINDS, "kind")
+        clauses.append(
+            "EXISTS (SELECT 1 FROM access_provider_kinds k"
+            " WHERE k.provider_id = p.id AND k.kind = ?)"
+        )
+        params.append(kind)
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    rows = conn.execute(
+        f"SELECT p.id FROM access_providers p {where} ORDER BY p.code", params
+    ).fetchall()
+    return [_provider_view(conn, int(row["id"])) for row in rows]
+
+
+def set_provider_status(
+    conn: sqlite3.Connection, actor: str, code: str, status: str
+) -> dict[str, Any]:
+    """Activate/deactivate a provider; deactivation refuses live bookings."""
+    _choice(status, PROVIDER_STATUSES, "status")
+    provider = get_provider(conn, code)
+    if provider["status"] == status:
+        raise StateError(f"provider {provider['code']} is already {status}", code="no_change")
+    with mutate(conn):
+        if status == "inactive":
+            live = int(
+                conn.execute(
+                    "SELECT COUNT(*) AS n FROM access_provider_bookings"
+                    " WHERE provider_id = ? AND status IN ('requested', 'confirmed')",
+                    (provider["id"],),
+                ).fetchone()["n"]
+            )
+            if live:
+                raise StateError(
+                    f"provider {provider['code']} has {live} live booking(s);"
+                    " cancel or deliver them first",
+                    code="provider_has_bookings",
+                )
+        conn.execute(
+            "UPDATE access_providers SET status = ? WHERE id = ?", (status, provider["id"])
+        )
+        audit.record(
+            conn,
+            actor,
+            "access.provider_status",
+            "access_provider",
+            int(provider["id"]),
+            {"code": provider["code"], "status": status},
+        )
+    return _provider_view(conn, int(provider["id"]))
+
+
+def _booking_view(conn: sqlite3.Connection, booking_id: int) -> dict[str, Any]:
+    row = conn.execute(
+        """
+        SELECT b.*, p.code AS provider_code, p.name AS provider_name,
+               ap.kind AS provision_kind, ap.performance_id,
+               pf.starts_at AS curtain, pr.code AS production_code,
+               (SELECT COALESCE(SUM(amount_cents), 0)
+                  FROM access_provider_payments pay
+                 WHERE pay.booking_id = b.id) AS paid_cents
+          FROM access_provider_bookings b
+          JOIN access_providers p ON p.id = b.provider_id
+          JOIN access_provisions ap ON ap.id = b.provision_id
+          JOIN performances pf ON pf.id = ap.performance_id
+          JOIN productions pr ON pr.id = pf.production_id
+         WHERE b.id = ?
+        """,
+        (booking_id,),
+    ).fetchone()
+    if row is None:
+        raise NotFoundError(f"provider booking #{booking_id} not found", code="booking_not_found")
+    result = row_dict(row)
+    assert result is not None
+    owed = (
+        int(result["cancellation_fee_cents"])
+        if result["status"] == "cancelled"
+        else int(result["fee_cents"])
+    )
+    result["owed_cents"] = owed
+    result["balance_cents"] = owed - int(result["paid_cents"])
+    return result
+
+
+def get_booking(conn: sqlite3.Connection, booking_id: int) -> dict[str, Any]:
+    """Fetch one provider booking with its payment balance."""
+    return _booking_view(conn, booking_id)
+
+
+def _booking_window(
+    provider: dict[str, Any], provision: dict[str, Any], performance: dict[str, Any]
+) -> tuple[datetime, datetime]:
+    """When the provider is committed: prep before, turnaround after."""
+    service_start = parse_datetime(str(provision["starts_at"]))
+    _curtain, show_end = _performance_window(performance)
+    return (
+        service_start - timedelta(minutes=int(provider["prep_minutes"])),
+        show_end + timedelta(minutes=int(provider["turnaround_minutes"])),
+    )
+
+
+def book_provider(
+    conn: sqlite3.Connection,
+    actor: str,
+    *,
+    provision_id: int,
+    provider_code: str,
+    fee_cents: int,
+    booked_at: str | None = None,
+) -> dict[str, Any]:
+    """Request a provider for a provision, checking skill, lead and clashes.
+
+    The provider must cover the provision's kind, be active, and be
+    booked at least their minimum lead time before curtain. Their
+    committed window (prep before the service, turnaround after the
+    show) may not overlap any other live booking — a requested
+    booking already holds the provider, so nobody is double-promised.
+    """
+    bounded_int(fee_cents, "fee_cents", minimum=0, maximum=MAX_FEE_CENTS)
+    provision = _provision_view(conn, provision_id)
+    if provision["status"] not in ("planned", "confirmed"):
+        raise StateError(
+            f"provision #{provision_id} is {provision['status']};"
+            " providers cannot be booked for it",
+            code="provision_state",
+        )
+    provider = get_provider(conn, provider_code)
+    if provider["status"] != "active":
+        raise StateError(f"provider {provider['code']} is inactive", code="provider_inactive")
+    if provision["kind"] not in provider["kinds"]:
+        raise ValidationError(
+            f"provider {provider['code']} does not cover {provision['kind']}"
+            f" (covers: {', '.join(provider['kinds'])})",
+            code="kind_not_covered",
+        )
+    moment = (
+        parse_datetime(booked_at, "booked_at")
+        if booked_at is not None
+        else datetime.now().replace(second=0, microsecond=0)
+    )
+    curtain = parse_datetime(str(provision["curtain"]))
+    lead_deadline = curtain - timedelta(days=int(provider["min_lead_days"]))
+    if moment > lead_deadline:
+        raise ConflictError(
+            f"provider {provider['code']} needs {provider['min_lead_days']} day(s)"
+            f" notice; curtain {provision['curtain']} is too soon",
+            code="lead_time",
+        )
+    performance = boxoffice.get_performance(conn, int(provision["performance_id"]))
+    start, end = _booking_window(provider, provision, performance)
+    with mutate(conn):
+        duplicate = conn.execute(
+            "SELECT id FROM access_provider_bookings WHERE provision_id = ?"
+            " AND provider_id = ? AND status IN ('requested', 'confirmed')",
+            (provision_id, provider["id"]),
+        ).fetchone()
+        if duplicate is not None:
+            raise ConflictError(
+                f"provider {provider['code']} already holds booking"
+                f" #{duplicate['id']} on provision #{provision_id}",
+                code="booking_exists",
+            )
+        others = conn.execute(
+            "SELECT b.id, ap.start_offset_minutes, pf.starts_at AS curtain,"
+            " pr.runtime_minutes, pr.intervals"
+            " FROM access_provider_bookings b"
+            " JOIN access_provisions ap ON ap.id = b.provision_id"
+            " JOIN performances pf ON pf.id = ap.performance_id"
+            " JOIN productions pr ON pr.id = pf.production_id"
+            " WHERE b.provider_id = ? AND b.status IN ('requested', 'confirmed')",
+            (provider["id"],),
+        ).fetchall()
+        for other in others:
+            other_curtain = parse_datetime(str(other["curtain"]))
+            offset = other["start_offset_minutes"]
+            service_start = (
+                other_curtain - timedelta(minutes=int(offset))
+                if offset is not None
+                else other_curtain
+            )
+            other_start = service_start - timedelta(minutes=int(provider["prep_minutes"]))
+            minutes = boxoffice.performance_minutes(dict(other))
+            other_end = (
+                other_curtain
+                + timedelta(minutes=minutes)
+                + timedelta(minutes=int(provider["turnaround_minutes"]))
+            )
+            if start < other_end and other_start < end:
+                raise ConflictError(
+                    f"provider {provider['code']} is already committed to booking"
+                    f" #{other['id']} at that time (prep and turnaround included)",
+                    code="provider_clash",
+                )
+        cursor = conn.execute(
+            "INSERT INTO access_provider_bookings (provision_id, provider_id,"
+            " fee_cents, booked_at) VALUES (?, ?, ?, ?)",
+            (provision_id, provider["id"], fee_cents, format_datetime(moment)),
+        )
+        booking_id = int(cursor.lastrowid or 0)
+        audit.record(
+            conn,
+            actor,
+            "access.provider_book",
+            "access_provider_booking",
+            booking_id,
+            {"provision": provision_id, "provider": provider["code"], "fee_cents": fee_cents},
+        )
+    return _booking_view(conn, booking_id)
+
+
+def list_bookings(
+    conn: sqlite3.Connection,
+    *,
+    provider_code: str | None = None,
+    provision_id: int | None = None,
+    status: str | None = None,
+) -> list[dict[str, Any]]:
+    """Provider bookings, optionally filtered, in curtain order."""
+    clauses: list[str] = []
+    params: list[Any] = []
+    if provider_code is not None:
+        clauses.append("b.provider_id = ?")
+        params.append(int(get_provider(conn, provider_code)["id"]))
+    if provision_id is not None:
+        _provision_view(conn, provision_id)
+        clauses.append("b.provision_id = ?")
+        params.append(provision_id)
+    if status is not None:
+        clauses.append("b.status = ?")
+        params.append(_choice(status, BOOKING_STATUSES, "status"))
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    rows = conn.execute(
+        "SELECT b.id FROM access_provider_bookings b"
+        " JOIN access_provisions ap ON ap.id = b.provision_id"
+        " JOIN performances pf ON pf.id = ap.performance_id"
+        f" {where} ORDER BY pf.starts_at, b.id",
+        params,
+    ).fetchall()
+    return [_booking_view(conn, int(row["id"])) for row in rows]
+
+
+def set_booking_status(
+    conn: sqlite3.Connection,
+    actor: str,
+    booking_id: int,
+    status: str,
+    *,
+    on: str | None = None,
+) -> dict[str, Any]:
+    """Confirm, deliver or cancel a provider booking.
+
+    Confirming requires the provision itself confirmed; delivering
+    requires it delivered, so the paperwork follows the show.
+    Cancelling a confirmed booking forfeits on the tiered scale by
+    days before curtain (``on`` is the cancellation date).
+    """
+    _choice(status, BOOKING_STATUSES, "status")
+    booking = _booking_view(conn, booking_id)
+    current = str(booking["status"])
+    if status not in BOOKING_TRANSITIONS[current]:
+        raise StateError(
+            f"booking #{booking_id} is {current}; it cannot become {status}",
+            code="booking_state",
+        )
+    provision = _provision_view(conn, int(booking["provision_id"]))
+    fee = 0
+    if status == "confirmed" and provision["status"] != "confirmed":
+        raise StateError(
+            f"provision #{provision['id']} is {provision['status']};"
+            " confirm the provision before its provider",
+            code="provision_not_confirmed",
+        )
+    if status == "delivered" and provision["status"] != "delivered":
+        raise StateError(
+            f"provision #{provision['id']} is {provision['status']};"
+            " deliver the provision before its provider booking",
+            code="provision_not_delivered",
+        )
+    if status == "cancelled":
+        if on is None:
+            raise ValidationError(
+                "cancelling a booking needs the cancellation date (on)",
+                code="cancel_date_required",
+            )
+        cancelled_on = parse_date(on, "on")
+        curtain_day = date.fromisoformat(str(booking["curtain"])[:10])
+        fee = booking_cancellation_fee_cents(
+            int(booking["fee_cents"]),
+            (curtain_day - cancelled_on).days,
+            confirmed=current == "confirmed",
+        )
+    with mutate(conn):
+        conn.execute(
+            "UPDATE access_provider_bookings SET status = ?,"
+            " cancellation_fee_cents = ? WHERE id = ?",
+            (status, fee, booking_id),
+        )
+        audit.record(
+            conn,
+            actor,
+            "access.booking_status",
+            "access_provider_booking",
+            booking_id,
+            {"from": current, "to": status, "cancellation_fee_cents": fee},
+        )
+    return _booking_view(conn, booking_id)
+
+
+def invoice_booking(
+    conn: sqlite3.Connection, actor: str, booking_id: int, *, invoiced_on: str, reference: str
+) -> dict[str, Any]:
+    """Record the provider's invoice for a delivered or forfeited booking."""
+    booking = _booking_view(conn, booking_id)
+    if booking["invoiced_on"] is not None:
+        raise StateError(f"booking #{booking_id} is already invoiced", code="already_invoiced")
+    invoiceable = booking["status"] == "delivered" or (
+        booking["status"] == "cancelled" and int(booking["cancellation_fee_cents"]) > 0
+    )
+    if not invoiceable:
+        raise StateError(
+            f"booking #{booking_id} is {booking['status']}; only delivered"
+            " bookings (or cancelled ones with a forfeit) can be invoiced",
+            code="not_invoiceable",
+        )
+    invoiced = parse_date(invoiced_on, "invoiced_on")
+    with mutate(conn):
+        conn.execute(
+            "UPDATE access_provider_bookings SET invoiced_on = ?,"
+            " invoice_reference = ? WHERE id = ?",
+            (
+                invoiced.isoformat(),
+                clean_text(reference, "reference", max_length=60),
+                booking_id,
+            ),
+        )
+        audit.record(
+            conn,
+            actor,
+            "access.booking_invoice",
+            "access_provider_booking",
+            booking_id,
+            {"owed_cents": booking["owed_cents"]},
+        )
+    return _booking_view(conn, booking_id)
+
+
+def pay_booking(
+    conn: sqlite3.Connection,
+    actor: str,
+    booking_id: int,
+    *,
+    amount_cents: int,
+    paid_on: str,
+    reference: str = "",
+) -> dict[str, Any]:
+    """Pay an invoiced booking, never beyond what is owed."""
+    booking = _booking_view(conn, booking_id)
+    bounded_int(amount_cents, "amount_cents", minimum=1, maximum=MAX_FEE_CENTS)
+    paid = parse_date(paid_on, "paid_on")
+    if booking["invoiced_on"] is None:
+        raise StateError(
+            f"booking #{booking_id} has no invoice yet; invoice before paying",
+            code="not_invoiced",
+        )
+    if amount_cents > int(booking["balance_cents"]):
+        raise ConflictError(
+            f"booking #{booking_id} has {booking['balance_cents']}c outstanding;"
+            f" {amount_cents}c overpays it",
+            code="overpayment",
+        )
+    with mutate(conn):
+        cursor = conn.execute(
+            "INSERT INTO access_provider_payments (booking_id, amount_cents,"
+            " paid_on, reference) VALUES (?, ?, ?, ?)",
+            (
+                booking_id,
+                amount_cents,
+                paid.isoformat(),
+                clean_text(reference, "reference", max_length=60, allow_empty=True),
+            ),
+        )
+        audit.record(
+            conn,
+            actor,
+            "access.booking_pay",
+            "access_provider_booking",
+            booking_id,
+            {"amount_cents": amount_cents},
+        )
+        payment_id = int(cursor.lastrowid or 0)
+    result = _booking_view(conn, booking_id)
+    result["payment_id"] = payment_id
+    return result
+
+
+# ------------------------------------------------------- targets and costs
+
+
+def set_coverage_target(
+    conn: sqlite3.Connection, actor: str, production_code: str, kind: str, target_bp: int
+) -> dict[str, Any]:
+    """Set the share of a production's performances that should carry a kind."""
+    _choice(kind, PROVISION_KINDS, "kind")
+    bounded_int(target_bp, "target_bp", minimum=0, maximum=10_000)
+    production = productions.get_production(conn, production_code)
+    with mutate(conn):
+        conn.execute(
+            "INSERT INTO access_coverage_targets (production_id, kind, target_bp)"
+            " VALUES (?, ?, ?)"
+            " ON CONFLICT (production_id, kind) DO UPDATE SET target_bp = excluded.target_bp",
+            (production["id"], kind, target_bp),
+        )
+        audit.record(
+            conn,
+            actor,
+            "access.coverage_target",
+            "production",
+            int(production["id"]),
+            {"kind": kind, "target_bp": target_bp},
+        )
+    return {
+        "production_code": production["code"],
+        "kind": kind,
+        "target_bp": target_bp,
+    }
+
+
+def coverage_gaps(conn: sqlite3.Connection, production_code: str) -> dict[str, Any]:
+    """Coverage against target per kind, with the shortfall in performances."""
+    report = coverage(conn, production_code)
+    production = productions.get_production(conn, production_code)
+    targets = {
+        str(row["kind"]): int(row["target_bp"])
+        for row in conn.execute(
+            "SELECT kind, target_bp FROM access_coverage_targets WHERE production_id = ?",
+            (production["id"],),
+        ).fetchall()
+    }
+    total = int(report["performances_total"])
+    rows: list[dict[str, Any]] = []
+    for kind in PROVISION_KINDS:
+        count = int(report["counts_by_kind"][kind])
+        target_bp = targets.get(kind)
+        needed = None
+        shortfall = None
+        if target_bp is not None:
+            needed = -(-total * target_bp // 10_000)
+            shortfall = max(0, needed - count)
+        rows.append(
+            {
+                "kind": kind,
+                "performances_with": count,
+                "performances_total": total,
+                "percent": report["percent_by_kind"][kind],
+                "target_bp": target_bp,
+                "performances_needed": needed,
+                "shortfall": shortfall,
+            }
+        )
+    return {
+        "production_code": report["production_code"],
+        "performances_total": total,
+        "kinds": rows,
+    }
+
+
+def provider_workload(
+    conn: sqlite3.Connection, *, provider_code: str | None = None
+) -> list[dict[str, Any]]:
+    """Per-provider bookings, fees invoiced/paid and what is outstanding."""
+    providers = [get_provider(conn, provider_code)] if provider_code else list_providers(conn)
+    report: list[dict[str, Any]] = []
+    for provider in providers:
+        bookings = list_bookings(conn, provider_code=str(provider["code"]))
+        by_status = {status: 0 for status in BOOKING_STATUSES}
+        for booking in bookings:
+            by_status[str(booking["status"])] += 1
+        invoiced = [b for b in bookings if b["invoiced_on"] is not None]
+        report.append(
+            {
+                "provider_code": provider["code"],
+                "provider_name": provider["name"],
+                "status": provider["status"],
+                "kinds": provider["kinds"],
+                "bookings_by_status": by_status,
+                "fees_owed_cents": sum(int(b["owed_cents"]) for b in invoiced),
+                "paid_cents": sum(int(b["paid_cents"]) for b in bookings),
+                "outstanding_cents": sum(int(b["balance_cents"]) for b in invoiced),
+                "upcoming_confirmed": [
+                    {
+                        "booking_id": b["id"],
+                        "provision_kind": b["provision_kind"],
+                        "production_code": b["production_code"],
+                        "curtain": b["curtain"],
+                        "fee_cents": b["fee_cents"],
+                    }
+                    for b in bookings
+                    if b["status"] == "confirmed"
+                ],
+            }
+        )
+    return report
+
+
+def production_costs(conn: sqlite3.Connection, production_code: str) -> dict[str, Any]:
+    """What access provision costs one production, by kind and in total."""
+    production = productions.get_production(conn, production_code)
+    rows = conn.execute(
+        "SELECT b.id FROM access_provider_bookings b"
+        " JOIN access_provisions ap ON ap.id = b.provision_id"
+        " JOIN performances pf ON pf.id = ap.performance_id"
+        " WHERE pf.production_id = ? ORDER BY pf.starts_at, b.id",
+        (production["id"],),
+    ).fetchall()
+    bookings = [_booking_view(conn, int(row["id"])) for row in rows]
+    by_kind: dict[str, dict[str, int]] = {}
+    for booking in bookings:
+        bucket = by_kind.setdefault(
+            str(booking["provision_kind"]),
+            {"bookings": 0, "owed_cents": 0, "paid_cents": 0, "outstanding_cents": 0},
+        )
+        bucket["bookings"] += 1
+        if booking["invoiced_on"] is not None:
+            bucket["owed_cents"] += int(booking["owed_cents"])
+            bucket["outstanding_cents"] += int(booking["balance_cents"])
+        bucket["paid_cents"] += int(booking["paid_cents"])
+    invoiced = [b for b in bookings if b["invoiced_on"] is not None]
+    return {
+        "production_code": production["code"],
+        "bookings": bookings,
+        "by_kind": by_kind,
+        "owed_cents": sum(int(b["owed_cents"]) for b in invoiced),
+        "paid_cents": sum(int(b["paid_cents"]) for b in bookings),
+        "outstanding_cents": sum(int(b["balance_cents"]) for b in invoiced),
+        "committed_cents": sum(
+            int(b["fee_cents"]) for b in bookings if b["status"] in ("requested", "confirmed")
+        ),
+    }

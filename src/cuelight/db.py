@@ -3270,6 +3270,79 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON group_payments (contract_id, paid_on);
         """,
     ),
+    (
+        39,
+        """
+        CREATE TABLE access_providers (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            email TEXT NOT NULL,
+            prep_minutes INTEGER NOT NULL DEFAULT 60
+                CHECK (prep_minutes BETWEEN 0 AND 720),
+            turnaround_minutes INTEGER NOT NULL DEFAULT 30
+                CHECK (turnaround_minutes BETWEEN 0 AND 720),
+            min_lead_days INTEGER NOT NULL DEFAULT 7
+                CHECK (min_lead_days BETWEEN 0 AND 365),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'inactive'))
+        );
+
+        CREATE TABLE access_provider_kinds (
+            provider_id INTEGER NOT NULL REFERENCES access_providers (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('captioned', 'audio_described',
+                                'sign_language', 'relaxed', 'touch_tour',
+                                'large_print', 'hearing_loop')),
+            PRIMARY KEY (provider_id, kind)
+        );
+        CREATE INDEX idx_access_provider_kinds_kind
+            ON access_provider_kinds (kind, provider_id);
+
+        CREATE TABLE access_provider_bookings (
+            id INTEGER PRIMARY KEY,
+            provision_id INTEGER NOT NULL
+                REFERENCES access_provisions (id),
+            provider_id INTEGER NOT NULL REFERENCES access_providers (id),
+            fee_cents INTEGER NOT NULL DEFAULT 0 CHECK (fee_cents >= 0),
+            status TEXT NOT NULL DEFAULT 'requested'
+                CHECK (status IN ('requested', 'confirmed', 'delivered',
+                                  'cancelled')),
+            booked_at TEXT NOT NULL,
+            cancellation_fee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (cancellation_fee_cents >= 0),
+            invoiced_on TEXT,
+            invoice_reference TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_access_bookings_provider
+            ON access_provider_bookings (provider_id, status);
+        CREATE INDEX idx_access_bookings_provision
+            ON access_provider_bookings (provision_id, status);
+
+        CREATE TABLE access_provider_payments (
+            id INTEGER PRIMARY KEY,
+            booking_id INTEGER NOT NULL
+                REFERENCES access_provider_bookings (id),
+            amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+            paid_on TEXT NOT NULL,
+            reference TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_access_payments_booking
+            ON access_provider_payments (booking_id, paid_on);
+
+        CREATE TABLE access_coverage_targets (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('captioned', 'audio_described',
+                                'sign_language', 'relaxed', 'touch_tour',
+                                'large_print', 'hearing_loop')),
+            target_bp INTEGER NOT NULL
+                CHECK (target_bp BETWEEN 0 AND 10000),
+            UNIQUE (production_id, kind)
+        );
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]

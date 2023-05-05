@@ -203,6 +203,11 @@ EXPORT_TABLES: tuple[str, ...] = (
     "group_contracts",
     "group_contract_performances",
     "group_payments",
+    "access_providers",
+    "access_provider_kinds",
+    "access_provider_bookings",
+    "access_provider_payments",
+    "access_coverage_targets",
 )
 
 
