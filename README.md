@@ -67,7 +67,7 @@ command for machine-readable output.
 | `tour` | tour legs, freight shipments and company rosters |
 | `data` | JSON export/import, database backup, transfer runs, digest |
 | `safety` | risk assessments, hazards, corrective actions, inspections |
-| `access` | accessibility provisions, patron requests, equipment pools |
+| `access` | accessibility provisions, requests, equipment, providers |
 | `education` | outreach programmes, sessions, enrolments and fees |
 | `hire` | venue hire spaces, clients, bookings, deposits and refunds |
 | `giving` | donors, campaigns, donations, pledges and sponsorships |

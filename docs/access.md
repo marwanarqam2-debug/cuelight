@@ -58,3 +58,53 @@ kinds, with counts and percentages per kind. `access unmet` lists
 waitlisted and declined demand by kind. `access upcoming AS_OF` lists
 planned provisions with a curtain inside the window that still await
 confirmation.
+
+## Providers and bookings
+
+**Providers** are the captioners, describers and interpreters behind
+the provisions. Each covers named kinds, needs prep time before the
+service and turnaround after the show, and accepts bookings only
+with a minimum lead time before curtain:
+
+```bash
+cuelight --actor "Sam Stage" access provider-add CAPTIONCO CaptionCo \
+  bookings@captionco.example captioned --prep-minutes 90 --min-lead-days 7
+cuelight --actor "Sam Stage" access book 1 CAPTIONCO 300.00 \
+  --booked-at 2022-09-01T10:00
+cuelight --actor "Sam Stage" access provision-status 1 confirmed
+cuelight --actor "Sam Stage" access booking-status 1 confirmed
+cuelight --actor "Sam Stage" access provision-status 1 delivered
+cuelight --actor "Sam Stage" access booking-status 1 delivered
+cuelight --actor "Sam Stage" access booking-invoice 1 \
+  --on 2022-10-02 --reference INV-1
+cuelight --actor "Sam Stage" access booking-pay 1 300.00 --paid-on 2022-10-03
+```
+
+A booking (`requested -> confirmed -> delivered`, or `cancelled`)
+holds the provider from prep before the service until turnaround
+after the show; that window may not overlap their other live
+bookings, so nobody is double-promised between a matinee and an
+evening show. Confirming a booking requires the provision confirmed,
+delivering requires it delivered. Cancelling a requested booking is
+free; cancelling a confirmed one forfeits by days before curtain —
+14+ free, 7–13 half the fee, inside a week the whole fee. Cancelling
+the provision itself cancels its live bookings with no forfeit.
+Delivered (or forfeited) bookings are invoiced once and paid against
+the invoice, never beyond what is owed. A provider with live
+bookings cannot be deactivated.
+
+## Coverage targets, workload and costs
+
+```bash
+cuelight --actor "Sam Stage" access target-set HAMLET captioned 50
+cuelight access gaps HAMLET
+cuelight access workload
+cuelight access costs HAMLET
+```
+
+A **coverage target** sets the share of a production's performances
+that should carry a kind; `gaps` shows actual coverage, the
+performances needed (rounded up) and the shortfall. `workload`
+reports each provider's bookings, invoiced fees, payments and
+outstanding balance; `costs` totals committed, invoiced, paid and
+outstanding access spend for one production, by kind.

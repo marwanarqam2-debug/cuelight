@@ -2,6 +2,26 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.39.0
+
+- Access provider scheduling: providers (captioners, describers,
+  sign-language interpreters) cover named provision kinds with prep
+  time before the service, turnaround after the show, and a minimum
+  booking lead time. Provider bookings walk requested -> confirmed
+  -> delivered (or cancelled), following the provision's own state,
+  and a provider's committed window may not overlap their other live
+  bookings.
+- Tiered booking-cancellation forfeits (requested free; confirmed
+  14+ days free, 7-13 half the fee, inside a week the whole fee);
+  cancelling a provision cascades to its live bookings with no
+  forfeit. Delivered or forfeited bookings are invoiced once and
+  paid against the invoice, bounded to the cent. Providers with live
+  bookings cannot be deactivated.
+- Coverage targets per production and kind with a gaps report
+  (actual vs target, performances needed, shortfall), provider
+  workload/balance report, and access costs per production by kind
+  (committed, invoiced, paid, outstanding).
+
 ## 0.38.0
 
 - Group sales contracts: block bookings for an organisation against a
