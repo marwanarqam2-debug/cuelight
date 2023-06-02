@@ -3343,6 +3343,76 @@ MIGRATIONS: list[tuple[int, str]] = [
         );
         """,
     ),
+    (
+        40,
+        """
+        CREATE TABLE patron_cases (
+            id INTEGER PRIMARY KEY,
+            reference TEXT NOT NULL UNIQUE,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('complaint', 'compliment', 'enquiry',
+                                'incident', 'access_issue')),
+            category TEXT NOT NULL
+                CHECK (category IN ('box_office', 'seating', 'facilities',
+                                    'performance', 'staff', 'access',
+                                    'pricing', 'other')),
+            channel TEXT NOT NULL
+                CHECK (channel IN ('email', 'phone', 'in_person',
+                                   'social', 'letter')),
+            patron_name TEXT NOT NULL,
+            patron_email TEXT NOT NULL,
+            subject TEXT NOT NULL,
+            detail TEXT NOT NULL DEFAULT '',
+            severity TEXT NOT NULL DEFAULT 'normal'
+                CHECK (severity IN ('low', 'normal', 'high', 'critical')),
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'acknowledged', 'in_progress',
+                                  'resolved', 'closed')),
+            performance_id INTEGER REFERENCES performances (id),
+            order_reference TEXT NOT NULL DEFAULT '',
+            assignee_person_id INTEGER REFERENCES people (id),
+            opened_at TEXT NOT NULL,
+            first_response_due TEXT NOT NULL,
+            resolution_due TEXT NOT NULL,
+            first_responded_at TEXT,
+            resolved_at TEXT,
+            closed_at TEXT,
+            escalated_at TEXT,
+            resolution_summary TEXT NOT NULL DEFAULT '',
+            compensation_kind TEXT NOT NULL DEFAULT 'none'
+                CHECK (compensation_kind IN ('none', 'voucher', 'refund',
+                                             'credit', 'gift')),
+            compensation_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (compensation_cents >= 0),
+            reopened_count INTEGER NOT NULL DEFAULT 0
+                CHECK (reopened_count >= 0),
+            satisfaction_score INTEGER
+                CHECK (satisfaction_score IS NULL
+                       OR satisfaction_score BETWEEN 1 AND 5)
+        );
+        CREATE INDEX idx_patron_cases_status
+            ON patron_cases (status, resolution_due);
+        CREATE INDEX idx_patron_cases_email
+            ON patron_cases (patron_email, category, performance_id);
+        CREATE INDEX idx_patron_cases_assignee
+            ON patron_cases (assignee_person_id, status);
+        CREATE INDEX idx_patron_cases_performance
+            ON patron_cases (performance_id);
+
+        CREATE TABLE patron_case_events (
+            id INTEGER PRIMARY KEY,
+            case_id INTEGER NOT NULL REFERENCES patron_cases (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('note', 'response', 'assignment',
+                                'escalation', 'status')),
+            body TEXT NOT NULL,
+            at TEXT NOT NULL,
+            author TEXT NOT NULL
+        );
+        CREATE INDEX idx_patron_events_case
+            ON patron_case_events (case_id, at, id);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
