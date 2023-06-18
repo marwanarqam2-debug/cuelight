@@ -2,6 +2,27 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.40.0
+
+- Patron services: every audience message becomes a case (complaint,
+  compliment, enquiry, incident, access issue) with a `PS-0001`
+  reference, category, channel and severity. Severity sets SLA
+  clocks — first response within 4/24/72/120 hours and resolution
+  within 48/120/336/720 hours for critical/high/normal/low — and
+  cases walk open -> acknowledged -> in_progress -> resolved ->
+  closed, with assignment to active staff, a note/response timeline
+  (the first response stamps the clock), and probable-duplicate
+  refusal for the same email, category and performance.
+- Resolving requires a summary and an explicit compensation decision
+  (voucher/refund/credit/gift with a matching amount, or neither;
+  compliments are never compensated); closing may record 1-5
+  satisfaction. Resolved or closed cases reopen within thirty days,
+  restarting the resolution clock and counting the reopening.
+  Escalation raises severity one step and tightens both clocks; the
+  sweep escalates SLA-breached open cases once per breach. Reports
+  cover period SLA compliance, compensation and satisfaction, queue
+  ageing with breaches, assignee workload, and cases per production.
+
 ## 0.39.0
 
 - Access provider scheduling: providers (captioners, describers,
