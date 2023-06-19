@@ -3413,6 +3413,112 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON patron_case_events (case_id, at, id);
         """,
     ),
+    (
+        41,
+        """
+        CREATE TABLE media_outlets (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('newspaper', 'magazine', 'broadcast',
+                                'online', 'podcast', 'blog')),
+            reach_tier TEXT NOT NULL DEFAULT 'regional'
+                CHECK (reach_tier IN ('national', 'regional', 'local',
+                                      'trade')),
+            website TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'inactive'))
+        );
+
+        CREATE TABLE press_contacts (
+            id INTEGER PRIMARY KEY,
+            outlet_id INTEGER NOT NULL REFERENCES media_outlets (id),
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            email TEXT NOT NULL UNIQUE,
+            role TEXT NOT NULL DEFAULT 'critic'
+                CHECK (role IN ('critic', 'editor', 'photographer',
+                                'producer', 'presenter')),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'inactive'))
+        );
+        CREATE INDEX idx_press_contacts_outlet
+            ON press_contacts (outlet_id, status);
+
+        CREATE TABLE press_allocations (
+            id INTEGER PRIMARY KEY,
+            performance_id INTEGER NOT NULL UNIQUE
+                REFERENCES performances (id),
+            seat_cap INTEGER NOT NULL CHECK (seat_cap > 0),
+            rsvp_deadline TEXT NOT NULL,
+            embargo_until TEXT NOT NULL,
+            notes TEXT NOT NULL DEFAULT ''
+        );
+
+        CREATE TABLE press_invitations (
+            id INTEGER PRIMARY KEY,
+            performance_id INTEGER NOT NULL
+                REFERENCES performances (id),
+            contact_id INTEGER NOT NULL REFERENCES press_contacts (id),
+            seats INTEGER NOT NULL DEFAULT 1
+                CHECK (seats BETWEEN 1 AND 4),
+            status TEXT NOT NULL DEFAULT 'invited'
+                CHECK (status IN ('invited', 'accepted', 'declined',
+                                  'attended', 'no_show', 'cancelled')),
+            invited_at TEXT NOT NULL,
+            responded_at TEXT,
+            attended_at TEXT,
+            ticket_reference TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_press_invites_performance
+            ON press_invitations (performance_id, status);
+        CREATE INDEX idx_press_invites_contact
+            ON press_invitations (contact_id, status);
+        CREATE UNIQUE INDEX idx_press_invite_live
+            ON press_invitations (performance_id, contact_id)
+            WHERE status IN ('invited', 'accepted', 'attended');
+
+        CREATE TABLE critic_reviews (
+            id INTEGER PRIMARY KEY,
+            invitation_id INTEGER NOT NULL UNIQUE
+                REFERENCES press_invitations (id),
+            published_at TEXT NOT NULL,
+            rating_half INTEGER
+                CHECK (rating_half IS NULL
+                       OR rating_half BETWEEN 0 AND 10),
+            verdict TEXT NOT NULL
+                CHECK (verdict IN ('rave', 'positive', 'mixed',
+                                   'negative', 'pan')),
+            headline TEXT NOT NULL DEFAULT '',
+            url TEXT NOT NULL DEFAULT '',
+            embargo_breached INTEGER NOT NULL DEFAULT 0
+                CHECK (embargo_breached IN (0, 1)),
+            status TEXT NOT NULL DEFAULT 'published'
+                CHECK (status IN ('published', 'retracted')),
+            retracted_at TEXT,
+            retraction_reason TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_critic_reviews_published
+            ON critic_reviews (status, published_at);
+
+        CREATE TABLE pull_quotes (
+            id INTEGER PRIMARY KEY,
+            review_id INTEGER NOT NULL REFERENCES critic_reviews (id),
+            quote TEXT NOT NULL,
+            attribution TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'proposed'
+                CHECK (status IN ('proposed', 'approved', 'rejected',
+                                  'in_use', 'retired')),
+            approved_by TEXT NOT NULL DEFAULT '',
+            approved_at TEXT,
+            used_in TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_pull_quotes_review
+            ON pull_quotes (review_id, status);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
