@@ -2,6 +2,27 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.41.0
+
+- Press and reviews: media outlets with reach tiers hold press
+  contacts (critics, editors, photographers); a performance that
+  admits the press gets an allocation -- a seat cap carved out of
+  the house, an RSVP deadline before curtain and an embargo that
+  cannot lift before curtain. Invitations draw against the cap
+  (declined/cancelled seats free theirs, a revised cap cannot strand
+  committed seats), one live invitation per critic per performance,
+  late acceptance needs an override, and the chase list names the
+  unanswered past deadline. Attendance is recorded only inside the
+  show window and no-shows only after curtain.
+- A review attaches to an attended invitation, one per invitation,
+  with half-star ratings whose verdict word must agree (rave is
+  4.5-5 stars, pan at most one); publishing inside the embargo is
+  recorded as a breach on the outlet's record rather than refused.
+  Pull quotes walk proposed -> approved -> in_use -> retired with
+  approver and placement recorded; retracting a review retires its
+  quotes. Reports cover a production's press funnel and stars, an
+  outlet's track record, embargo breaches and the quote sheet.
+
 ## 0.40.0
 
 - Patron services: every audience message becomes a case (complaint,
