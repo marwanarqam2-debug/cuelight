@@ -216,6 +216,11 @@ EXPORT_TABLES: tuple[str, ...] = (
     "press_invitations",
     "critic_reviews",
     "pull_quotes",
+    "dressing_rooms",
+    "dressing_allocations",
+    "dressing_occupants",
+    "dressing_turnovers",
+    "dressing_keys",
 )
 
 

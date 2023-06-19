@@ -3519,6 +3519,103 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON pull_quotes (review_id, status);
         """,
     ),
+    (
+        42,
+        """
+        CREATE TABLE dressing_rooms (
+            id INTEGER PRIMARY KEY,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            code TEXT NOT NULL,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('star', 'principal', 'ensemble',
+                                'quick_change', 'wig_makeup', 'wardrobe')),
+            stations INTEGER NOT NULL CHECK (stations BETWEEN 1 AND 60),
+            floor_label TEXT NOT NULL DEFAULT '',
+            accessible INTEGER NOT NULL DEFAULT 0
+                CHECK (accessible IN (0, 1)),
+            has_shower INTEGER NOT NULL DEFAULT 0
+                CHECK (has_shower IN (0, 1)),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'maintenance', 'retired')),
+            UNIQUE (venue_id, code)
+        );
+        CREATE INDEX idx_dressing_rooms_venue
+            ON dressing_rooms (venue_id, status);
+
+        CREATE TABLE dressing_allocations (
+            id INTEGER PRIMARY KEY,
+            room_id INTEGER NOT NULL REFERENCES dressing_rooms (id),
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            starts_on TEXT NOT NULL,
+            ends_on TEXT NOT NULL,
+            exclusive INTEGER NOT NULL DEFAULT 0
+                CHECK (exclusive IN (0, 1)),
+            status TEXT NOT NULL DEFAULT 'planned'
+                CHECK (status IN ('planned', 'confirmed', 'released',
+                                  'cancelled')),
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (ends_on >= starts_on)
+        );
+        CREATE INDEX idx_dressing_alloc_room
+            ON dressing_allocations (room_id, status, starts_on);
+        CREATE INDEX idx_dressing_alloc_production
+            ON dressing_allocations (production_id, status);
+
+        CREATE TABLE dressing_occupants (
+            id INTEGER PRIMARY KEY,
+            allocation_id INTEGER NOT NULL
+                REFERENCES dressing_allocations (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            billing TEXT NOT NULL DEFAULT 'ensemble'
+                CHECK (billing IN ('principal', 'ensemble', 'creative',
+                                   'crew', 'guest')),
+            station_label TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            UNIQUE (allocation_id, person_id)
+        );
+        CREATE INDEX idx_dressing_occupants_person
+            ON dressing_occupants (person_id);
+        CREATE INDEX idx_dressing_occupants_allocation
+            ON dressing_occupants (allocation_id);
+
+        CREATE TABLE dressing_turnovers (
+            id INTEGER PRIMARY KEY,
+            room_id INTEGER NOT NULL REFERENCES dressing_rooms (id),
+            allocation_id INTEGER REFERENCES dressing_allocations (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('clean', 'inspect', 'repair', 'reset')),
+            scheduled_on TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'done', 'failed', 'waived')),
+            completed_on TEXT,
+            completed_by TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_dressing_turnovers_room
+            ON dressing_turnovers (room_id, status, scheduled_on);
+
+        CREATE TABLE dressing_keys (
+            id INTEGER PRIMARY KEY,
+            room_id INTEGER NOT NULL REFERENCES dressing_rooms (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            issued_on TEXT NOT NULL,
+            due_on TEXT NOT NULL,
+            returned_on TEXT,
+            status TEXT NOT NULL DEFAULT 'issued'
+                CHECK (status IN ('issued', 'returned', 'lost')),
+            deposit_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (deposit_cents >= 0),
+            forfeited_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (forfeited_cents >= 0),
+            CHECK (due_on >= issued_on)
+        );
+        CREATE INDEX idx_dressing_keys_person
+            ON dressing_keys (person_id, status);
+        CREATE INDEX idx_dressing_keys_room
+            ON dressing_keys (room_id, status);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
