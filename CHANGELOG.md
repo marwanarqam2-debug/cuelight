@@ -2,6 +2,29 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.42.0
+
+- Dressing rooms: rooms per venue with kind (star/principal/
+  ensemble/quick-change/wig-makeup/wardrobe) and mirror-station
+  capacity (a star room holds at most two). Allocations give a room
+  to a production for a date range, exclusively or shared: exclusive
+  clashes with any overlapping live allocation, shared ensemble
+  rooms may host two productions, and a room with live allocations
+  cannot be retired. Occupants must be company members (confirmed
+  casting or signed/active contract overlapping the run) unless
+  billed as guests; nobody dresses in two rooms on overlapping
+  dates, billing must fit the room kind, station labels are unique
+  per allocation, and occupants across all overlapping allocations
+  of a shared room may not exceed its stations.
+- Turnovers (clean/inspect/repair/reset) gate confirmation: a
+  pending or failed turnover scheduled by the first day blocks it,
+  waiving needs a reason, and releasing an allocation can book the
+  clean automatically. Keys go only to current occupants against a
+  deposit -- returned refunds it, lost forfeits it -- with an
+  overdue list. Reports: the daily room board, a production's
+  dressing plan including company with nowhere to dress, and venue
+  utilisation with lost-key forfeits.
+
 ## 0.41.0
 
 - Press and reviews: media outlets with reach tiers hold press
