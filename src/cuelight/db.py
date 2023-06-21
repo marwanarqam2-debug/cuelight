@@ -3616,6 +3616,132 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON dressing_keys (room_id, status);
         """,
     ),
+    (
+        43,
+        """
+        CREATE TABLE scenic_workshops (
+            id INTEGER PRIMARY KEY,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            code TEXT NOT NULL,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('carpentry', 'paint', 'metalwork',
+                                'props', 'combined')),
+            bench_capacity INTEGER NOT NULL
+                CHECK (bench_capacity BETWEEN 1 AND 100),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'maintenance', 'closed')),
+            UNIQUE (venue_id, code)
+        );
+        CREATE INDEX idx_scenic_workshops_venue
+            ON scenic_workshops (venue_id, status);
+
+        CREATE TABLE scenic_elements (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            workshop_id INTEGER REFERENCES scenic_workshops (id),
+            code TEXT NOT NULL,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('flat', 'platform', 'staircase', 'door',
+                                'window', 'furniture_piece', 'flown_piece',
+                                'revolve_section', 'truck', 'wall', 'other')),
+            status TEXT NOT NULL DEFAULT 'designed'
+                CHECK (status IN ('designed', 'in_build', 'painting',
+                                  'ready', 'installed', 'struck', 'stored',
+                                  'disposed', 'cancelled')),
+            estimated_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (estimated_cents >= 0),
+            width_mm INTEGER NOT NULL DEFAULT 0 CHECK (width_mm >= 0),
+            depth_mm INTEGER NOT NULL DEFAULT 0 CHECK (depth_mm >= 0),
+            height_mm INTEGER NOT NULL DEFAULT 0 CHECK (height_mm >= 0),
+            weight_grams INTEGER NOT NULL DEFAULT 0
+                CHECK (weight_grams >= 0),
+            fire_rating TEXT NOT NULL DEFAULT 'none'
+                CHECK (fire_rating IN ('none', 'treated', 'certified')),
+            storage_location TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            UNIQUE (production_id, code)
+        );
+        CREATE INDEX idx_scenic_elements_production
+            ON scenic_elements (production_id, status);
+        CREATE INDEX idx_scenic_elements_workshop
+            ON scenic_elements (workshop_id, status);
+
+        CREATE TABLE scenic_tasks (
+            id INTEGER PRIMARY KEY,
+            element_id INTEGER NOT NULL REFERENCES scenic_elements (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('carpentry', 'metalwork', 'paint',
+                                'finish', 'electrical', 'rigging',
+                                'inspection')),
+            title TEXT NOT NULL,
+            assignee_person_id INTEGER REFERENCES people (id),
+            planned_minutes INTEGER NOT NULL DEFAULT 0
+                CHECK (planned_minutes >= 0),
+            actual_minutes INTEGER CHECK (actual_minutes IS NULL
+                                          OR actual_minutes >= 0),
+            due_on TEXT,
+            completed_on TEXT,
+            status TEXT NOT NULL DEFAULT 'todo'
+                CHECK (status IN ('todo', 'in_progress', 'done',
+                                  'blocked', 'cancelled')),
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_scenic_tasks_element
+            ON scenic_tasks (element_id, status);
+        CREATE INDEX idx_scenic_tasks_assignee
+            ON scenic_tasks (assignee_person_id, status);
+
+        CREATE TABLE scenic_costs (
+            id INTEGER PRIMARY KEY,
+            element_id INTEGER NOT NULL REFERENCES scenic_elements (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('materials', 'labour', 'hire',
+                                'transport', 'other')),
+            amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+            spent_on TEXT NOT NULL,
+            reference TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_scenic_costs_element
+            ON scenic_costs (element_id, spent_on);
+
+        CREATE TABLE scenic_signoffs (
+            id INTEGER PRIMARY KEY,
+            element_id INTEGER NOT NULL REFERENCES scenic_elements (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('structural', 'fire', 'rigging',
+                                'electrical')),
+            signer_person_id INTEGER NOT NULL REFERENCES people (id),
+            result TEXT NOT NULL CHECK (result IN ('pass', 'fail')),
+            signed_on TEXT NOT NULL,
+            expires_on TEXT,
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (expires_on IS NULL OR expires_on >= signed_on)
+        );
+        CREATE INDEX idx_scenic_signoffs_element
+            ON scenic_signoffs (element_id, kind, signed_on);
+
+        CREATE TABLE scenic_moves (
+            id INTEGER PRIMARY KEY,
+            element_id INTEGER NOT NULL REFERENCES scenic_elements (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('fit_up', 'strike', 'transfer', 'store')),
+            scheduled_at TEXT NOT NULL,
+            completed_at TEXT,
+            from_location TEXT NOT NULL DEFAULT '',
+            to_location TEXT NOT NULL DEFAULT '',
+            crew_size INTEGER NOT NULL DEFAULT 1
+                CHECK (crew_size BETWEEN 1 AND 100),
+            status TEXT NOT NULL DEFAULT 'planned'
+                CHECK (status IN ('planned', 'done', 'cancelled')),
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_scenic_moves_element
+            ON scenic_moves (element_id, status, scheduled_at);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
