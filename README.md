@@ -93,6 +93,7 @@ command for machine-readable output.
 | `patron` | patron services cases, SLA clocks, escalation, compensation |
 | `press` | press nights, embargoes, reviews, pull quotes |
 | `dressing` | dressing rooms, allocations, occupants, turnovers, keys |
+| `scenic` | scenic workshops, set elements, build tasks, sign-offs, moves |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 

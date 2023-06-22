@@ -1,0 +1,12 @@
+version: 2
+updates:
+  # Cuelight has no runtime dependencies; keep the pinned CI tooling
+  # and GitHub Actions current instead.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "monthly"
