@@ -2,6 +2,27 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.43.0
+
+- Scenic builds: workshops per venue with bench capacity (starting
+  an element in a full shop is refused, and a shop cannot close with
+  elements on its benches) and set elements per production walking
+  designed -> in_build -> painting -> ready -> installed -> struck
+  -> stored/disposed. An element is ready only when every build task
+  is done; tasks carry assignees, planned/actual minutes and due
+  dates, blocking needs a reason, and overdue tasks are listed.
+- Installation is a completed fit-up move gated on safety sign-offs:
+  structural for load-bearing kinds, rigging for flown pieces (which
+  need a recorded weight at registration), fire for everything --
+  a certified fire rating stands in, the latest record per kind
+  decides, and expired passes block. Costs roll up estimated versus
+  actual per element and production with variance and spend by kind;
+  strike/store moves record crew and location, with a storage report
+  and a fit-up readiness view naming every blocker.
+- Repository hygiene: SECURITY.md stating the local trust model,
+  .env.example documenting CUELIGHT_DB, and Dependabot keeping the
+  pinned CI tooling and actions current.
+
 ## 0.42.0
 
 - Dressing rooms: rooms per venue with kind (star/principal/
