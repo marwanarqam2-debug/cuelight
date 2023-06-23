@@ -31,7 +31,7 @@ import sqlite3
 from datetime import datetime, timedelta
 from typing import Any
 
-from cuelight import audit, people, productions, venues
+from cuelight import audit, diary, people, productions, venues
 from cuelight.db import mutate, row_dict, rows_list
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
@@ -286,6 +286,7 @@ def _check_space_free(
     stage_id: int | None,
     room_id: int | None,
     space_label: str,
+    production_id: int,
     start: datetime,
     end: datetime,
     exclude_id: int | None = None,
@@ -298,6 +299,15 @@ def _check_space_free(
             f"{space_label} is already booked by {clash['production_code']} rehearsal"
             f" #{clash['id']} ({clash['starts_at']} to {clash['ends_at']})",
             code="space_double_booked",
+        )
+    if stage_id is not None:
+        diary.check_stage_free(
+            conn,
+            stage_id=stage_id,
+            stage_code=space_label.removeprefix("stage "),
+            production_id=production_id,
+            start=start,
+            end=end,
         )
 
 
@@ -405,6 +415,7 @@ def add_rehearsal(
             stage_id=stage_id,
             room_id=room_id,
             space_label=space_label,
+            production_id=int(production["id"]),
             start=start,
             end=end,
         )
@@ -523,6 +534,7 @@ def reschedule_rehearsal(
             stage_id=rehearsal["stage_id"],
             room_id=rehearsal["room_id"],
             space_label=f"space {rehearsal['space']}",
+            production_id=int(rehearsal["production_id"]),
             start=start,
             end=end,
             exclude_id=rehearsal_id,

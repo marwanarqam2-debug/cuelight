@@ -34,7 +34,7 @@ import sqlite3
 from datetime import datetime, timedelta
 from typing import Any
 
-from cuelight import audit, pricing, productions, venues
+from cuelight import audit, diary, pricing, productions, venues
 from cuelight.db import mutate, row_dict, rows_list
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
@@ -138,6 +138,7 @@ def _check_stage_window(
     *,
     stage_id: int,
     stage_code: str,
+    production_id: int,
     start: datetime,
     end: datetime,
     exclude_performance: int | None = None,
@@ -175,6 +176,14 @@ def _check_stage_window(
             f" #{rehearsal['id']} ({rehearsal['starts_at']} to {rehearsal['ends_at']})",
             code="stage_double_booked",
         )
+    diary.check_stage_free(
+        conn,
+        stage_id=stage_id,
+        stage_code=stage_code,
+        production_id=production_id,
+        start=start,
+        end=end,
+    )
 
 
 def add_performance(
@@ -229,7 +238,12 @@ def add_performance(
                 code="performance_exists",
             )
         _check_stage_window(
-            conn, stage_id=int(stage["id"]), stage_code=str(stage["code"]), start=start, end=end
+            conn,
+            stage_id=int(stage["id"]),
+            stage_code=str(stage["code"]),
+            production_id=int(production["id"]),
+            start=start,
+            end=end,
         )
         cursor = conn.execute(
             "INSERT INTO performances (production_id, stage_id, starts_at,"
@@ -402,6 +416,7 @@ def reschedule_performance(
             conn,
             stage_id=int(performance["stage_id"]),
             stage_code=str(performance["stage_code"]),
+            production_id=int(performance["production_id"]),
             start=start,
             end=end,
             exclude_performance=performance_id,

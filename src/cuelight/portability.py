@@ -227,6 +227,7 @@ EXPORT_TABLES: tuple[str, ...] = (
     "scenic_costs",
     "scenic_signoffs",
     "scenic_moves",
+    "diary_holds",
 )
 
 

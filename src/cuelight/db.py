@@ -3742,6 +3742,42 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON scenic_moves (element_id, status, scheduled_at);
         """,
     ),
+    (
+        44,
+        """
+        CREATE TABLE diary_holds (
+            id INTEGER PRIMARY KEY,
+            stage_id INTEGER NOT NULL REFERENCES stages (id),
+            production_id INTEGER REFERENCES productions (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('fit_up', 'tech', 'dress',
+                                'performance_block', 'rehearsal_block',
+                                'maintenance', 'dark', 'hire_block',
+                                'other')),
+            title TEXT NOT NULL DEFAULT '',
+            starts_at TEXT NOT NULL,
+            ends_at TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pencilled'
+                CHECK (status IN ('pencilled', 'held', 'confirmed',
+                                  'released', 'cancelled', 'expired')),
+            option_rank INTEGER NOT NULL DEFAULT 1
+                CHECK (option_rank BETWEEN 1 AND 99),
+            expires_at TEXT,
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (ends_at > starts_at),
+            CHECK (kind NOT IN ('maintenance', 'dark')
+                   OR production_id IS NULL),
+            CHECK (kind IN ('maintenance', 'dark')
+                   OR production_id IS NOT NULL)
+        );
+        CREATE INDEX idx_diary_holds_stage
+            ON diary_holds (stage_id, status, starts_at);
+        CREATE INDEX idx_diary_holds_production
+            ON diary_holds (production_id, status);
+        CREATE INDEX idx_diary_holds_expiry
+            ON diary_holds (status, expires_at);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
