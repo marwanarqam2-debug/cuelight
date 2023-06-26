@@ -2,6 +2,25 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.44.0
+
+- Stage diary: holds reserve stage time for a production (fit-up,
+  tech, dress, performance/rehearsal blocks, hires) or for the house
+  (maintenance, dark days -- the schema keeps the two apart) and
+  walk pencilled -> held -> confirmed, or out through released,
+  cancelled and expired. Options may overlap and contention reports
+  the competition by rank; confirming refuses against another
+  confirmed hold, a live performance or a stage rehearsal of a
+  different production, while the holding production's own shows are
+  welcome on its own time.
+- The diary binds both ways: scheduling a performance or stage
+  rehearsal inside another production's confirmed hold is refused,
+  and blackouts block everyone. Option expiries sweep lapsed pencils
+  away, releasing a confirmed hold names the waiting options with
+  first refusal in rank order, and reports merge holds, performances
+  and rehearsals into one timeline with confirmed-hours utilisation
+  by kind.
+
 ## 0.43.0
 
 - Scenic builds: workshops per venue with bench capacity (starting
