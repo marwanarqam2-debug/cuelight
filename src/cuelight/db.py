@@ -3778,6 +3778,110 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON diary_holds (status, expires_at);
         """,
     ),
+    (
+        45,
+        """
+        CREATE TABLE fx_certificates (
+            id INTEGER PRIMARY KEY,
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('pyro', 'flame', 'firearms', 'laser',
+                                'atmospheric')),
+            certificate_number TEXT NOT NULL UNIQUE,
+            issued_on TEXT NOT NULL,
+            expires_on TEXT NOT NULL,
+            CHECK (expires_on > issued_on)
+        );
+        CREATE INDEX idx_fx_certificates_person
+            ON fx_certificates (person_id, kind, expires_on);
+
+        CREATE TABLE fx_stores (
+            id INTEGER PRIMARY KEY,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            code TEXT NOT NULL,
+            name TEXT NOT NULL,
+            licence_limit_grams INTEGER NOT NULL
+                CHECK (licence_limit_grams > 0),
+            licence_reference TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'suspended', 'closed')),
+            UNIQUE (venue_id, code)
+        );
+        CREATE INDEX idx_fx_stores_venue ON fx_stores (venue_id, status);
+
+        CREATE TABLE fx_effects (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            code TEXT NOT NULL,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('pyrotechnic', 'flame', 'firearm_blank',
+                                'haze', 'fog', 'confetti', 'co2_jet',
+                                'laser', 'strobe')),
+            status TEXT NOT NULL DEFAULT 'designed'
+                CHECK (status IN ('designed', 'approved', 'installed',
+                                  'retired')),
+            cue_reference TEXT NOT NULL DEFAULT '',
+            device_count INTEGER NOT NULL DEFAULT 1
+                CHECK (device_count BETWEEN 1 AND 500),
+            approver_person_id INTEGER REFERENCES people (id),
+            approved_on TEXT,
+            conditions TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            UNIQUE (production_id, code)
+        );
+        CREATE INDEX idx_fx_effects_production
+            ON fx_effects (production_id, status);
+
+        CREATE TABLE fx_batches (
+            id INTEGER PRIMARY KEY,
+            effect_id INTEGER NOT NULL REFERENCES fx_effects (id),
+            store_id INTEGER NOT NULL REFERENCES fx_stores (id),
+            batch_code TEXT NOT NULL,
+            quantity INTEGER NOT NULL CHECK (quantity >= 0),
+            unit_grams INTEGER NOT NULL DEFAULT 0
+                CHECK (unit_grams >= 0),
+            received_on TEXT NOT NULL,
+            expires_on TEXT NOT NULL,
+            CHECK (expires_on > received_on)
+        );
+        CREATE INDEX idx_fx_batches_effect
+            ON fx_batches (effect_id, expires_on);
+        CREATE INDEX idx_fx_batches_store ON fx_batches (store_id);
+
+        CREATE TABLE fx_firings (
+            id INTEGER PRIMARY KEY,
+            effect_id INTEGER NOT NULL REFERENCES fx_effects (id),
+            performance_id INTEGER NOT NULL REFERENCES performances (id),
+            operator_person_id INTEGER NOT NULL REFERENCES people (id),
+            batch_id INTEGER REFERENCES fx_batches (id),
+            units_used INTEGER NOT NULL DEFAULT 0
+                CHECK (units_used >= 0),
+            outcome TEXT NOT NULL
+                CHECK (outcome IN ('fired', 'misfire', 'aborted')),
+            fired_at TEXT NOT NULL,
+            notes TEXT NOT NULL DEFAULT '',
+            UNIQUE (effect_id, performance_id)
+        );
+        CREATE INDEX idx_fx_firings_effect
+            ON fx_firings (effect_id, fired_at);
+        CREATE INDEX idx_fx_firings_performance
+            ON fx_firings (performance_id);
+
+        CREATE TABLE fx_incidents (
+            id INTEGER PRIMARY KEY,
+            firing_id INTEGER NOT NULL REFERENCES fx_firings (id),
+            severity TEXT NOT NULL DEFAULT 'high'
+                CHECK (severity IN ('low', 'medium', 'high', 'critical')),
+            description TEXT NOT NULL,
+            reported_on TEXT NOT NULL,
+            resolved_on TEXT,
+            resolution TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_fx_incidents_firing
+            ON fx_incidents (firing_id, resolved_on);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]

@@ -228,6 +228,12 @@ EXPORT_TABLES: tuple[str, ...] = (
     "scenic_signoffs",
     "scenic_moves",
     "diary_holds",
+    "fx_certificates",
+    "fx_stores",
+    "fx_effects",
+    "fx_batches",
+    "fx_firings",
+    "fx_incidents",
 )
 
 
