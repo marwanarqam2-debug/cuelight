@@ -95,6 +95,7 @@ command for machine-readable output.
 | `dressing` | dressing rooms, allocations, occupants, turnovers, keys |
 | `scenic` | scenic workshops, set elements, build tasks, sign-offs, moves |
 | `diary` | stage diary holds, options, blackouts, contention, utilisation |
+| `fx` | special effects, operator certificates, licensed stores, firing log |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
