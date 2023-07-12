@@ -2,6 +2,24 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.45.0
+
+- Special effects: effects per production (pyrotechnic, flame,
+  firearm blank, haze, fog, confetti, CO2, laser, strobe) walk
+  designed -> approved -> installed -> retired, where approval is a
+  named risk sign-off with conditions. Operators hold certificates
+  per effect family (pyro/flame/firearms/laser/atmospheric) with
+  expiries; an expired certificate is the same as none.
+- Consumable batches live in licensed stores whose total energetic
+  weight may not exceed the licence limit, and a store cannot close
+  holding stock. The firing log records one entry per effect per
+  performance -- operator, outcome, units drawn from an unexpired
+  batch -- and a misfire opens a high-severity incident that blocks
+  further firings and retirement until resolved in writing. Reports
+  cover the production effects plan with certified operators and
+  expired stock, and house compliance across stores, certificates
+  and open incidents.
+
 ## 0.44.0
 
 - Stage diary: holds reserve stage time for a production (fit-up,
