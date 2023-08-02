@@ -3882,6 +3882,109 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON fx_incidents (firing_id, resolved_on);
         """,
     ),
+    (
+        46,
+        """
+        CREATE TABLE sound_packs (
+            id INTEGER PRIMARY KEY,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            code TEXT NOT NULL,
+            serial TEXT NOT NULL UNIQUE,
+            band TEXT NOT NULL
+                CHECK (band IN ('uhf', 'vhf', 'dect', 'ism_2g4', 'ism_5g8')),
+            freq_min_khz INTEGER NOT NULL CHECK (freq_min_khz > 0),
+            freq_max_khz INTEGER NOT NULL CHECK (freq_max_khz > 0),
+            hire_cents_per_week INTEGER NOT NULL DEFAULT 0
+                CHECK (hire_cents_per_week >= 0),
+            status TEXT NOT NULL DEFAULT 'available'
+                CHECK (status IN ('available', 'maintenance', 'retired')),
+            UNIQUE (venue_id, code),
+            CHECK (freq_max_khz > freq_min_khz)
+        );
+        CREATE INDEX idx_sound_packs_venue ON sound_packs (venue_id, status);
+
+        CREATE TABLE sound_channels (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            code TEXT NOT NULL,
+            channel_number INTEGER NOT NULL
+                CHECK (channel_number BETWEEN 1 AND 512),
+            label TEXT NOT NULL,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('wireless_mic', 'wired_mic', 'playback',
+                                'instrument', 'di', 'comms', 'spare')),
+            status TEXT NOT NULL DEFAULT 'planned'
+                CHECK (status IN ('planned', 'patched', 'soundchecked',
+                                  'live', 'failed', 'retired')),
+            person_id INTEGER REFERENCES people (id),
+            role_id INTEGER REFERENCES roles (id),
+            pack_id INTEGER REFERENCES sound_packs (id),
+            frequency_khz INTEGER CHECK (frequency_khz IS NULL
+                                         OR frequency_khz > 0),
+            notes TEXT NOT NULL DEFAULT '',
+            UNIQUE (production_id, code),
+            CHECK ((kind = 'wireless_mic' AND pack_id IS NOT NULL
+                    AND frequency_khz IS NOT NULL)
+                   OR (kind != 'wireless_mic' AND pack_id IS NULL
+                       AND frequency_khz IS NULL))
+        );
+        CREATE INDEX idx_sound_channels_production
+            ON sound_channels (production_id, status, channel_number);
+        CREATE INDEX idx_sound_channels_pack
+            ON sound_channels (pack_id, status);
+        CREATE INDEX idx_sound_channels_person
+            ON sound_channels (production_id, person_id, status);
+
+        CREATE TABLE sound_checks (
+            id INTEGER PRIMARY KEY,
+            channel_id INTEGER NOT NULL REFERENCES sound_channels (id),
+            performance_id INTEGER NOT NULL REFERENCES performances (id),
+            checked_by_person_id INTEGER NOT NULL REFERENCES people (id),
+            checked_at TEXT NOT NULL,
+            result TEXT NOT NULL CHECK (result IN ('pass', 'fail')),
+            battery_percent INTEGER
+                CHECK (battery_percent IS NULL
+                       OR battery_percent BETWEEN 0 AND 100),
+            rf_dbm INTEGER CHECK (rf_dbm IS NULL
+                                  OR rf_dbm BETWEEN -140 AND 0),
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_sound_checks_channel
+            ON sound_checks (channel_id, performance_id, checked_at);
+        CREATE INDEX idx_sound_checks_performance
+            ON sound_checks (performance_id, result);
+
+        CREATE TABLE sound_handoffs (
+            id INTEGER PRIMARY KEY,
+            channel_id INTEGER NOT NULL REFERENCES sound_channels (id),
+            from_person_id INTEGER NOT NULL REFERENCES people (id),
+            to_person_id INTEGER NOT NULL REFERENCES people (id),
+            show_minute INTEGER NOT NULL CHECK (show_minute >= 0),
+            cue_reference TEXT NOT NULL DEFAULT '',
+            quick_change_seconds INTEGER NOT NULL DEFAULT 0
+                CHECK (quick_change_seconds >= 0),
+            status TEXT NOT NULL DEFAULT 'planned'
+                CHECK (status IN ('planned', 'done', 'cancelled')),
+            CHECK (from_person_id != to_person_id)
+        );
+        CREATE INDEX idx_sound_handoffs_channel
+            ON sound_handoffs (channel_id, status, show_minute);
+
+        CREATE TABLE sound_faults (
+            id INTEGER PRIMARY KEY,
+            channel_id INTEGER NOT NULL REFERENCES sound_channels (id),
+            performance_id INTEGER REFERENCES performances (id),
+            severity TEXT NOT NULL DEFAULT 'medium'
+                CHECK (severity IN ('low', 'medium', 'high', 'critical')),
+            description TEXT NOT NULL,
+            reported_at TEXT NOT NULL,
+            resolved_at TEXT,
+            resolution TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_sound_faults_channel
+            ON sound_faults (channel_id, resolved_at);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
