@@ -54,6 +54,7 @@ from cuelight import (
     commands_safety,
     commands_scenic,
     commands_show,
+    commands_sound,
     commands_stock,
     commands_subscriptions,
     commands_touring,
@@ -135,6 +136,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands_scenic.register(subparsers)
     commands_diary.register(subparsers)
     commands_fx.register(subparsers)
+    commands_sound.register(subparsers)
     return parser
 
 
