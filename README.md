@@ -96,6 +96,7 @@ command for machine-readable output.
 | `scenic` | scenic workshops, set elements, build tasks, sign-offs, moves |
 | `diary` | stage diary holds, options, blackouts, contention, utilisation |
 | `fx` | special effects, operator certificates, licensed stores, firing log |
+| `sound` | desk channels, wireless packs, RF coordination, soundchecks, handoffs |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -129,7 +130,9 @@ and [docs/hire.md](docs/hire.md) for venue hire, and
 [docs/groups.md](docs/groups.md) for group sales contracts, and
 [docs/patron.md](docs/patron.md) for patron services cases, and
 [docs/press.md](docs/press.md) for press nights and reviews, and
-[docs/dressing.md](docs/dressing.md) for dressing rooms.
+[docs/dressing.md](docs/dressing.md) for dressing rooms,
+[docs/fx.md](docs/fx.md) for special effects, and
+[docs/sound.md](docs/sound.md) for sound and RF.
 
 ## Development
 

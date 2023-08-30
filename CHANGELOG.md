@@ -2,6 +2,29 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.46.0
+
+- Sound and RF: a production's channel plot (wireless/wired mics,
+  playback, instruments, DIs, comms, spares) with unique desk
+  numbers, and wireless packs in venue stock with band, tuning
+  range, serial and weekly hire in integer cents. A pack serves one
+  live channel at a time across every production, a performer wears
+  one primary wireless channel, and a role is miked once.
+- Frequencies are coordinated, not just listed: live carriers sit
+  at least 400 kHz apart and no third-order intermodulation product
+  (2f1 - f2) may land within that spacing of another carrier;
+  retuning re-runs the whole check. Channels walk planned ->
+  patched -> soundchecked -> live, where soundchecked is earned by
+  a per-performance check whose battery and RF readings clear their
+  gates, and a failed check knocks the channel to failed.
+- Quick-change handoffs form a continuous chain in show-minute
+  order, complete in order and move the wearer; cancelling is only
+  safe at the end of the chain. Faults block a channel from going
+  live (high/critical fail it outright) until resolved in writing.
+  Reports give the RF plan with tightest gap and pack hire, the
+  channel plot, and a per-performance readiness verdict naming
+  every blocker.
+
 ## 0.45.0
 
 - Special effects: effects per production (pyrotechnic, flame,
