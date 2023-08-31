@@ -3985,6 +3985,160 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON sound_faults (channel_id, resolved_at);
         """,
     ),
+    (
+        47,
+        """
+        CREATE TABLE projection_surfaces (
+            id INTEGER PRIMARY KEY,
+            stage_id INTEGER NOT NULL REFERENCES stages (id),
+            code TEXT NOT NULL,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('cyclorama', 'gauze', 'screen', 'scenic_flat',
+                                'floor', 'ceiling', 'led_wall')),
+            width_cm INTEGER NOT NULL CHECK (width_cm > 0),
+            height_cm INTEGER NOT NULL CHECK (height_cm > 0),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'maintenance', 'retired')),
+            UNIQUE (stage_id, code)
+        );
+        CREATE INDEX idx_projection_surfaces_stage
+            ON projection_surfaces (stage_id, status);
+
+        CREATE TABLE projection_servers (
+            id INTEGER PRIMARY KEY,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            code TEXT NOT NULL,
+            name TEXT NOT NULL,
+            output_capacity INTEGER NOT NULL
+                CHECK (output_capacity BETWEEN 1 AND 64),
+            hire_cents_per_week INTEGER NOT NULL DEFAULT 0
+                CHECK (hire_cents_per_week >= 0),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'maintenance', 'retired')),
+            UNIQUE (venue_id, code)
+        );
+        CREATE INDEX idx_projection_servers_venue
+            ON projection_servers (venue_id, status);
+
+        CREATE TABLE projection_assets (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            code TEXT NOT NULL,
+            title TEXT NOT NULL,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('still', 'video', 'animation', 'live_feed',
+                                'text', 'test_pattern')),
+            version INTEGER NOT NULL CHECK (version >= 1),
+            checksum TEXT NOT NULL,
+            width_px INTEGER NOT NULL CHECK (width_px > 0),
+            height_px INTEGER NOT NULL CHECK (height_px > 0),
+            duration_seconds INTEGER NOT NULL DEFAULT 0
+                CHECK (duration_seconds >= 0),
+            rights_from TEXT NOT NULL,
+            rights_until TEXT NOT NULL,
+            licence_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (licence_cents >= 0),
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'approved', 'superseded',
+                                  'withdrawn')),
+            approver_person_id INTEGER REFERENCES people (id),
+            approved_on TEXT,
+            UNIQUE (production_id, code, version),
+            CHECK (rights_until >= rights_from)
+        );
+        CREATE INDEX idx_projection_assets_production
+            ON projection_assets (production_id, code, version);
+
+        CREATE TABLE projection_outputs (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            code TEXT NOT NULL,
+            surface_id INTEGER NOT NULL REFERENCES projection_surfaces (id),
+            server_id INTEGER NOT NULL REFERENCES projection_servers (id),
+            output_number INTEGER NOT NULL
+                CHECK (output_number BETWEEN 1 AND 64),
+            projector_lumens INTEGER NOT NULL CHECK (projector_lumens > 0),
+            status TEXT NOT NULL DEFAULT 'planned'
+                CHECK (status IN ('planned', 'aligned', 'live', 'failed',
+                                  'retired')),
+            UNIQUE (production_id, code)
+        );
+        CREATE INDEX idx_projection_outputs_production
+            ON projection_outputs (production_id, status);
+        CREATE INDEX idx_projection_outputs_server
+            ON projection_outputs (server_id, output_number, status);
+        CREATE INDEX idx_projection_outputs_surface
+            ON projection_outputs (surface_id, status);
+
+        CREATE TABLE projection_cues (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            code TEXT NOT NULL,
+            output_id INTEGER NOT NULL REFERENCES projection_outputs (id),
+            asset_id INTEGER NOT NULL REFERENCES projection_assets (id),
+            start_second INTEGER NOT NULL CHECK (start_second >= 0),
+            duration_seconds INTEGER NOT NULL CHECK (duration_seconds > 0),
+            fade_seconds INTEGER NOT NULL DEFAULT 0
+                CHECK (fade_seconds >= 0),
+            layer INTEGER NOT NULL DEFAULT 1 CHECK (layer BETWEEN 1 AND 4),
+            cue_reference TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'planned'
+                CHECK (status IN ('planned', 'locked', 'cancelled')),
+            UNIQUE (production_id, code)
+        );
+        CREATE INDEX idx_projection_cues_output
+            ON projection_cues (output_id, status, start_second);
+        CREATE INDEX idx_projection_cues_asset
+            ON projection_cues (asset_id, status);
+
+        CREATE TABLE projection_calibrations (
+            id INTEGER PRIMARY KEY,
+            output_id INTEGER NOT NULL REFERENCES projection_outputs (id),
+            calibrated_by_person_id INTEGER NOT NULL REFERENCES people (id),
+            calibrated_at TEXT NOT NULL,
+            result TEXT NOT NULL CHECK (result IN ('pass', 'fail')),
+            brightness_percent INTEGER NOT NULL
+                CHECK (brightness_percent BETWEEN 0 AND 100),
+            focus_percent INTEGER NOT NULL
+                CHECK (focus_percent BETWEEN 0 AND 100),
+            alignment_percent INTEGER NOT NULL
+                CHECK (alignment_percent BETWEEN 0 AND 100),
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_projection_calibrations_output
+            ON projection_calibrations (output_id, calibrated_at);
+
+        CREATE TABLE projection_faults (
+            id INTEGER PRIMARY KEY,
+            output_id INTEGER NOT NULL REFERENCES projection_outputs (id),
+            performance_id INTEGER REFERENCES performances (id),
+            severity TEXT NOT NULL DEFAULT 'medium'
+                CHECK (severity IN ('low', 'medium', 'high', 'critical')),
+            description TEXT NOT NULL,
+            reported_at TEXT NOT NULL,
+            resolved_at TEXT,
+            resolution TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_projection_faults_output
+            ON projection_faults (output_id, resolved_at);
+
+        CREATE TABLE projection_show_log (
+            id INTEGER PRIMARY KEY,
+            cue_id INTEGER NOT NULL REFERENCES projection_cues (id),
+            performance_id INTEGER NOT NULL REFERENCES performances (id),
+            outcome TEXT NOT NULL
+                CHECK (outcome IN ('executed', 'skipped', 'failed')),
+            executed_at TEXT NOT NULL,
+            notes TEXT NOT NULL DEFAULT '',
+            UNIQUE (cue_id, performance_id)
+        );
+        CREATE INDEX idx_projection_show_log_cue
+            ON projection_show_log (cue_id, executed_at);
+        CREATE INDEX idx_projection_show_log_performance
+            ON projection_show_log (performance_id);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
