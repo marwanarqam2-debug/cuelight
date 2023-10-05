@@ -234,6 +234,19 @@ EXPORT_TABLES: tuple[str, ...] = (
     "fx_batches",
     "fx_firings",
     "fx_incidents",
+    "sound_packs",
+    "sound_channels",
+    "sound_checks",
+    "sound_handoffs",
+    "sound_faults",
+    "projection_surfaces",
+    "projection_servers",
+    "projection_assets",
+    "projection_outputs",
+    "projection_cues",
+    "projection_calibrations",
+    "projection_faults",
+    "projection_show_log",
 )
 
 
