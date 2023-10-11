@@ -2,6 +2,33 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.47.0
+
+- Projection and video: surfaces (cyclorama, gauze, screen, scenic
+  flat, floor, ceiling, LED wall) fixed to a stage, playback
+  servers with finite physical outputs and weekly hire in integer
+  cents, and output mappings marrying one surface to one server
+  output per production. A server output serves one live mapping
+  at a time, a surface takes one feed per production, and a
+  projector under 300 lumens per square metre of surface is
+  refused with the brightness it needs.
+- Media assets are versioned and checksummed: revising supersedes
+  rather than overwrites (the checksum must change), approval is a
+  named sign-off inside the rights window, and only approved media
+  whose picture fits the surface -- aspect within ten percent,
+  enough pixels across -- and whose rights cover the run can be
+  plotted. Content cues sit on a layer at a show second; one layer
+  plays one thing at a time, fade included, and no moment
+  composites more than four layers.
+- Outputs earn aligned through calibration scores clearing their
+  gates; failed calibrations and serious faults knock them to
+  failed, open faults keep them off the air, and every cue
+  execution is logged per performance against the asset's rights
+  on that date, a failure opening a fault automatically. Reports
+  cover the video plan with licence and hire money and superseded
+  media still plotted, server load against capacity, and a
+  per-performance readiness verdict naming every blocker.
+
 ## 0.46.0
 
 - Sound and RF: a production's channel plot (wireless/wired mics,
