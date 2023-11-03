@@ -4139,6 +4139,85 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON projection_show_log (performance_id);
         """,
     ),
+    (
+        48,
+        """
+        CREATE TABLE health_practitioners (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('physio', 'osteopath', 'vocal_coach',
+                                'doctor', 'psychologist', 'massage')),
+            email TEXT NOT NULL,
+            session_fee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (session_fee_cents >= 0),
+            session_minutes INTEGER NOT NULL DEFAULT 45
+                CHECK (session_minutes BETWEEN 5 AND 480),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'inactive'))
+        );
+
+        CREATE TABLE health_episodes (
+            id INTEGER PRIMARY KEY,
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            production_id INTEGER REFERENCES productions (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('injury', 'illness', 'vocal',
+                                'mental_health', 'other')),
+            body_area TEXT NOT NULL DEFAULT '',
+            description TEXT NOT NULL,
+            fitness TEXT NOT NULL DEFAULT 'modified'
+                CHECK (fitness IN ('fit', 'modified', 'unfit')),
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'under_treatment',
+                                  'cleared', 'closed')),
+            started_on TEXT NOT NULL,
+            expected_return_on TEXT,
+            cleared_on TEXT,
+            clearance_note TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_health_episodes_person
+            ON health_episodes (person_id, status);
+        CREATE INDEX idx_health_episodes_production
+            ON health_episodes (production_id);
+
+        CREATE TABLE health_appointments (
+            id INTEGER PRIMARY KEY,
+            practitioner_id INTEGER NOT NULL
+                REFERENCES health_practitioners (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            episode_id INTEGER REFERENCES health_episodes (id),
+            starts_at TEXT NOT NULL,
+            minutes INTEGER NOT NULL CHECK (minutes BETWEEN 5 AND 480),
+            fee_cents INTEGER NOT NULL DEFAULT 0 CHECK (fee_cents >= 0),
+            charge_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (charge_cents >= 0),
+            status TEXT NOT NULL DEFAULT 'booked'
+                CHECK (status IN ('booked', 'attended',
+                                  'no_show', 'cancelled')),
+            invoiced_on TEXT,
+            invoice_reference TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_health_appointments_practitioner
+            ON health_appointments (practitioner_id, starts_at);
+        CREATE INDEX idx_health_appointments_person
+            ON health_appointments (person_id, starts_at);
+        CREATE INDEX idx_health_appointments_episode
+            ON health_appointments (episode_id);
+
+        CREATE TABLE health_payments (
+            id INTEGER PRIMARY KEY,
+            appointment_id INTEGER NOT NULL
+                REFERENCES health_appointments (id),
+            amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+            paid_on TEXT NOT NULL,
+            reference TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_health_payments_appointment
+            ON health_payments (appointment_id);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]

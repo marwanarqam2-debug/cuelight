@@ -247,6 +247,10 @@ EXPORT_TABLES: tuple[str, ...] = (
     "projection_calibrations",
     "projection_faults",
     "projection_show_log",
+    "health_practitioners",
+    "health_episodes",
+    "health_appointments",
+    "health_payments",
 )
 
 
