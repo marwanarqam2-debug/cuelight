@@ -2,6 +2,27 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.48.0
+
+- Company health: practitioners (physio, osteopath, vocal coach,
+  doctor, psychologist, massage) with session fee and length, and
+  episodes -- injury, illness, vocal, mental-health -- carrying a
+  fitness state (fit, modified, unfit) that walks
+  open -> under_treatment -> cleared -> closed. Clearing requires
+  the person back to fit with a written clearance note; closing
+  requires no booked appointments left.
+- Appointments book a person with a practitioner, optionally
+  against an episode, clash-checked on both sides; inactive
+  practitioners and closed episodes refuse bookings. Attended and
+  no-show appointments charge the full fee, cancelling inside 24
+  hours charges half, and charges are invoiced once and paid
+  against the invoice, never beyond what is owed.
+- Reports: who is unfit or modified on a date for cover planning,
+  practitioner workload with no-show rate, treatment cost per
+  production, long-running live episodes, and uninvoiced versus
+  outstanding treatment money. Health tables join the export set,
+  as do the sound and projection tables missed earlier.
+
 ## 0.47.0
 
 - Projection and video: surfaces (cyclorama, gauze, screen, scenic
