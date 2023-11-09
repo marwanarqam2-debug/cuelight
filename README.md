@@ -98,6 +98,7 @@ command for machine-readable output.
 | `fx` | special effects, operator certificates, licensed stores, firing log |
 | `sound` | desk channels, wireless packs, RF coordination, soundchecks, handoffs |
 | `projection` | surfaces, media assets, playback outputs, content cues, calibration |
+| `health` | practitioners, episodes, fitness, appointments, treatment money |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -134,7 +135,8 @@ and [docs/hire.md](docs/hire.md) for venue hire, and
 [docs/dressing.md](docs/dressing.md) for dressing rooms,
 [docs/fx.md](docs/fx.md) for special effects, and
 [docs/sound.md](docs/sound.md) for sound and RF, and
-[docs/projection.md](docs/projection.md) for projection and video.
+[docs/projection.md](docs/projection.md) for projection and video, and
+[docs/health.md](docs/health.md) for company health.
 
 ## Development
 
