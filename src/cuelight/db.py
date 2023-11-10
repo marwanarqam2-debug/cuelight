@@ -4218,6 +4218,113 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON health_payments (appointment_id);
         """,
     ),
+    (
+        49,
+        """
+        CREATE TABLE automation_axes (
+            id INTEGER PRIMARY KEY,
+            stage_id INTEGER NOT NULL REFERENCES stages (id),
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('revolve', 'lift', 'wagon', 'flying_bar',
+                                'trap', 'turntable', 'other')),
+            unit TEXT NOT NULL DEFAULT 'mm'
+                CHECK (unit IN ('mm', 'degrees')),
+            min_position INTEGER NOT NULL,
+            max_position INTEGER NOT NULL,
+            home_position INTEGER NOT NULL,
+            max_speed INTEGER NOT NULL
+                CHECK (max_speed BETWEEN 1 AND 10000),
+            load_capacity_grams INTEGER NOT NULL
+                CHECK (load_capacity_grams BETWEEN 1 AND 100000000),
+            service_interval_days INTEGER NOT NULL DEFAULT 180
+                CHECK (service_interval_days BETWEEN 7 AND 3650),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'maintenance', 'retired')),
+            CHECK (max_position > min_position),
+            CHECK (home_position BETWEEN min_position AND max_position)
+        );
+        CREATE INDEX idx_automation_axes_stage
+            ON automation_axes (stage_id, status);
+
+        CREATE TABLE automation_inspections (
+            id INTEGER PRIMARY KEY,
+            axis_id INTEGER NOT NULL REFERENCES automation_axes (id),
+            inspector_id INTEGER NOT NULL REFERENCES people (id),
+            inspected_on TEXT NOT NULL,
+            result TEXT NOT NULL
+                CHECK (result IN ('pass', 'advisory', 'fail')),
+            expires_on TEXT,
+            cost_cents INTEGER NOT NULL DEFAULT 0 CHECK (cost_cents >= 0),
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_automation_inspections_axis
+            ON automation_inspections (axis_id, inspected_on, id);
+
+        CREATE TABLE automation_certifications (
+            id INTEGER PRIMARY KEY,
+            axis_id INTEGER NOT NULL REFERENCES automation_axes (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            level TEXT NOT NULL DEFAULT 'operator'
+                CHECK (level IN ('operator', 'supervisor')),
+            certified_on TEXT NOT NULL,
+            expires_on TEXT NOT NULL,
+            revoked_on TEXT,
+            CHECK (expires_on > certified_on)
+        );
+        CREATE INDEX idx_automation_certifications_axis
+            ON automation_certifications (axis_id, person_id);
+        CREATE INDEX idx_automation_certifications_person
+            ON automation_certifications (person_id, expires_on);
+
+        CREATE TABLE automation_moves (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            axis_id INTEGER NOT NULL REFERENCES automation_axes (id),
+            operator_id INTEGER REFERENCES people (id),
+            cue_label TEXT NOT NULL,
+            cue_seconds INTEGER NOT NULL
+                CHECK (cue_seconds BETWEEN 0 AND 86400),
+            from_position INTEGER NOT NULL,
+            to_position INTEGER NOT NULL,
+            duration_seconds INTEGER NOT NULL
+                CHECK (duration_seconds BETWEEN 1 AND 3600),
+            load_grams INTEGER NOT NULL DEFAULT 0
+                CHECK (load_grams >= 0),
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'plotted', 'approved', 'cut')),
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (from_position <> to_position)
+        );
+        CREATE INDEX idx_automation_moves_production
+            ON automation_moves (production_id, cue_seconds, id);
+        CREATE INDEX idx_automation_moves_axis
+            ON automation_moves (axis_id, production_id, status);
+
+        CREATE TABLE automation_executions (
+            id INTEGER PRIMARY KEY,
+            move_id INTEGER NOT NULL REFERENCES automation_moves (id),
+            performance_id INTEGER NOT NULL REFERENCES performances (id),
+            operator_id INTEGER NOT NULL REFERENCES people (id),
+            executed_at TEXT NOT NULL,
+            outcome TEXT NOT NULL
+                CHECK (outcome IN ('completed', 'faulted', 'aborted',
+                                   'skipped')),
+            actual_duration_seconds INTEGER
+                CHECK (actual_duration_seconds IS NULL
+                       OR actual_duration_seconds BETWEEN 1 AND 3600),
+            repair_cost_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (repair_cost_cents >= 0),
+            notes TEXT NOT NULL DEFAULT '',
+            UNIQUE (move_id, performance_id)
+        );
+        CREATE INDEX idx_automation_executions_performance
+            ON automation_executions (performance_id, executed_at);
+        CREATE INDEX idx_automation_executions_move
+            ON automation_executions (move_id, outcome);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]

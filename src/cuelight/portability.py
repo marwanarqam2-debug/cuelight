@@ -251,6 +251,11 @@ EXPORT_TABLES: tuple[str, ...] = (
     "health_episodes",
     "health_appointments",
     "health_payments",
+    "automation_axes",
+    "automation_inspections",
+    "automation_certifications",
+    "automation_moves",
+    "automation_executions",
 )
 
 
