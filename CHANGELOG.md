@@ -2,6 +2,29 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.49.0
+
+- Stage automation: driven axes (revolve, lift, wagon, flying bar,
+  trap, turntable) fixed to a stage with travel limits, home
+  preset, maximum speed, load capacity in grams and a service
+  interval; axis codes are house-wide asset tags.
+- Moves are plotted per production at a cue point: positions inside
+  the travel limits, load inside capacity, duration defaulting to
+  the fastest legal travel time and never faster, and no overlap
+  between live moves on one axis in a production. Moves walk
+  draft -> plotted -> approved (or cut); approval requires an
+  assigned, certified operator and an active axis.
+- Inspections ground a failed axis to maintenance at once and set
+  expiry from the service interval on pass/advisory; certifications
+  are date-ranged, non-overlapping and revocable. Only approved
+  moves execute, once per performance, with inspection and
+  certification valid on the show date; faults ground the axis
+  again and carry repair cost in integer cents.
+- Reports: per-performance readiness naming every blocker including
+  plot discontinuity from the home preset, per-axis utilisation
+  with fault rate and inspection-plus-repair cost, and overdue
+  inspections worst first.
+
 ## 0.48.0
 
 - Company health: practitioners (physio, osteopath, vocal coach,
