@@ -99,6 +99,7 @@ command for machine-readable output.
 | `sound` | desk channels, wireless packs, RF coordination, soundchecks, handoffs |
 | `projection` | surfaces, media assets, playback outputs, content cues, calibration |
 | `health` | practitioners, episodes, fitness, appointments, treatment money |
+| `automation` | stage machinery axes, plotted moves, inspections, certification |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -136,7 +137,8 @@ and [docs/hire.md](docs/hire.md) for venue hire, and
 [docs/fx.md](docs/fx.md) for special effects, and
 [docs/sound.md](docs/sound.md) for sound and RF, and
 [docs/projection.md](docs/projection.md) for projection and video, and
-[docs/health.md](docs/health.md) for company health.
+[docs/health.md](docs/health.md) for company health, and
+[docs/automation.md](docs/automation.md) for stage automation.
 
 ## Development
 
