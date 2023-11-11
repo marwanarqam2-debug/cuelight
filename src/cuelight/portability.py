@@ -256,6 +256,14 @@ EXPORT_TABLES: tuple[str, ...] = (
     "automation_certifications",
     "automation_moves",
     "automation_executions",
+    "sustainability_factors",
+    "sustainability_meters",
+    "sustainability_meter_readings",
+    "sustainability_activities",
+    "sustainability_budgets",
+    "sustainability_initiatives",
+    "sustainability_offsets",
+    "sustainability_offset_retirements",
 )
 
 

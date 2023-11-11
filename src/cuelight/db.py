@@ -4325,6 +4325,174 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON automation_executions (move_id, outcome);
         """,
     ),
+    (
+        50,
+        """
+        CREATE TABLE sustainability_factors (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            source_kind TEXT NOT NULL
+                CHECK (source_kind IN ('grid_electricity', 'natural_gas',
+                                       'diesel', 'petrol', 'flight', 'rail',
+                                       'freight', 'waste_landfill',
+                                       'waste_recycling', 'waste_compost',
+                                       'waste_reuse', 'materials', 'water',
+                                       'other')),
+            unit TEXT NOT NULL
+                CHECK (unit IN ('kwh', 'litre', 'passenger_km', 'tonne_km',
+                                'kg', 'cubic_metre', 'item')),
+            grams_per_unit INTEGER NOT NULL
+                CHECK (grams_per_unit BETWEEN 0 AND 100000000),
+            effective_from TEXT NOT NULL,
+            effective_to TEXT,
+            source TEXT NOT NULL DEFAULT '',
+            CHECK (effective_to IS NULL OR effective_to >= effective_from)
+        );
+        CREATE INDEX idx_sustainability_factors_lookup
+            ON sustainability_factors (source_kind, unit, effective_from);
+
+        CREATE TABLE sustainability_meters (
+            id INTEGER PRIMARY KEY,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            code TEXT NOT NULL UNIQUE,
+            utility TEXT NOT NULL
+                CHECK (utility IN ('electricity', 'gas', 'water', 'diesel')),
+            unit TEXT NOT NULL
+                CHECK (unit IN ('kwh', 'litre', 'cubic_metre')),
+            serial TEXT NOT NULL DEFAULT '',
+            installed_on TEXT NOT NULL,
+            rollover_at INTEGER
+                CHECK (rollover_at IS NULL
+                       OR rollover_at BETWEEN 10 AND 1000000000),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'retired')),
+            retired_on TEXT,
+            CHECK (retired_on IS NULL OR retired_on >= installed_on)
+        );
+        CREATE INDEX idx_sustainability_meters_venue
+            ON sustainability_meters (venue_id, status);
+
+        CREATE TABLE sustainability_meter_readings (
+            id INTEGER PRIMARY KEY,
+            meter_id INTEGER NOT NULL REFERENCES sustainability_meters (id),
+            factor_id INTEGER REFERENCES sustainability_factors (id),
+            read_on TEXT NOT NULL,
+            reading_value INTEGER NOT NULL CHECK (reading_value >= 0),
+            kind TEXT NOT NULL DEFAULT 'actual'
+                CHECK (kind IN ('actual', 'estimated')),
+            consumption_units INTEGER
+                CHECK (consumption_units IS NULL OR consumption_units >= 0),
+            period_days INTEGER
+                CHECK (period_days IS NULL OR period_days >= 1),
+            grams_co2e INTEGER
+                CHECK (grams_co2e IS NULL OR grams_co2e >= 0),
+            notes TEXT NOT NULL DEFAULT '',
+            UNIQUE (meter_id, read_on)
+        );
+        CREATE INDEX idx_sustainability_readings_meter
+            ON sustainability_meter_readings (meter_id, read_on, id);
+
+        CREATE TABLE sustainability_activities (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            factor_id INTEGER NOT NULL REFERENCES sustainability_factors (id),
+            category TEXT NOT NULL
+                CHECK (category IN ('energy', 'travel', 'freight',
+                                    'materials', 'waste', 'water', 'other')),
+            source_kind TEXT NOT NULL,
+            occurred_on TEXT NOT NULL,
+            description TEXT NOT NULL,
+            quantity_milliunits INTEGER NOT NULL
+                CHECK (quantity_milliunits BETWEEN 1 AND 1000000000000),
+            grams_co2e INTEGER NOT NULL CHECK (grams_co2e >= 0),
+            status TEXT NOT NULL DEFAULT 'recorded'
+                CHECK (status IN ('recorded', 'void')),
+            voided_on TEXT,
+            void_reason TEXT NOT NULL DEFAULT '',
+            CHECK (voided_on IS NULL OR voided_on >= occurred_on)
+        );
+        CREATE INDEX idx_sustainability_activities_production
+            ON sustainability_activities (production_id, status, category);
+        CREATE INDEX idx_sustainability_activities_date
+            ON sustainability_activities (occurred_on, source_kind);
+
+        CREATE TABLE sustainability_budgets (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL UNIQUE
+                REFERENCES productions (id),
+            budget_grams INTEGER NOT NULL
+                CHECK (budget_grams BETWEEN 1 AND 1000000000000),
+            alert_threshold_bp INTEGER NOT NULL DEFAULT 8000
+                CHECK (alert_threshold_bp BETWEEN 1 AND 10000),
+            revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+            notes TEXT NOT NULL DEFAULT ''
+        );
+
+        CREATE TABLE sustainability_initiatives (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL,
+            category TEXT NOT NULL
+                CHECK (category IN ('energy', 'travel', 'freight',
+                                    'materials', 'waste', 'water', 'other')),
+            production_id INTEGER REFERENCES productions (id),
+            venue_id INTEGER REFERENCES venues (id),
+            owner_id INTEGER REFERENCES people (id),
+            status TEXT NOT NULL DEFAULT 'proposed'
+                CHECK (status IN ('proposed', 'approved', 'in_progress',
+                                  'completed', 'rejected', 'abandoned')),
+            estimated_saving_grams INTEGER NOT NULL DEFAULT 0
+                CHECK (estimated_saving_grams >= 0),
+            verified_saving_grams INTEGER
+                CHECK (verified_saving_grams IS NULL
+                       OR verified_saving_grams >= 0),
+            cost_cents INTEGER NOT NULL DEFAULT 0 CHECK (cost_cents >= 0),
+            proposed_on TEXT NOT NULL,
+            started_on TEXT,
+            completed_on TEXT,
+            closed_on TEXT,
+            status_note TEXT NOT NULL DEFAULT '',
+            CHECK (started_on IS NULL OR started_on >= proposed_on),
+            CHECK (completed_on IS NULL
+                   OR (started_on IS NOT NULL AND completed_on >= started_on)),
+            CHECK (closed_on IS NULL OR closed_on >= proposed_on)
+        );
+        CREATE INDEX idx_sustainability_initiatives_status
+            ON sustainability_initiatives (status, category);
+
+        CREATE TABLE sustainability_offsets (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            provider TEXT NOT NULL,
+            project TEXT NOT NULL,
+            vintage_year INTEGER NOT NULL
+                CHECK (vintage_year BETWEEN 1990 AND 2100),
+            grams_purchased INTEGER NOT NULL
+                CHECK (grams_purchased BETWEEN 1 AND 1000000000000),
+            price_cents INTEGER NOT NULL DEFAULT 0 CHECK (price_cents >= 0),
+            purchased_on TEXT NOT NULL,
+            notes TEXT NOT NULL DEFAULT ''
+        );
+
+        CREATE TABLE sustainability_offset_retirements (
+            id INTEGER PRIMARY KEY,
+            offset_id INTEGER NOT NULL REFERENCES sustainability_offsets (id),
+            production_id INTEGER REFERENCES productions (id),
+            season_id INTEGER REFERENCES seasons (id),
+            grams INTEGER NOT NULL CHECK (grams >= 1),
+            retired_on TEXT NOT NULL,
+            reference TEXT NOT NULL DEFAULT '',
+            CHECK ((production_id IS NULL) <> (season_id IS NULL))
+        );
+        CREATE INDEX idx_sustainability_retirements_offset
+            ON sustainability_offset_retirements (offset_id, retired_on);
+        CREATE INDEX idx_sustainability_retirements_production
+            ON sustainability_offset_retirements (production_id, retired_on);
+        CREATE INDEX idx_sustainability_retirements_season
+            ON sustainability_offset_retirements (season_id, retired_on);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
