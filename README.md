@@ -100,6 +100,7 @@ command for machine-readable output.
 | `projection` | surfaces, media assets, playback outputs, content cues, calibration |
 | `health` | practitioners, episodes, fitness, appointments, treatment money |
 | `automation` | stage machinery axes, plotted moves, inspections, certification |
+| `sustainability` | emission factors, meters, carbon budgets, offsets |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -138,7 +139,8 @@ and [docs/hire.md](docs/hire.md) for venue hire, and
 [docs/sound.md](docs/sound.md) for sound and RF, and
 [docs/projection.md](docs/projection.md) for projection and video, and
 [docs/health.md](docs/health.md) for company health, and
-[docs/automation.md](docs/automation.md) for stage automation.
+[docs/automation.md](docs/automation.md) for stage automation, and
+[docs/sustainability.md](docs/sustainability.md) for sustainability.
 
 ## Development
 
