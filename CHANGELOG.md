@@ -2,6 +2,30 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.50.0
+
+- Environmental sustainability, counted in integer grams of CO2e
+  (quantities in milli-units, money in cents, rates in basis
+  points, no floats). Emission factors convert a unit of each
+  source -- grid electricity, gas, diesel, flights, freight, waste
+  streams, materials, water -- into grams over the dates they are
+  in force; ranges for one source and unit may not overlap, so the
+  factor on any date is exactly one row or an honest refusal.
+- Venue meters and readings: periods may not overlap, a meter never
+  runs backwards except by declared rollover, estimated readings
+  may not follow estimated ones, the first reading is a baseline,
+  and consumption converts only when a factor is in force --
+  otherwise it is reported unconverted, never guessed.
+- Production activities snapshot their grams from the factor in
+  force on the day and void with a reason; each production carries
+  one carbon budget with an alert threshold and ok/warning/exceeded
+  states; waste diversion is measured exactly in basis points.
+- Reduction initiatives walk proposed to completed, completion
+  requiring a verified saving and a verification note. Offset
+  batches retire against a production or a season, never beyond
+  what is held, with net-position and ledger reports alongside
+  footprint, venue-energy-per-performance and budget reports.
+
 ## 0.49.0
 
 - Stage automation: driven axes (revolve, lift, wagon, flying bar,
