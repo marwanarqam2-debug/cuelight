@@ -4493,6 +4493,276 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON sustainability_offset_retirements (season_id, retired_on);
         """,
     ),
+    (
+        51,
+        """
+        CREATE TABLE archive_locations (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            venue_id INTEGER REFERENCES venues (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('store', 'strongroom', 'offsite',
+                                'display', 'reading_room')),
+            capacity_items INTEGER NOT NULL
+                CHECK (capacity_items BETWEEN 1 AND 100000),
+            climate_controlled INTEGER NOT NULL DEFAULT 0
+                CHECK (climate_controlled IN (0, 1)),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'closed')),
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_archive_locations_venue
+            ON archive_locations (venue_id, status);
+
+        CREATE TABLE archive_items (
+            id INTEGER PRIMARY KEY,
+            accession_number TEXT NOT NULL UNIQUE,
+            accession_year INTEGER NOT NULL
+                CHECK (accession_year BETWEEN 1900 AND 2100),
+            accession_seq INTEGER NOT NULL CHECK (accession_seq >= 1),
+            title TEXT NOT NULL,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('prompt_book', 'design',
+                                'costume_of_record', 'recording',
+                                'poster', 'programme', 'photograph',
+                                'correspondence', 'model',
+                                'prop_of_record', 'manuscript', 'other')),
+            production_id INTEGER REFERENCES productions (id),
+            season_id INTEGER REFERENCES seasons (id),
+            venue_id INTEGER REFERENCES venues (id),
+            location_id INTEGER REFERENCES archive_locations (id),
+            source_kind TEXT NOT NULL DEFAULT 'company_creation'
+                CHECK (source_kind IN ('donation', 'purchase', 'transfer',
+                                       'bequest', 'company_creation',
+                                       'unknown')),
+            provenance TEXT NOT NULL DEFAULT '',
+            donor_name TEXT NOT NULL DEFAULT '',
+            acquired_on TEXT NOT NULL,
+            condition_grade TEXT NOT NULL DEFAULT 'good'
+                CHECK (condition_grade IN ('excellent', 'good', 'fair',
+                                           'poor', 'fragile')),
+            status TEXT NOT NULL DEFAULT 'held'
+                CHECK (status IN ('held', 'on_loan', 'in_conservation',
+                                  'deaccession_pending', 'deaccessioned')),
+            access_level TEXT NOT NULL DEFAULT 'open'
+                CHECK (access_level IN ('open', 'restricted', 'closed')),
+            appraisal_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (appraisal_cents >= 0),
+            insurance_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (insurance_cents >= 0),
+            appraised_on TEXT,
+            appraiser TEXT NOT NULL DEFAULT '',
+            description TEXT NOT NULL DEFAULT '',
+            CHECK (appraised_on IS NULL OR appraised_on >= acquired_on),
+            UNIQUE (accession_year, accession_seq)
+        );
+        CREATE INDEX idx_archive_items_kind
+            ON archive_items (kind, status);
+        CREATE INDEX idx_archive_items_production
+            ON archive_items (production_id, status);
+        CREATE INDEX idx_archive_items_season
+            ON archive_items (season_id, status);
+        CREATE INDEX idx_archive_items_location
+            ON archive_items (location_id, status);
+        CREATE INDEX idx_archive_items_condition
+            ON archive_items (condition_grade, status);
+
+        CREATE TABLE archive_appraisals (
+            id INTEGER PRIMARY KEY,
+            item_id INTEGER NOT NULL REFERENCES archive_items (id),
+            appraised_on TEXT NOT NULL,
+            appraiser TEXT NOT NULL,
+            value_cents INTEGER NOT NULL CHECK (value_cents >= 0),
+            insurance_cents INTEGER NOT NULL CHECK (insurance_cents >= 0),
+            method TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_archive_appraisals_item
+            ON archive_appraisals (item_id, appraised_on, id);
+
+        CREATE TABLE archive_condition_checks (
+            id INTEGER PRIMARY KEY,
+            item_id INTEGER NOT NULL REFERENCES archive_items (id),
+            checked_on TEXT NOT NULL,
+            condition_grade TEXT NOT NULL
+                CHECK (condition_grade IN ('excellent', 'good', 'fair',
+                                           'poor', 'fragile')),
+            checker TEXT NOT NULL,
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_archive_condition_checks_item
+            ON archive_condition_checks (item_id, checked_on, id);
+
+        CREATE TABLE archive_conservation (
+            id INTEGER PRIMARY KEY,
+            item_id INTEGER NOT NULL REFERENCES archive_items (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('cleaning', 'repair', 'remounting',
+                                'stabilisation', 'restoration', 'framing',
+                                'pest_treatment', 'other')),
+            status TEXT NOT NULL DEFAULT 'proposed'
+                CHECK (status IN ('proposed', 'approved', 'in_progress',
+                                  'completed', 'cancelled')),
+            conservator TEXT NOT NULL DEFAULT '',
+            estimated_cost_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (estimated_cost_cents >= 0),
+            actual_cost_cents INTEGER
+                CHECK (actual_cost_cents IS NULL OR actual_cost_cents >= 0),
+            condition_before TEXT NOT NULL
+                CHECK (condition_before IN ('excellent', 'good', 'fair',
+                                            'poor', 'fragile')),
+            condition_after TEXT
+                CHECK (condition_after IS NULL
+                       OR condition_after IN ('excellent', 'good', 'fair',
+                                              'poor', 'fragile')),
+            proposed_on TEXT NOT NULL,
+            started_on TEXT,
+            completed_on TEXT,
+            closed_on TEXT,
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (started_on IS NULL OR started_on >= proposed_on),
+            CHECK (completed_on IS NULL
+                   OR (started_on IS NOT NULL
+                       AND completed_on >= started_on)),
+            CHECK (closed_on IS NULL OR closed_on >= proposed_on)
+        );
+        CREATE INDEX idx_archive_conservation_item
+            ON archive_conservation (item_id, status);
+        CREATE INDEX idx_archive_conservation_status
+            ON archive_conservation (status, proposed_on);
+
+        CREATE TABLE archive_loans (
+            id INTEGER PRIMARY KEY,
+            item_id INTEGER NOT NULL REFERENCES archive_items (id),
+            borrower TEXT NOT NULL,
+            contact_name TEXT NOT NULL DEFAULT '',
+            contact_email TEXT NOT NULL DEFAULT '',
+            purpose TEXT NOT NULL
+                CHECK (purpose IN ('exhibition', 'research', 'display',
+                                   'touring', 'other')),
+            status TEXT NOT NULL DEFAULT 'requested'
+                CHECK (status IN ('requested', 'approved', 'out',
+                                  'returned', 'rejected', 'cancelled')),
+            requested_on TEXT NOT NULL,
+            planned_out_on TEXT NOT NULL,
+            due_on TEXT NOT NULL,
+            out_on TEXT,
+            returned_on TEXT,
+            insurance_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (insurance_cents >= 0),
+            insurance_reference TEXT NOT NULL DEFAULT '',
+            fee_cents INTEGER NOT NULL DEFAULT 0 CHECK (fee_cents >= 0),
+            condition_out TEXT
+                CHECK (condition_out IS NULL
+                       OR condition_out IN ('excellent', 'good', 'fair',
+                                            'poor', 'fragile')),
+            condition_in TEXT
+                CHECK (condition_in IS NULL
+                       OR condition_in IN ('excellent', 'good', 'fair',
+                                           'poor', 'fragile')),
+            damage_notes TEXT NOT NULL DEFAULT '',
+            decision_note TEXT NOT NULL DEFAULT '',
+            CHECK (planned_out_on >= requested_on),
+            CHECK (due_on >= planned_out_on),
+            CHECK (out_on IS NULL OR out_on >= requested_on),
+            CHECK (returned_on IS NULL
+                   OR (out_on IS NOT NULL AND returned_on >= out_on))
+        );
+        CREATE INDEX idx_archive_loans_item
+            ON archive_loans (item_id, status, planned_out_on);
+        CREATE INDEX idx_archive_loans_due
+            ON archive_loans (status, due_on);
+
+        CREATE TABLE archive_digitisation (
+            id INTEGER PRIMARY KEY,
+            item_id INTEGER NOT NULL REFERENCES archive_items (id),
+            status TEXT NOT NULL DEFAULT 'queued'
+                CHECK (status IN ('queued', 'in_progress', 'completed',
+                                  'failed', 'cancelled')),
+            format TEXT NOT NULL
+                CHECK (format IN ('pdf', 'tiff', 'jpeg', 'wav', 'mp4',
+                                  'other')),
+            priority INTEGER NOT NULL DEFAULT 3
+                CHECK (priority BETWEEN 1 AND 5),
+            queued_on TEXT NOT NULL,
+            started_on TEXT,
+            completed_on TEXT,
+            operator TEXT NOT NULL DEFAULT '',
+            file_uri TEXT NOT NULL DEFAULT '',
+            checksum_sha256 TEXT NOT NULL DEFAULT '',
+            file_bytes INTEGER
+                CHECK (file_bytes IS NULL OR file_bytes >= 1),
+            pages INTEGER CHECK (pages IS NULL OR pages >= 1),
+            failure_reason TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (started_on IS NULL OR started_on >= queued_on),
+            CHECK (completed_on IS NULL OR completed_on >= queued_on)
+        );
+        CREATE INDEX idx_archive_digitisation_item
+            ON archive_digitisation (item_id, status);
+        CREATE INDEX idx_archive_digitisation_status
+            ON archive_digitisation (status, priority, queued_on);
+
+        CREATE TABLE archive_access_requests (
+            id INTEGER PRIMARY KEY,
+            item_id INTEGER NOT NULL REFERENCES archive_items (id),
+            researcher_name TEXT NOT NULL,
+            researcher_email TEXT NOT NULL,
+            institution TEXT NOT NULL DEFAULT '',
+            purpose TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'requested'
+                CHECK (status IN ('requested', 'approved', 'denied',
+                                  'completed', 'cancelled', 'no_show')),
+            requested_on TEXT NOT NULL,
+            visit_on TEXT NOT NULL,
+            supervised INTEGER NOT NULL DEFAULT 0
+                CHECK (supervised IN (0, 1)),
+            decision_note TEXT NOT NULL DEFAULT '',
+            completed_on TEXT,
+            CHECK (visit_on >= requested_on),
+            CHECK (completed_on IS NULL OR completed_on >= visit_on)
+        );
+        CREATE INDEX idx_archive_access_item
+            ON archive_access_requests (item_id, status, visit_on);
+        CREATE INDEX idx_archive_access_visit
+            ON archive_access_requests (visit_on, status);
+
+        CREATE TABLE archive_deaccessions (
+            id INTEGER PRIMARY KEY,
+            item_id INTEGER NOT NULL REFERENCES archive_items (id),
+            reason_kind TEXT NOT NULL
+                CHECK (reason_kind IN ('duplicate', 'out_of_scope',
+                                       'deteriorated', 'lost', 'stolen',
+                                       'transfer', 'other')),
+            reason TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'proposed'
+                CHECK (status IN ('proposed', 'approved', 'rejected',
+                                  'completed')),
+            proposed_by TEXT NOT NULL,
+            proposed_on TEXT NOT NULL,
+            approved_by TEXT NOT NULL DEFAULT '',
+            decided_on TEXT,
+            completed_on TEXT,
+            method TEXT
+                CHECK (method IS NULL
+                       OR method IN ('transfer', 'sale', 'destruction',
+                                     'return_to_donor', 'disposal')),
+            recipient TEXT NOT NULL DEFAULT '',
+            proceeds_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (proceeds_cents >= 0),
+            decision_note TEXT NOT NULL DEFAULT '',
+            CHECK (decided_on IS NULL OR decided_on >= proposed_on),
+            CHECK (completed_on IS NULL
+                   OR (decided_on IS NOT NULL
+                       AND completed_on >= decided_on))
+        );
+        CREATE INDEX idx_archive_deaccessions_item
+            ON archive_deaccessions (item_id, status);
+        CREATE INDEX idx_archive_deaccessions_status
+            ON archive_deaccessions (status, proposed_on);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
