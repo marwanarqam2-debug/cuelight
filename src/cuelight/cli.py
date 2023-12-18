@@ -19,6 +19,7 @@ from cuelight import (
     __version__,
     audit,
     commands_access,
+    commands_archive,
     commands_auditions,
     commands_automation,
     commands_boxoffice,
@@ -145,6 +146,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands_health.register(subparsers)
     commands_automation.register(subparsers)
     commands_sustainability.register(subparsers)
+    commands_archive.register(subparsers)
     return parser
 
 
