@@ -101,6 +101,7 @@ command for machine-readable output.
 | `health` | practitioners, episodes, fitness, appointments, treatment money |
 | `automation` | stage machinery axes, plotted moves, inspections, certification |
 | `sustainability` | emission factors, meters, carbon budgets, offsets |
+| `archive` | accessioned holdings, conservation, loans, digitisation |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -140,7 +141,8 @@ and [docs/hire.md](docs/hire.md) for venue hire, and
 [docs/projection.md](docs/projection.md) for projection and video, and
 [docs/health.md](docs/health.md) for company health, and
 [docs/automation.md](docs/automation.md) for stage automation, and
-[docs/sustainability.md](docs/sustainability.md) for sustainability.
+[docs/sustainability.md](docs/sustainability.md) for sustainability, and
+[docs/archive.md](docs/archive.md) for the production archive.
 
 ## Development
 
