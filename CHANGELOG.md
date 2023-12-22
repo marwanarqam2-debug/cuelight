@@ -2,6 +2,30 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.51.0
+
+- Production archive and heritage: accessioned items (prompt
+  books, designs, costumes of record, recordings, posters,
+  correspondence) with sequential accession numbers per acquisition
+  year, provenance and donor, condition grade, access level, and
+  appraised and insured values in integer cents. Storage locations
+  carry hard capacity; an item on loan keeps its shelf, so returns
+  cannot overflow, and occupied locations cannot close.
+- Appraisal and condition-check histories; conservation treatments
+  walk proposed to completed with one live treatment per item and
+  actual cost recorded. Loans walk requested to returned: fragile
+  items never travel, overlaps are checked at request and approval,
+  loans over the insurance threshold require cover at least the
+  insured value, and worse condition on return requires damage
+  notes.
+- Digitisation jobs complete only with a file URI, byte count and
+  SHA-256 checksum. Researcher access requests are approved against
+  access level, supervision and a reading-room daily cap.
+  Deaccession requires a decider other than the proposer, never
+  while anything is live, and sale proceeds only on a sale.
+- Reports: holdings by kind and production, insurance exposure,
+  overdue loans, conservation backlog and digitisation coverage.
+
 ## 0.50.0
 
 - Environmental sustainability, counted in integer grams of CO2e
