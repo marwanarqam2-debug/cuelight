@@ -273,6 +273,14 @@ EXPORT_TABLES: tuple[str, ...] = (
     "archive_digitisation",
     "archive_access_requests",
     "archive_deaccessions",
+    "licensing_licences",
+    "licensing_conditions",
+    "licensing_renewals",
+    "licensing_variations",
+    "licensing_inspections",
+    "licensing_inspection_actions",
+    "licensing_notices",
+    "licensing_fee_payments",
 )
 
 

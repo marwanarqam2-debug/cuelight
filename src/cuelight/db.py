@@ -4763,6 +4763,233 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON archive_deaccessions (status, proposed_on);
         """,
     ),
+    (
+        52,
+        """
+        CREATE TABLE licensing_licences (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('premises', 'entertainment', 'alcohol',
+                                'late_night', 'pyrotechnics',
+                                'child_performance', 'food_hygiene',
+                                'music', 'other')),
+            authority TEXT NOT NULL,
+            licence_number TEXT NOT NULL DEFAULT '',
+            holder_name TEXT NOT NULL,
+            responsible_person TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'applied'
+                CHECK (status IN ('applied', 'active', 'suspended',
+                                  'refused', 'surrendered', 'revoked')),
+            applied_on TEXT NOT NULL,
+            granted_on TEXT,
+            current_term_starts_on TEXT,
+            expires_on TEXT,
+            capacity_limit INTEGER
+                CHECK (capacity_limit IS NULL
+                       OR capacity_limit BETWEEN 1 AND 100000),
+            opens_at TEXT,
+            closes_at TEXT,
+            closes_next_day INTEGER NOT NULL DEFAULT 0
+                CHECK (closes_next_day IN (0, 1)),
+            fee_due_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (fee_due_cents >= 0),
+            status_note TEXT NOT NULL DEFAULT '',
+            status_on TEXT,
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (granted_on IS NULL OR granted_on >= applied_on),
+            CHECK (expires_on IS NULL
+                   OR (granted_on IS NOT NULL AND expires_on >= granted_on)),
+            CHECK (current_term_starts_on IS NULL
+                   OR (granted_on IS NOT NULL
+                       AND current_term_starts_on >= granted_on
+                       AND expires_on IS NOT NULL
+                       AND current_term_starts_on <= expires_on)),
+            CHECK (status_on IS NULL OR status_on >= applied_on),
+            CHECK ((opens_at IS NULL) = (closes_at IS NULL))
+        );
+        CREATE UNIQUE INDEX idx_licensing_licences_number
+            ON licensing_licences (authority, licence_number)
+            WHERE licence_number <> '';
+        CREATE INDEX idx_licensing_licences_venue
+            ON licensing_licences (venue_id, kind, status);
+        CREATE INDEX idx_licensing_licences_expiry
+            ON licensing_licences (status, expires_on);
+
+        CREATE TABLE licensing_conditions (
+            id INTEGER PRIMARY KEY,
+            licence_id INTEGER NOT NULL REFERENCES licensing_licences (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('capacity', 'hours', 'noise', 'age',
+                                'safety', 'record_keeping', 'staffing',
+                                'other')),
+            title TEXT NOT NULL,
+            detail TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'met', 'waived', 'breached')),
+            due_on TEXT,
+            evidence TEXT NOT NULL DEFAULT '',
+            met_on TEXT,
+            decided_on TEXT,
+            decision_note TEXT NOT NULL DEFAULT '',
+            CHECK (status <> 'met' OR met_on IS NOT NULL),
+            CHECK (status <> 'waived' OR decided_on IS NOT NULL)
+        );
+        CREATE INDEX idx_licensing_conditions_licence
+            ON licensing_conditions (licence_id, status, due_on);
+        CREATE INDEX idx_licensing_conditions_due
+            ON licensing_conditions (status, due_on);
+
+        CREATE TABLE licensing_renewals (
+            id INTEGER PRIMARY KEY,
+            licence_id INTEGER NOT NULL REFERENCES licensing_licences (id),
+            status TEXT NOT NULL DEFAULT 'applied'
+                CHECK (status IN ('applied', 'approved', 'refused',
+                                  'withdrawn')),
+            applied_on TEXT NOT NULL,
+            term_starts_on TEXT NOT NULL,
+            term_expires_on TEXT NOT NULL,
+            fee_due_cents INTEGER NOT NULL CHECK (fee_due_cents >= 1),
+            new_licence_number TEXT NOT NULL DEFAULT '',
+            gap_from_on TEXT,
+            decided_on TEXT,
+            decision_note TEXT NOT NULL DEFAULT '',
+            CHECK (term_expires_on >= term_starts_on),
+            CHECK (decided_on IS NULL OR decided_on >= applied_on),
+            CHECK (gap_from_on IS NULL OR gap_from_on <= term_starts_on)
+        );
+        CREATE INDEX idx_licensing_renewals_licence
+            ON licensing_renewals (licence_id, status, term_starts_on);
+
+        CREATE TABLE licensing_variations (
+            id INTEGER PRIMARY KEY,
+            licence_id INTEGER NOT NULL REFERENCES licensing_licences (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('capacity', 'hours', 'holder',
+                                'conditions', 'other')),
+            description TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'applied'
+                CHECK (status IN ('applied', 'approved', 'refused',
+                                  'withdrawn')),
+            applied_on TEXT NOT NULL,
+            effective_on TEXT NOT NULL,
+            fee_due_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (fee_due_cents >= 0),
+            proposed_capacity INTEGER
+                CHECK (proposed_capacity IS NULL
+                       OR proposed_capacity BETWEEN 1 AND 100000),
+            proposed_opens_at TEXT,
+            proposed_closes_at TEXT,
+            proposed_closes_next_day INTEGER NOT NULL DEFAULT 0
+                CHECK (proposed_closes_next_day IN (0, 1)),
+            proposed_holder TEXT NOT NULL DEFAULT '',
+            decided_on TEXT,
+            decision_note TEXT NOT NULL DEFAULT '',
+            CHECK (effective_on >= applied_on),
+            CHECK (decided_on IS NULL OR decided_on >= applied_on),
+            CHECK ((proposed_opens_at IS NULL)
+                   = (proposed_closes_at IS NULL))
+        );
+        CREATE INDEX idx_licensing_variations_licence
+            ON licensing_variations (licence_id, status, effective_on);
+
+        CREATE TABLE licensing_inspections (
+            id INTEGER PRIMARY KEY,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            licence_id INTEGER REFERENCES licensing_licences (id),
+            authority TEXT NOT NULL,
+            inspector TEXT NOT NULL,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('routine', 'complaint', 'renewal',
+                                'incident', 'follow_up')),
+            outcome TEXT NOT NULL
+                CHECK (outcome IN ('satisfactory', 'minor_issues',
+                                   'major_issues',
+                                   'prohibition_recommended')),
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'closed')),
+            visited_on TEXT NOT NULL,
+            summary TEXT NOT NULL DEFAULT '',
+            closed_on TEXT,
+            CHECK (closed_on IS NULL OR closed_on >= visited_on)
+        );
+        CREATE INDEX idx_licensing_inspections_venue
+            ON licensing_inspections (venue_id, visited_on, id);
+        CREATE INDEX idx_licensing_inspections_licence
+            ON licensing_inspections (licence_id, status);
+
+        CREATE TABLE licensing_inspection_actions (
+            id INTEGER PRIMARY KEY,
+            inspection_id INTEGER NOT NULL
+                REFERENCES licensing_inspections (id),
+            title TEXT NOT NULL,
+            detail TEXT NOT NULL DEFAULT '',
+            severity TEXT NOT NULL
+                CHECK (severity IN ('low', 'medium', 'high', 'critical')),
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'completed', 'waived')),
+            due_on TEXT NOT NULL,
+            completed_on TEXT,
+            evidence TEXT NOT NULL DEFAULT '',
+            decision_note TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_licensing_actions_inspection
+            ON licensing_inspection_actions (inspection_id, status, due_on);
+        CREATE INDEX idx_licensing_actions_due
+            ON licensing_inspection_actions (status, severity, due_on);
+
+        CREATE TABLE licensing_notices (
+            id INTEGER PRIMARY KEY,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            licence_id INTEGER REFERENCES licensing_licences (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('improvement', 'prohibition')),
+            authority TEXT NOT NULL,
+            reference TEXT NOT NULL UNIQUE,
+            status TEXT NOT NULL DEFAULT 'in_force'
+                CHECK (status IN ('in_force', 'under_appeal', 'lifted',
+                                  'withdrawn')),
+            issued_on TEXT NOT NULL,
+            effective_on TEXT NOT NULL,
+            compliance_due_on TEXT,
+            grounds TEXT NOT NULL,
+            required_action TEXT NOT NULL DEFAULT '',
+            lifted_on TEXT,
+            decision_note TEXT NOT NULL DEFAULT '',
+            CHECK (effective_on >= issued_on),
+            CHECK (compliance_due_on IS NULL
+                   OR compliance_due_on >= effective_on),
+            CHECK (lifted_on IS NULL OR lifted_on >= effective_on)
+        );
+        CREATE INDEX idx_licensing_notices_venue
+            ON licensing_notices (venue_id, status, effective_on);
+        CREATE INDEX idx_licensing_notices_licence
+            ON licensing_notices (licence_id, status);
+
+        CREATE TABLE licensing_fee_payments (
+            id INTEGER PRIMARY KEY,
+            licence_id INTEGER NOT NULL REFERENCES licensing_licences (id),
+            renewal_id INTEGER REFERENCES licensing_renewals (id),
+            variation_id INTEGER REFERENCES licensing_variations (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('initial', 'renewal', 'variation')),
+            amount_cents INTEGER NOT NULL CHECK (amount_cents >= 1),
+            paid_on TEXT NOT NULL,
+            reference TEXT NOT NULL DEFAULT '',
+            CHECK ((kind = 'initial' AND renewal_id IS NULL
+                    AND variation_id IS NULL)
+                   OR (kind = 'renewal' AND renewal_id IS NOT NULL
+                       AND variation_id IS NULL)
+                   OR (kind = 'variation' AND variation_id IS NOT NULL
+                       AND renewal_id IS NULL))
+        );
+        CREATE INDEX idx_licensing_fees_licence
+            ON licensing_fee_payments (licence_id, kind, paid_on);
+        CREATE INDEX idx_licensing_fees_paid
+            ON licensing_fee_payments (paid_on, kind);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
