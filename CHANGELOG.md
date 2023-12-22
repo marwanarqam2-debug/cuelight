@@ -2,6 +2,30 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.52.0
+
+- Venue licensing and statutory compliance: premises, entertainment,
+  alcohol, late-night, pyrotechnics, child-performance, food-hygiene
+  and music licences per venue, applied for and granted only with
+  the initial fee paid in full and a licence number issued, with
+  capacity limits and licensed hours, suspension, surrender and
+  revocation. Exclusive kinds may not overlap another live licence
+  of the same venue and kind.
+- Licence conditions are tracked obligations with due dates and
+  evidence; renewals start after the current expiry with the fee
+  paid before approval, and a gap between terms is genuinely not
+  in force. Variations to capacity, hours or holder take effect
+  only on approval.
+- Authority inspections raise severity-graded actions with
+  deadlines; improvement and prohibition notices restrict operation
+  until lifted, a prohibition only after a satisfactory follow-up
+  inspection. Fees sit in one integer-cent ledger, never overpaid.
+- The compliance gate answers whether a venue may legally host a
+  performance on a date -- licence in force, no prohibition,
+  breached conditions, overdue serious actions, capacity against
+  seats sold, finish time against licensed hours -- alongside
+  expiry-horizon and fee-ledger reports.
+
 ## 0.51.0
 
 - Production archive and heritage: accessioned items (prompt
