@@ -4990,6 +4990,203 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON licensing_fee_payments (paid_on, kind);
         """,
     ),
+    (
+        53,
+        """
+        CREATE TABLE insurance_policies (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            venue_id INTEGER REFERENCES venues (id),
+            renewed_from_id INTEGER REFERENCES insurance_policies (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('public_liability',
+                                'employers_liability', 'property',
+                                'business_interruption',
+                                'cancellation', 'equipment', 'motor',
+                                'cyber', 'trustee', 'other')),
+            insurer TEXT NOT NULL,
+            broker TEXT NOT NULL DEFAULT '',
+            policy_number TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'quoted'
+                CHECK (status IN ('quoted', 'active', 'cancelled',
+                                  'lapsed', 'expired', 'renewed',
+                                  'declined')),
+            starts_on TEXT NOT NULL,
+            ends_on TEXT NOT NULL,
+            sum_insured_cents INTEGER NOT NULL
+                CHECK (sum_insured_cents >= 1),
+            excess_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (excess_cents >= 0),
+            premium_cents INTEGER NOT NULL CHECK (premium_cents >= 1),
+            original_premium_cents INTEGER NOT NULL
+                CHECK (original_premium_cents >= 1),
+            instalment_count INTEGER NOT NULL DEFAULT 1
+                CHECK (instalment_count BETWEEN 1 AND 24),
+            notification_days INTEGER NOT NULL DEFAULT 30
+                CHECK (notification_days BETWEEN 1 AND 365),
+            bound_on TEXT,
+            status_on TEXT,
+            status_note TEXT NOT NULL DEFAULT '',
+            cancellation_kind TEXT
+                CHECK (cancellation_kind IS NULL
+                       OR cancellation_kind IN ('insured', 'insurer')),
+            earned_premium_cents INTEGER
+                CHECK (earned_premium_cents IS NULL
+                       OR earned_premium_cents >= 0),
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (ends_on >= starts_on),
+            CHECK (excess_cents <= sum_insured_cents),
+            CHECK (bound_on IS NULL OR bound_on <= ends_on),
+            CHECK (status <> 'active' OR bound_on IS NOT NULL),
+            CHECK (status NOT IN ('cancelled', 'lapsed')
+                   OR (status_on IS NOT NULL
+                       AND earned_premium_cents IS NOT NULL)),
+            CHECK (status <> 'cancelled'
+                   OR cancellation_kind IS NOT NULL)
+        );
+        CREATE UNIQUE INDEX idx_insurance_policies_number
+            ON insurance_policies (insurer, policy_number)
+            WHERE policy_number <> '';
+        CREATE INDEX idx_insurance_policies_venue
+            ON insurance_policies (venue_id, kind, status);
+        CREATE INDEX idx_insurance_policies_expiry
+            ON insurance_policies (status, ends_on);
+        CREATE INDEX idx_insurance_policies_renewed_from
+            ON insurance_policies (renewed_from_id, status);
+
+        CREATE TABLE insurance_endorsements (
+            id INTEGER PRIMARY KEY,
+            policy_id INTEGER NOT NULL
+                REFERENCES insurance_policies (id),
+            effective_on TEXT NOT NULL,
+            description TEXT NOT NULL,
+            annual_premium_delta_cents INTEGER NOT NULL DEFAULT 0,
+            adjustment_cents INTEGER NOT NULL DEFAULT 0,
+            old_sum_insured_cents INTEGER NOT NULL,
+            new_sum_insured_cents INTEGER NOT NULL
+                CHECK (new_sum_insured_cents >= 1),
+            old_excess_cents INTEGER NOT NULL,
+            new_excess_cents INTEGER NOT NULL
+                CHECK (new_excess_cents >= 0),
+            CHECK (new_excess_cents <= new_sum_insured_cents)
+        );
+        CREATE INDEX idx_insurance_endorsements_policy
+            ON insurance_endorsements (policy_id, effective_on, id);
+
+        CREATE TABLE insurance_instalments (
+            id INTEGER PRIMARY KEY,
+            policy_id INTEGER NOT NULL
+                REFERENCES insurance_policies (id),
+            endorsement_id INTEGER
+                REFERENCES insurance_endorsements (id),
+            sequence INTEGER NOT NULL CHECK (sequence >= 1),
+            kind TEXT NOT NULL DEFAULT 'initial'
+                CHECK (kind IN ('initial', 'endorsement')),
+            due_on TEXT NOT NULL,
+            amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0),
+            status TEXT NOT NULL DEFAULT 'scheduled'
+                CHECK (status IN ('scheduled', 'void')),
+            CHECK ((kind = 'initial' AND endorsement_id IS NULL)
+                   OR (kind = 'endorsement'
+                       AND endorsement_id IS NOT NULL)),
+            UNIQUE (policy_id, sequence)
+        );
+        CREATE INDEX idx_insurance_instalments_policy
+            ON insurance_instalments (policy_id, status, due_on);
+        CREATE INDEX idx_insurance_instalments_due
+            ON insurance_instalments (status, due_on);
+
+        CREATE TABLE insurance_premium_payments (
+            id INTEGER PRIMARY KEY,
+            policy_id INTEGER NOT NULL
+                REFERENCES insurance_policies (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('premium', 'refund')),
+            amount_cents INTEGER NOT NULL CHECK (amount_cents >= 1),
+            paid_on TEXT NOT NULL,
+            reference TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_insurance_premium_policy
+            ON insurance_premium_payments (policy_id, kind, paid_on);
+        CREATE INDEX idx_insurance_premium_paid
+            ON insurance_premium_payments (paid_on, kind);
+
+        CREATE TABLE insurance_claims (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            policy_id INTEGER NOT NULL
+                REFERENCES insurance_policies (id),
+            venue_id INTEGER REFERENCES venues (id),
+            claimant TEXT NOT NULL,
+            claimant_contact TEXT NOT NULL DEFAULT '',
+            description TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'notified'
+                CHECK (status IN ('notified', 'investigating',
+                                  'reserved', 'settled', 'denied',
+                                  'withdrawn', 'reopened')),
+            incident_on TEXT NOT NULL,
+            notified_on TEXT NOT NULL,
+            notification_deadline_on TEXT NOT NULL,
+            late_notification INTEGER NOT NULL DEFAULT 0
+                CHECK (late_notification IN (0, 1)),
+            late_reason TEXT NOT NULL DEFAULT '',
+            estimated_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (estimated_cents >= 0),
+            excess_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (excess_cents >= 0),
+            excess_applied_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (excess_applied_cents >= 0),
+            reserve_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (reserve_cents >= 0),
+            closed_on TEXT,
+            status_on TEXT NOT NULL,
+            status_note TEXT NOT NULL DEFAULT '',
+            CHECK (notified_on >= incident_on),
+            CHECK (excess_applied_cents <= excess_cents),
+            CHECK (late_notification = 0 OR late_reason <> ''),
+            CHECK (status NOT IN ('settled', 'denied', 'withdrawn')
+                   OR closed_on IS NOT NULL),
+            CHECK (status <> 'settled' OR reserve_cents = 0)
+        );
+        CREATE INDEX idx_insurance_claims_policy
+            ON insurance_claims (policy_id, status, incident_on);
+        CREATE INDEX idx_insurance_claims_venue
+            ON insurance_claims (venue_id, status, incident_on);
+        CREATE INDEX idx_insurance_claims_status
+            ON insurance_claims (status, notified_on);
+
+        CREATE TABLE insurance_claim_reserves (
+            id INTEGER PRIMARY KEY,
+            claim_id INTEGER NOT NULL
+                REFERENCES insurance_claims (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('reserve', 'settlement', 'release')),
+            delta_cents INTEGER NOT NULL CHECK (delta_cents <> 0),
+            reserve_after_cents INTEGER NOT NULL
+                CHECK (reserve_after_cents >= 0),
+            moved_on TEXT NOT NULL,
+            reason TEXT NOT NULL
+        );
+        CREATE INDEX idx_insurance_reserves_claim
+            ON insurance_claim_reserves (claim_id, moved_on, id);
+
+        CREATE TABLE insurance_claim_payments (
+            id INTEGER PRIMARY KEY,
+            claim_id INTEGER NOT NULL
+                REFERENCES insurance_claims (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('settlement', 'costs', 'recovery')),
+            amount_cents INTEGER NOT NULL CHECK (amount_cents >= 1),
+            paid_on TEXT NOT NULL,
+            party TEXT NOT NULL DEFAULT '',
+            reference TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_insurance_claim_payments_claim
+            ON insurance_claim_payments (claim_id, kind, paid_on);
+        CREATE INDEX idx_insurance_claim_payments_paid
+            ON insurance_claim_payments (paid_on, kind);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]

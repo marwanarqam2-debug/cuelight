@@ -281,6 +281,13 @@ EXPORT_TABLES: tuple[str, ...] = (
     "licensing_inspection_actions",
     "licensing_notices",
     "licensing_fee_payments",
+    "insurance_policies",
+    "insurance_endorsements",
+    "insurance_instalments",
+    "insurance_premium_payments",
+    "insurance_claims",
+    "insurance_claim_reserves",
+    "insurance_claim_payments",
 )
 
 
