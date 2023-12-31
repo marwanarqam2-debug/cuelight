@@ -103,6 +103,7 @@ command for machine-readable output.
 | `sustainability` | emission factors, meters, carbon budgets, offsets |
 | `archive` | accessioned holdings, conservation, loans, digitisation |
 | `licensing` | premises licences, conditions, renewals, compliance gate |
+| `insurance` | policies, premium instalments, claims, cover gate |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -144,7 +145,8 @@ and [docs/hire.md](docs/hire.md) for venue hire, and
 [docs/automation.md](docs/automation.md) for stage automation, and
 [docs/sustainability.md](docs/sustainability.md) for sustainability, and
 [docs/archive.md](docs/archive.md) for the production archive, and
-[docs/licensing.md](docs/licensing.md) for venue licensing.
+[docs/licensing.md](docs/licensing.md) for venue licensing, and
+[docs/insurance.md](docs/insurance.md) for insurance and claims.
 
 ## Development
 
