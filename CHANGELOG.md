@@ -2,6 +2,30 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.53.0
+
+- Insurance policies and claims: public and employers liability,
+  property, business interruption, cancellation, equipment, motor,
+  cyber and trustee cover per venue or organisation-wide, quoted
+  and bound only with a policy number issued and the first premium
+  instalment paid. No two bound policies of a kind cover the same
+  venue at once; policy numbers are unique per insurer.
+- Premium is a monthly integer-cent instalment schedule allocated
+  first-in-first-out, never overpaid. Endorsements adjust sum
+  insured, excess and premium pro-rata mid-term; cancellation is
+  pro-rata (insurer) or short-rate (insured) with a fourteen-day
+  cooling-off, non-payment lapses after a fourteen-day grace, and
+  renewal is a successor policy bound in its turn.
+- Occurrence-based claims with a notification deadline, reserve
+  movements ledgered with reasons, the excess absorbed once out of
+  the first settlement payment, settlement capped at the reserve
+  less excess still to absorb, claim costs, and recoveries capped
+  at what has been paid out. Denied, withdrawn and reopened claims
+  release or restore the reserve.
+- The cover gate answers whether cover of a kind is in force for a
+  venue on a date, alongside expiry-horizon, premium-ledger and
+  claims-summary reports with the loss ratio against premium.
+
 ## 0.52.0
 
 - Venue licensing and statutory compliance: premises, entertainment,
