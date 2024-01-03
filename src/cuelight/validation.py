@@ -23,6 +23,20 @@ def require_actor(actor: str | None) -> str:
     return actor.strip()
 
 
+def choice(value: str, allowed: tuple[str, ...], field: str) -> str:
+    """Return ``value`` if it is one of ``allowed``, else refuse it."""
+    if value not in allowed:
+        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
+    return value
+
+
+def moment(value: str | None, field: str = "now") -> datetime:
+    """Parse an ISO timestamp, defaulting to the current local minute."""
+    if value is None:
+        return datetime.now().replace(second=0, microsecond=0)
+    return parse_datetime(value, field)
+
+
 def clean_text(value: str, field: str, *, max_length: int = 200, allow_empty: bool = False) -> str:
     """Trim and bound a free-text field."""
     text = " ".join(value.split())

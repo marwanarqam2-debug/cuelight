@@ -45,6 +45,9 @@ from cuelight.validation import (
     parse_date,
     parse_datetime,
 )
+from cuelight.validation import (
+    choice as _choice,
+)
 
 FOH_ROLES = (
     "usher",
@@ -61,12 +64,6 @@ ASSIGNMENT_STATUSES = ("assigned", "confirmed", "declined", "completed", "no_sho
 LIVE_ASSIGNMENT_STATUSES = ("assigned", "confirmed")
 OVERTIME_NUMERATOR = 3  # time-and-a-half beyond the planned window
 OVERTIME_DENOMINATOR = 2
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 def pay_for_minutes(

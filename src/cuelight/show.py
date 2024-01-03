@@ -48,6 +48,12 @@ from cuelight.validation import (
     format_datetime,
     parse_datetime,
 )
+from cuelight.validation import (
+    choice as _choice,
+)
+from cuelight.validation import (
+    moment as _moment,
+)
 
 REPORT_STATUSES = ("draft", "filed")
 INCIDENT_CATEGORIES = ("technical", "medical", "audience", "safety", "performance", "other")
@@ -65,18 +71,6 @@ _ENGAGEMENT_TO_KIND = {
     "musician": "musician",
     "front_of_house": "foh",
 }
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
-
-
-def _moment(value: str | None, field: str = "now") -> datetime:
-    if value is None:
-        return datetime.now().replace(second=0, microsecond=0)
-    return parse_datetime(value, field)
 
 
 def _minutes_between(start: str | None, end: str | None) -> int | None:

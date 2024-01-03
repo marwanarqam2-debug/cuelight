@@ -40,6 +40,9 @@ from cuelight.validation import (
     parse_date,
     parse_datetime,
 )
+from cuelight.validation import (
+    choice as _choice,
+)
 
 PROGRAMME_KINDS = ("workshop", "masterclass", "school_visit", "backstage_tour", "talk")
 PROGRAMME_STATUSES = ("draft", "open", "closed", "cancelled", "completed")
@@ -53,12 +56,6 @@ PROGRAMME_TRANSITIONS: dict[str, tuple[str, ...]] = {
 SESSION_STATUSES = ("scheduled", "completed", "cancelled")
 ENROLMENT_STATUSES = ("enrolled", "waitlisted", "cancelled", "attended", "no_show")
 PAYMENT_METHODS = ("card", "transfer", "cheque", "cash")
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 # --------------------------------------------------------------- programmes

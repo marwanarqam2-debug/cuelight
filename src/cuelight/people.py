@@ -37,6 +37,9 @@ from cuelight.validation import (
     clean_text,
     parse_date,
 )
+from cuelight.validation import (
+    choice as _choice,
+)
 
 DISCIPLINES = (
     "actor",
@@ -73,12 +76,6 @@ CONTRACT_TRANSITIONS: dict[str, tuple[str, ...]] = {
 }
 CASTING_KINDS = ("principal", "understudy", "alternate", "swing")
 CASTING_STATUSES = ("offered", "confirmed", "declined", "withdrawn")
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 def _overlaps(a_start: str, a_end: str, b_start: str, b_end: str) -> bool:

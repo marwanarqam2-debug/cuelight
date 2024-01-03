@@ -42,6 +42,9 @@ from cuelight.validation import (
     format_datetime,
     parse_datetime,
 )
+from cuelight.validation import (
+    choice as _choice,
+)
 
 SESSION_KINDS = ("initial", "callback")
 SESSION_STATUSES = ("draft", "open", "closed", "completed", "cancelled")
@@ -59,12 +62,6 @@ APPLICATION_STATUSES = (
     "withdrawn",
 )
 _LIVE_BOOKING = ("booked", "checked_in")
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 # ---------------------------------------------------------------- sessions

@@ -35,16 +35,13 @@ from cuelight.validation import (
     clean_text,
     parse_date,
 )
+from cuelight.validation import (
+    choice as _choice,
+)
 
 CAMPAIGN_STATUSES = ("draft", "active", "completed", "cancelled")
 CHANNELS = ("print", "outdoor", "social", "email", "radio", "tv", "partnership", "other")
 DISCOUNT_KINDS = ("percent", "fixed")
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 # --------------------------------------------------------------- campaigns

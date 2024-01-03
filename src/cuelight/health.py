@@ -45,6 +45,9 @@ from cuelight.validation import (
     parse_date,
     parse_datetime,
 )
+from cuelight.validation import (
+    choice as _choice,
+)
 
 PRACTITIONER_KINDS = (
     "physio",
@@ -59,12 +62,6 @@ FITNESS_STATES = ("fit", "modified", "unfit")
 EPISODE_STATUSES = ("open", "under_treatment", "cleared", "closed")
 APPOINTMENT_STATUSES = ("booked", "attended", "no_show", "cancelled")
 LATE_CANCEL_HOURS = 24
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 # ------------------------------------------------------------ practitioners

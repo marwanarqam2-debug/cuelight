@@ -27,6 +27,7 @@ from cuelight import audit, venues
 from cuelight.db import mutate, row_dict, rows_list
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import bounded_int, clean_code, clean_text, parse_date
+from cuelight.validation import choice as _choice
 
 SEASON_STATUSES = ("planning", "announced", "active", "closed")
 PRODUCTION_STATUSES = (
@@ -52,12 +53,6 @@ TRANSITIONS: dict[str, tuple[str, ...]] = {
     "cancelled": (),
 }
 FROZEN = ("closed", "cancelled")
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 # ---------------------------------------------------------------- seasons

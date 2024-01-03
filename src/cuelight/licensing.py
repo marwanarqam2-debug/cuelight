@@ -41,6 +41,9 @@ from cuelight.validation import (
     parse_date,
     parse_time,
 )
+from cuelight.validation import (
+    choice as _choice,
+)
 
 LICENCE_KINDS = (
     "premises",
@@ -79,12 +82,6 @@ FEE_KINDS = ("initial", "renewal", "variation")
 EXCLUSIVE_KINDS = tuple(kind for kind in LICENCE_KINDS if kind != "pyrotechnics")
 MAX_TERM_DAYS = 3653
 MAX_RENEWAL_GAP_DAYS = 366
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 def _list(

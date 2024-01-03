@@ -46,6 +46,9 @@ from cuelight.validation import (
     format_datetime,
     parse_datetime,
 )
+from cuelight.validation import (
+    choice as _choice,
+)
 
 OUTLET_KINDS = ("newspaper", "magazine", "broadcast", "online", "podcast", "blog")
 REACH_TIERS = ("national", "regional", "local", "trade")
@@ -65,12 +68,6 @@ VERDICT_BANDS = {
 }
 ATTEND_EARLY_MINUTES = 120
 ATTEND_LATE_MINUTES = 180
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 def _moment(value: str, field: str = "at") -> str:

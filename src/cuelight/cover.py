@@ -33,7 +33,7 @@ not exist yet.
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Any
 
 from cuelight import audit, people, productions
@@ -45,6 +45,12 @@ from cuelight.validation import (
     format_datetime,
     parse_date,
     parse_datetime,
+)
+from cuelight.validation import (
+    choice as _choice,
+)
+from cuelight.validation import (
+    moment as _moment,
 )
 
 ABSENCE_REASONS = ("illness", "injury", "personal", "emergency", "other")
@@ -67,18 +73,6 @@ _FEE_FIELD = {
     "swing": "swing_fee_cents",
     "emergency": "emergency_fee_cents",
 }
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
-
-
-def _moment(value: str | None, field: str = "now") -> datetime:
-    if value is None:
-        return datetime.now().replace(second=0, microsecond=0)
-    return parse_datetime(value, field)
 
 
 def _performance(conn: sqlite3.Connection, performance_id: int) -> dict[str, Any]:

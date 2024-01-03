@@ -40,6 +40,9 @@ from cuelight.validation import (
     parse_date,
     parse_datetime,
 )
+from cuelight.validation import (
+    choice as _choice,
+)
 
 WORKSHOP_KINDS = ("carpentry", "paint", "metalwork", "props", "combined")
 WORKSHOP_STATUSES = ("active", "maintenance", "closed")
@@ -92,12 +95,6 @@ ELEMENT_TRANSITIONS: dict[str, tuple[str, ...]] = {
 LOAD_BEARING = ("platform", "staircase", "revolve_section", "truck")
 FLOWN = ("flown_piece",)
 IN_SHOP = ("in_build", "painting")
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 def _day(value: str, field: str) -> str:

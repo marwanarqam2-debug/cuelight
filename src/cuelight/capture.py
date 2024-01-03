@@ -32,6 +32,7 @@ from cuelight.coproduction import allocate
 from cuelight.db import mutate, row_dict, rows_list
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import bounded_int, clean_code, clean_text, parse_date
+from cuelight.validation import choice as _choice
 
 CAPTURE_KINDS = ("archive", "stream", "broadcast", "educational")
 CAPTURE_STATUSES = ("planned", "captured", "editing", "ready", "released", "withdrawn")
@@ -54,12 +55,6 @@ RELEASE_TRANSITIONS: dict[str, tuple[str, ...]] = {
     "ended": (),
     "takedown": (),
 }
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 # ------------------------------------------------------------------- captures

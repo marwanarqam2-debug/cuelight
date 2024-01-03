@@ -58,6 +58,9 @@ from cuelight.validation import (
     parse_date,
     parse_datetime,
 )
+from cuelight.validation import (
+    choice as _choice,
+)
 
 PROVISION_KINDS = (
     "captioned",
@@ -85,12 +88,6 @@ REQUEST_STATUSES = (
 )
 EQUIPMENT_KINDS = ("headset", "receiver", "caption_unit", "hearing_loop_unit", "other")
 PROVIDER_REQUIRED_KINDS = ("captioned", "audio_described")
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 # --------------------------------------------------------------- provisions

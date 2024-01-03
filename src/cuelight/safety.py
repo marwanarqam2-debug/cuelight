@@ -32,6 +32,7 @@ from cuelight import audit, people, productions, venues
 from cuelight.db import mutate, row_dict
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import bounded_int, clean_code, clean_text, parse_date
+from cuelight.validation import choice as _choice
 
 HAZARD_CATEGORIES = (
     "fire",
@@ -72,12 +73,6 @@ INSPECTION_KINDS = (
 )
 INSPECTION_RESULTS = ("pass", "pass_with_actions", "fail")
 BANDS = ("low", "medium", "high", "extreme")
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 def risk_band(score: int) -> str:

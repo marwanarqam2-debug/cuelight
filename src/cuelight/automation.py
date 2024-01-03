@@ -64,6 +64,9 @@ from cuelight.validation import (
     parse_date,
     parse_datetime,
 )
+from cuelight.validation import (
+    choice as _choice,
+)
 
 AXIS_KINDS = ("revolve", "lift", "wagon", "flying_bar", "trap", "turntable", "other")
 AXIS_UNITS = ("mm", "degrees")
@@ -73,12 +76,6 @@ CERTIFICATION_LEVELS = ("operator", "supervisor")
 MOVE_STATUSES = ("draft", "plotted", "approved", "cut")
 EXECUTION_OUTCOMES = ("completed", "faulted", "aborted", "skipped")
 LIVE_MOVE_STATUSES = ("draft", "plotted", "approved")
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 # --------------------------------------------------------------------- axes

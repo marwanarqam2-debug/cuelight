@@ -44,6 +44,9 @@ from cuelight.validation import (
     clean_text,
     parse_date,
 )
+from cuelight.validation import (
+    choice as _choice,
+)
 
 CHANNELS = ("box_office", "online", "phone", "comp")
 PURPOSES = ("tickets", "concessions", "education", "hire", "other")
@@ -51,12 +54,6 @@ DESIGN_STATUSES = ("active", "retired")
 VOUCHER_STATUSES = ("active", "redeemed", "expired", "void", "refunded")
 PAYMENT_METHODS = ("cash", "card", "contactless", "comp")
 MAX_VALUE_CENTS = 10_000_000
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 def _check_digit(serial: int) -> int:

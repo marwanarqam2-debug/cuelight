@@ -46,6 +46,12 @@ from cuelight.validation import (
     format_datetime,
     parse_datetime,
 )
+from cuelight.validation import (
+    choice as _choice,
+)
+from cuelight.validation import (
+    moment as _moment,
+)
 
 PERFORMANCE_KINDS = (
     "preview",
@@ -68,18 +74,6 @@ ORDER_CHANNELS = ("box_office", "online", "phone", "group", "comp")
 GROUP_TIERS = ((20, 1500), (10, 1000))  # (min tickets, discount bp)
 DEFAULT_RUNTIME_MINUTES = 150
 INTERVAL_MINUTES = 20
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
-
-
-def _moment(value: str | None, field: str = "now") -> datetime:
-    if value is None:
-        return datetime.now().replace(second=0, microsecond=0)
-    return parse_datetime(value, field)
 
 
 def group_discount_bp(ticket_count: int) -> int:

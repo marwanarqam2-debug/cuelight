@@ -37,17 +37,14 @@ from cuelight.validation import (
     clean_text,
     parse_date,
 )
+from cuelight.validation import (
+    choice as _choice,
+)
 
 CATEGORIES = ("bar", "snack", "merch", "programme", "other")
 PAYMENT_METHODS = ("cash", "card", "contactless", "comp")
 WASTAGE_REASONS = ("spoilage", "breakage", "expiry", "theft", "other")
 PRODUCT_STATUSES = ("active", "retired")
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 # ----------------------------------------------------------------- products

@@ -42,6 +42,9 @@ from cuelight.validation import (
     format_datetime,
     parse_datetime,
 )
+from cuelight.validation import (
+    choice as _choice,
+)
 
 PACK_BANDS = ("uhf", "vhf", "dect", "ism_2g4", "ism_5g8")
 PACK_STATUSES = ("available", "maintenance", "retired")
@@ -63,12 +66,6 @@ MIN_SPACING_KHZ = 400
 # A passing soundcheck needs this much battery and this RF level.
 MIN_BATTERY_PERCENT = 50
 MIN_RF_DBM = -95
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 def _performance(conn: sqlite3.Connection, performance_id: int) -> dict[str, Any]:

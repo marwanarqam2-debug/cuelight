@@ -31,6 +31,7 @@ from cuelight import audit, people, productions
 from cuelight.db import mutate, rows_list
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import bounded_int, clean_code, clean_text, parse_date
+from cuelight.validation import choice as _choice
 
 SESSION_KINDS = ("rehearsal", "tech", "preview", "performance", "general")
 SESSION_STATUSES = ("open", "issued", "closed")
@@ -67,12 +68,6 @@ NOTE_TRANSITIONS: dict[str, tuple[str, ...]] = {
 # Days a note may sit unresolved before it counts as overdue when the
 # caller gave no explicit due date, by severity.
 DEFAULT_DUE_DAYS = {"info": 14, "minor": 7, "major": 2, "show_stopper": 0}
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 def _session_row(conn: sqlite3.Connection, production_code: str, code: str) -> dict[str, Any]:

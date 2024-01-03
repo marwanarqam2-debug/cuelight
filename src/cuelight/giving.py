@@ -41,6 +41,9 @@ from cuelight.validation import (
     clean_text,
     parse_date,
 )
+from cuelight.validation import (
+    choice as _choice,
+)
 
 DONOR_KINDS = ("individual", "household", "company", "trust", "foundation")
 CAMPAIGN_STATUSES = ("draft", "open", "closed", "cancelled")
@@ -56,12 +59,6 @@ TIERS: tuple[tuple[int, str], ...] = (
     (0, "supporter"),
 )
 DEFAULT_RECLAIM_BP = 2500
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 def tier_for(lifetime_cents: int) -> str:

@@ -24,18 +24,13 @@ from cuelight import audit
 from cuelight.db import mutate, row_dict, rows_list
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import bounded_int, clean_code, clean_text
+from cuelight.validation import choice as _choice
 
 VENUE_STATUSES = ("open", "dark", "closed")
 STAGE_TYPES = ("proscenium", "thrust", "in_the_round", "black_box", "outdoor")
 STAGE_STATUSES = ("active", "maintenance", "retired")
 SECTION_KINDS = ("stalls", "circle", "balcony", "box", "gallery", "standing")
 SEAT_STATUSES = ("available", "out_of_service", "removed")
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 def get_venue(conn: sqlite3.Connection, code: str) -> dict[str, Any]:

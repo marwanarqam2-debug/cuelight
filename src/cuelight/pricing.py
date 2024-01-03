@@ -44,6 +44,12 @@ from cuelight.validation import (
     parse_date,
     parse_datetime,
 )
+from cuelight.validation import (
+    choice as _choice,
+)
+from cuelight.validation import (
+    moment as _moment,
+)
 
 POLICY_STATUSES = ("draft", "approved", "active", "retired")
 ADJUSTMENT_STATUSES = ("applied", "superseded", "reverted")
@@ -55,18 +61,6 @@ POLICY_TRANSITIONS: dict[str, tuple[str, ...]] = {
     "active": ("retired",),
     "retired": (),
 }
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
-
-
-def _moment(value: str | None, field: str = "now") -> datetime:
-    if value is None:
-        return datetime.now().replace(second=0, microsecond=0)
-    return parse_datetime(value, field)
 
 
 def adjust_cents(base_cents: int, adjustment_bp: int) -> int:

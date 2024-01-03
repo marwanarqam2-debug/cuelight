@@ -32,6 +32,7 @@ from cuelight import audit, people, productions
 from cuelight.db import mutate, row_dict, rows_list
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import bounded_int, clean_text, parse_date, parse_datetime
+from cuelight.validation import choice as _choice
 
 LICENCE_STATUSES = ("applied", "granted", "refused", "revoked", "expired")
 CHAPERONE_STATUSES = ("active", "suspended", "retired")
@@ -59,12 +60,6 @@ AGE_BANDS: tuple[tuple[int, time, int], ...] = (
     (15, time(22, 30), 9 * 60),
     (17, time(23, 0), 10 * 60),
 )
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 def age_on(born: date, on: date) -> int:

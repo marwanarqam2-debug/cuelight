@@ -38,7 +38,7 @@ from typing import Any
 
 from cuelight import audit, boxoffice, productions
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import ConflictError, NotFoundError, StateError
 from cuelight.validation import (
     apply_bp,
     bounded_int,
@@ -46,6 +46,12 @@ from cuelight.validation import (
     clean_text,
     format_datetime,
     parse_datetime,
+)
+from cuelight.validation import (
+    choice as _choice,
+)
+from cuelight.validation import (
+    moment as _moment,
 )
 
 TIERS = ("member", "subscriber", "public")
@@ -55,18 +61,6 @@ RETURN_STATUSES = ("pooled", "offered", "allocated", "withdrawn")
 OFFER_STATUSES = ("offered", "accepted", "declined", "expired")
 DEFAULT_OFFER_WINDOW_MINUTES = 120
 MAX_CENTS = 100_000_000
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
-
-
-def _moment(value: str | None, field: str = "now") -> datetime:
-    if value is None:
-        return datetime.now().replace(second=0, microsecond=0)
-    return parse_datetime(value, field)
 
 
 def _performance(conn: sqlite3.Connection, performance_id: int) -> dict[str, Any]:

@@ -46,17 +46,14 @@ from cuelight.validation import (
     parse_date,
     parse_datetime,
 )
+from cuelight.validation import (
+    choice as _choice,
+)
 
 PLAN_KINDS = ("flex_pass", "fixed_series", "membership")
 PLAN_STATUSES = ("active", "retired")
 SUBSCRIBER_STATUSES = ("active", "suspended", "expired", "cancelled")
 REDEMPTION_STATUSES = ("redeemed", "cancelled", "attended", "no_show")
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 # ------------------------------------------------------------------- plans

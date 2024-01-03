@@ -41,6 +41,7 @@ from cuelight import audit, boxoffice, productions
 from cuelight.db import mutate, row_dict, rows_list
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import bounded_int, clean_text, format_datetime, parse_datetime
+from cuelight.validation import choice as _choice
 
 DEPARTMENTS = ("lighting", "sound", "fly", "stage", "video", "automation", "pyro")
 LIST_STATUSES = ("draft", "locked", "archived")
@@ -49,12 +50,6 @@ RESULTS = ("go", "late", "missed", "held")
 LOCKABLE_FROM = ("tech", "previews", "running")
 _NUMBER_RE = re.compile(r"^(\d{1,4})(?:\.(\d))?$")
 _TIMECODE_RE = re.compile(r"^(\d{2}):([0-5]\d):([0-5]\d):([0-2]\d)$")
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 def parse_cue_number(value: str) -> int:

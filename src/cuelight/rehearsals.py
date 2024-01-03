@@ -41,6 +41,9 @@ from cuelight.validation import (
     format_datetime,
     parse_datetime,
 )
+from cuelight.validation import (
+    choice as _choice,
+)
 
 ROOM_STATUSES = ("active", "maintenance", "retired")
 REHEARSAL_KINDS = (
@@ -75,12 +78,6 @@ ATTENDANCE_STATUSES = (
 COMMITTED_ATTENDANCE = ("called", "confirmed", "present", "late")
 MIN_MINUTES = 15
 MAX_MINUTES = 12 * 60
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 def _check_span(starts_at: str, ends_at: str) -> tuple[datetime, datetime]:

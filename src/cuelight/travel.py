@@ -44,6 +44,9 @@ from cuelight.validation import (
     parse_date,
     parse_datetime,
 )
+from cuelight.validation import (
+    choice as _choice,
+)
 
 TRIP_STATUSES = ("draft", "confirmed", "completed", "cancelled")
 LEG_MODES = ("rail", "coach", "flight", "ferry", "minibus")
@@ -55,12 +58,6 @@ TRIP_TRANSITIONS: dict[str, tuple[str, ...]] = {
     "cancelled": (),
 }
 MAX_CENTS = 100_000_000
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 def _trip_row(conn: sqlite3.Connection, production_code: str, code: str) -> dict[str, Any]:

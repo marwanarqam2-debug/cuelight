@@ -39,6 +39,7 @@ from cuelight import audit, people, productions, venues
 from cuelight.db import mutate, row_dict, rows_list
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import bounded_int, clean_code, clean_text, parse_date
+from cuelight.validation import choice as _choice
 
 ROOM_KINDS = ("star", "principal", "ensemble", "quick_change", "wig_makeup", "wardrobe")
 ROOM_STATUSES = ("active", "maintenance", "retired")
@@ -58,12 +59,6 @@ BILLING_ROOMS = {
     "crew": ("ensemble", "wardrobe", "quick_change"),
     "guest": ("star", "principal", "ensemble"),
 }
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 def _day(value: str, field: str) -> str:

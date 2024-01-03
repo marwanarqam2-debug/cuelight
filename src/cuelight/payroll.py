@@ -45,6 +45,7 @@ from cuelight import audit, boxoffice, people, productions
 from cuelight.db import mutate, row_dict, rows_list
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import apply_bp, bounded_int, clean_code, clean_text, parse_date
+from cuelight.validation import choice as _choice
 
 RATE_KINDS = ("hourly", "weekly")
 ENTRY_KINDS = ("rehearsal", "performance", "tech", "office", "travel")
@@ -52,12 +53,6 @@ ENTRY_STATUSES = ("draft", "submitted", "approved", "rejected")
 RUN_STATUSES = ("draft", "approved", "paid", "cancelled")
 STRAIGHT_WEEK_MINUTES = 40 * 60
 MAX_DAY_MINUTES = 16 * 60
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 def week_start(day: date) -> date:

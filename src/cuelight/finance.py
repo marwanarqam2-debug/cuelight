@@ -47,6 +47,9 @@ from cuelight.validation import (
     clean_text,
     parse_date,
 )
+from cuelight.validation import (
+    choice as _choice,
+)
 
 BUDGET_STATUSES = ("draft", "approved", "locked", "closed")
 BUDGET_TRANSITIONS: dict[str, tuple[str, ...]] = {
@@ -71,12 +74,6 @@ BUDGET_CATEGORIES = (
 INVOICE_STATUSES = ("draft", "issued", "partially_paid", "paid", "overdue", "void")
 PAYMENT_METHODS = ("transfer", "cheque", "cash", "card")
 DEFAULT_TERMS_DAYS = 30
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 # ------------------------------------------------------------------ budgets

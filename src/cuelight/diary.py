@@ -35,6 +35,9 @@ from cuelight.validation import (
     format_datetime,
     parse_datetime,
 )
+from cuelight.validation import (
+    choice as _choice,
+)
 
 HOLD_KINDS = (
     "fit_up",
@@ -62,12 +65,6 @@ HOLD_TRANSITIONS: dict[str, tuple[str, ...]] = {
 }
 DEFAULT_RUNTIME_MINUTES = 120
 INTERVAL_MINUTES = 20
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 def _span(starts_at: str, ends_at: str) -> tuple[datetime, datetime]:

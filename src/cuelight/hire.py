@@ -45,6 +45,9 @@ from cuelight.validation import (
     parse_date,
     parse_datetime,
 )
+from cuelight.validation import (
+    choice as _choice,
+)
 
 SPACE_KINDS = ("stage", "foyer", "studio", "bar", "meeting", "other")
 CLIENT_KINDS = ("company", "individual", "charity", "public", "other")
@@ -55,12 +58,6 @@ PAYMENT_METHODS = ("card", "transfer", "cheque", "cash")
 LIVE_STATUSES = ("provisional", "confirmed")
 DAY_MINUTES = 12 * 60
 DEFAULT_RUNTIME_MINUTES = 120
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 # ------------------------------------------------------------------ spaces

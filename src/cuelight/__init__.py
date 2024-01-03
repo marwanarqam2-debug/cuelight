@@ -1,5 +1,5 @@
 """Cuelight: performing-arts venue and live-production operations."""
 
-__version__ = "0.53.0"
+__version__ = "0.54.0"
 
 __all__ = ["__version__"]

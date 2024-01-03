@@ -54,6 +54,9 @@ from cuelight.validation import (
     clean_text,
     parse_date,
 )
+from cuelight.validation import (
+    choice as _choice,
+)
 
 CONTRACT_STATUSES = ("draft", "signed", "finalised", "settled", "cancelled")
 CONTRACT_TRANSITIONS: dict[str, tuple[str, ...]] = {
@@ -68,12 +71,6 @@ MIN_GROUP_SEATS = 10
 DEFAULT_DEPOSIT_BP = 2_500
 DEFAULT_ATTRITION_BP = 8_000
 MAX_CENTS = 100_000_000
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 def attrition_floor_seats(seats_contracted: int, attrition_bp: int) -> int:

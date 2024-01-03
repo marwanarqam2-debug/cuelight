@@ -48,6 +48,9 @@ from cuelight.validation import (
     parse_date,
     parse_datetime,
 )
+from cuelight.validation import (
+    choice as _choice,
+)
 
 ITEM_KINDS = ("prop", "costume")
 CONDITIONS = ("excellent", "good", "fair", "damaged")
@@ -65,12 +68,6 @@ CARE_KINDS = ("laundry", "repair", "alteration", "cleaning", "inspection")
 FIT_RESULTS = ("perfect", "alteration_needed", "too_small", "too_large")
 DAMAGE_CHARGE_BP = 2500  # 25% of replacement value
 MEASURES = ("chest_cm", "waist_cm", "hip_cm", "inseam_cm")
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 def _measure(value: int | None, field: str) -> int | None:

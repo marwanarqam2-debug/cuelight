@@ -37,6 +37,7 @@ from cuelight import audit, people, productions, venues
 from cuelight.db import mutate, row_dict, rows_list
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import bounded_int, clean_code, clean_text, parse_date
+from cuelight.validation import choice as _choice
 
 SOURCE_KINDS = (
     "grid_electricity",
@@ -96,12 +97,6 @@ INITIATIVE_TRANSITIONS = {
 MAX_GRAMS = 1_000_000_000_000
 _QUANTITY_RE = re.compile(r"^(\d+)(?:\.(\d{1,3}))?$")
 _MASS_RE = re.compile(r"^(\d+)(?:\.(\d{1,6}))?\s*(g|kg|t)$")
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 def parse_quantity(value: str, field: str = "quantity") -> int:

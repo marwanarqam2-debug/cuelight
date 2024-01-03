@@ -44,6 +44,9 @@ from cuelight.validation import (
     format_datetime,
     parse_datetime,
 )
+from cuelight.validation import (
+    choice as _choice,
+)
 
 CASE_KINDS = ("complaint", "compliment", "enquiry", "incident", "access_issue")
 CASE_CATEGORIES = (
@@ -66,12 +69,6 @@ FIRST_RESPONSE_HOURS = {"critical": 4, "high": 24, "normal": 72, "low": 120}
 RESOLUTION_HOURS = {"critical": 48, "high": 120, "normal": 336, "low": 720}
 REOPEN_WINDOW_DAYS = 30
 OPEN_STATUSES = ("open", "acknowledged", "in_progress")
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 def _moment(value: str, field: str = "at") -> datetime:

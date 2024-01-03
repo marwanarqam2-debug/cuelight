@@ -61,6 +61,9 @@ from cuelight.validation import (
     clean_text,
     parse_date,
 )
+from cuelight.validation import (
+    choice as _choice,
+)
 
 LOCATION_KINDS = ("store", "strongroom", "offsite", "display", "reading_room")
 LOCATION_STATUSES = ("active", "closed")
@@ -127,12 +130,6 @@ READING_ROOM_SEATS = 8
 MAX_LOAN_DAYS = 366
 _MAX_CENTS = 10_000_000_000
 _CHECKSUM_RE = re.compile(r"^[0-9a-f]{64}$")
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 def _money(value: int, field: str) -> int:

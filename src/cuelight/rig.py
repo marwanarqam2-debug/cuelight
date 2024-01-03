@@ -37,6 +37,7 @@ from cuelight import audit, productions, venues
 from cuelight.db import mutate, rows_list
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import bounded_int, clean_code, clean_text, parse_date
+from cuelight.validation import choice as _choice
 
 POSITION_KINDS = ("foh_bar", "lx_bar", "boom", "ladder", "floor", "practical", "other")
 FIXTURE_TYPES = (
@@ -54,12 +55,6 @@ FIXTURE_TYPES = (
 FIXTURE_STATUSES = ("available", "faulty", "retired")
 DMX_UNIVERSE_SIZE = 512
 DERATE_BP = 8000  # circuits loaded to at most 80% of rating
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 # ---------------------------------------------------------------- positions

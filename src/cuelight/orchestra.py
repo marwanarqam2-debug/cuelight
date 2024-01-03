@@ -44,18 +44,15 @@ from cuelight.validation import (
     clean_text,
     parse_date,
 )
+from cuelight.validation import (
+    choice as _choice,
+)
 
 ASSIGNMENT_KINDS = ("regular", "deputy")
 CHAIR_STATUSES = ("active", "cut")
 ROSTER_STATUSES = ("draft", "confirmed", "paid")
 MAX_FEE_CENTS = 10_000_000
 DEFAULT_DEPUTY_PREMIUM_BP = 1_000  # 10%
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 def _instrument(value: str) -> str:

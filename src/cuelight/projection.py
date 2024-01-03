@@ -44,6 +44,9 @@ from cuelight.validation import (
     parse_date,
     parse_datetime,
 )
+from cuelight.validation import (
+    choice as _choice,
+)
 
 SURFACE_KINDS = ("cyclorama", "gauze", "screen", "scenic_flat", "floor", "ceiling", "led_wall")
 SURFACE_STATUSES = ("active", "maintenance", "retired")
@@ -69,12 +72,6 @@ MAX_LAYERS = 4
 # Calibration scores (percent) a pass must clear.
 MIN_CALIBRATION_SCORE = 80
 _CHECKSUM_RE = re.compile(r"^[0-9a-f]{32,128}$")
-
-
-def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
-    if value not in allowed:
-        raise ValidationError(f"{field} must be one of: {', '.join(allowed)}", code="bad_choice")
-    return value
 
 
 def _day(value: str, field: str) -> str:
