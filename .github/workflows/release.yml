@@ -1,0 +1,43 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v3
+      - uses: actions/setup-python@v4
+        with:
+          python-version: "3.12"
+      - name: Install pinned dev tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+          python -m pip install -e .
+      - name: Verify tag matches package version
+        run: |
+          version="$(python -c 'import cuelight; print(cuelight.__version__)')"
+          test "v$version" = "$GITHUB_REF_NAME"
+      - name: Lint, type check and test
+        run: |
+          ruff check src tests
+          ruff format --check src tests
+          mypy src
+          python -m pytest -q --cov=src/cuelight --cov-fail-under=90
+      - name: Build distributions
+        run: |
+          python -m pip install build==1.2.2
+          python -m build
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "Cuelight $GITHUB_REF_NAME" \
+            --notes "See CHANGELOG.md for the changes in this release."

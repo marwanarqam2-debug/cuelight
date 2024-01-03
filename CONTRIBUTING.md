@@ -1,0 +1,56 @@
+# Contributing to Cuelight
+
+Cuelight is a stdlib-only Python 3.10+ CLI backed by SQLite. There are
+no runtime dependencies and none should be added: everything is built
+on the standard library so the tool installs anywhere Python does.
+
+## Development setup
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -r requirements-dev.txt
+pip install -e .
+```
+
+## Quality gates
+
+Every change must pass the same gates CI runs:
+
+```bash
+ruff check src tests
+ruff format src tests
+mypy src
+python -m pytest -q --cov=src/cuelight --cov-fail-under=90
+pip-audit
+```
+
+## Conventions
+
+- One domain module per area (`src/cuelight/<area>.py`) holding the
+  rules, plus a thin `commands_<area>.py` that only parses arguments
+  and renders. Domain modules never import argparse.
+- Every mutation runs inside `db.mutate()` (BEGIN IMMEDIATE) and
+  writes an audit row naming the required `--actor`.
+- Money is integer USD cents everywhere; never floats. Dates are ISO
+  `YYYY-MM-DD`, timestamps ISO 8601.
+- Errors are typed (`errors.py`) with stable codes. Exit codes: 0
+  answered, 1 negative answer (for example a gate that says no), 2
+  unusable input.
+- Schema changes are append-only migrations in `db.MIGRATIONS`; never
+  edit a shipped migration. New tables are added to
+  `portability.EXPORT_TABLES` in foreign-key order.
+- Shared helpers live in `validation.py`, `cli_common.py` and
+  `render.py` — reuse them instead of copying small functions into a
+  new module.
+- Each release bumps the version in `pyproject.toml` and
+  `src/cuelight/__init__.py`, adds a `CHANGELOG.md` entry, updates the
+  README command table, ships a `docs/<area>.md` guide, and is tagged
+  `v<version>`. Commits follow Conventional Commits.
+
+## Tests
+
+Tests live in `tests/test_<area>.py`, one file per domain area, using
+the `conn` and `run` fixtures from `tests/conftest.py`. Assert exact
+cent arithmetic and state-machine refusals, not just happy paths, and
+cover the CLI surface (including `--json`) for each new command group.

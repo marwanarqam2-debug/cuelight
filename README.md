@@ -156,7 +156,10 @@ ruff check src tests && ruff format src tests
 mypy src
 ```
 
-Requires Python 3.10+. No runtime dependencies.
+Requires Python 3.10+. No runtime dependencies. See
+[docs/architecture.md](docs/architecture.md) for how the layers fit
+together and [CONTRIBUTING.md](CONTRIBUTING.md) for the conventions
+and quality gates.
 
 ## Licence
 
