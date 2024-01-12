@@ -2,6 +2,19 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.54.0
+
+- Quality round from the 0.52.0 grade findings: the `_choice` and
+  `_moment` helpers that were copy-pasted into 51 domain modules now
+  live once in `validation.py` as `choice()` and `moment()`, imported
+  under the same private names, so behaviour is unchanged.
+- `CONTRIBUTING.md` and `docs/architecture.md` document the layering,
+  invariants and quality gates; pinned dev tools move to
+  `requirements-dev.txt`, which CI and Dependabot now watch.
+- A tag-triggered release workflow verifies the tag matches the
+  package version, reruns the gates, builds distributions and
+  publishes a GitHub release.
+
 ## 0.53.0
 
 - Insurance policies and claims: public and employers liability,
