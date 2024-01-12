@@ -5187,6 +5187,311 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON insurance_claim_payments (paid_on, kind);
         """,
     ),
+    (
+        54,
+        """
+        CREATE TABLE volunteers (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            full_name TEXT NOT NULL,
+            email TEXT NOT NULL UNIQUE,
+            phone TEXT NOT NULL DEFAULT '',
+            date_of_birth TEXT,
+            emergency_name TEXT NOT NULL DEFAULT '',
+            emergency_phone TEXT NOT NULL DEFAULT '',
+            emergency_relation TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'applied'
+                CHECK (status IN ('applied', 'interviewed', 'checked',
+                                  'trained', 'active', 'suspended',
+                                  'left', 'rejected')),
+            applied_on TEXT NOT NULL,
+            status_on TEXT NOT NULL,
+            status_note TEXT NOT NULL DEFAULT '',
+            interview_on TEXT,
+            interviewer TEXT NOT NULL DEFAULT '',
+            check_kind TEXT NOT NULL DEFAULT 'dbs_enhanced'
+                CHECK (check_kind IN ('dbs_basic', 'dbs_standard',
+                                      'dbs_enhanced', 'background',
+                                      'right_to_volunteer')),
+            check_status TEXT NOT NULL DEFAULT 'not_started'
+                CHECK (check_status IN ('not_started', 'pending',
+                                        'clear', 'barred', 'expired')),
+            check_reference TEXT NOT NULL DEFAULT '',
+            check_issued_on TEXT,
+            check_expires_on TEXT,
+            max_hours_per_week INTEGER NOT NULL DEFAULT 16
+                CHECK (max_hours_per_week BETWEEN 1 AND 40),
+            min_rest_hours INTEGER NOT NULL DEFAULT 11
+                CHECK (min_rest_hours BETWEEN 0 AND 72),
+            suspended_from TEXT
+                CHECK (suspended_from IS NULL
+                       OR suspended_from IN ('checked', 'trained',
+                                             'active')),
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+                DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK (status_on >= applied_on),
+            CHECK (interview_on IS NULL OR interview_on >= applied_on),
+            CHECK (check_expires_on IS NULL OR check_issued_on IS NULL
+                   OR check_expires_on >= check_issued_on),
+            CHECK (check_status <> 'clear'
+                   OR (check_reference <> ''
+                       AND check_issued_on IS NOT NULL
+                       AND check_expires_on IS NOT NULL)),
+            CHECK (status <> 'suspended' OR suspended_from IS NOT NULL),
+            CHECK (date_of_birth IS NULL OR date_of_birth < applied_on)
+        );
+        CREATE INDEX idx_volunteers_status
+            ON volunteers (status, code);
+        CREATE INDEX idx_volunteers_check_expiry
+            ON volunteers (check_status, check_expires_on);
+
+        CREATE TABLE volunteer_roles (
+            volunteer_id INTEGER NOT NULL REFERENCES volunteers (id),
+            role TEXT NOT NULL
+                CHECK (role IN ('usher', 'box_office', 'cloakroom',
+                                'programme_seller', 'tour_guide',
+                                'access_host', 'backstage', 'costume',
+                                'props', 'set_build', 'archive',
+                                'education', 'driver', 'other')),
+            PRIMARY KEY (volunteer_id, role)
+        );
+        CREATE INDEX idx_volunteer_roles_role
+            ON volunteer_roles (role, volunteer_id);
+
+        CREATE TABLE volunteer_skills (
+            volunteer_id INTEGER NOT NULL REFERENCES volunteers (id),
+            skill TEXT NOT NULL
+                CHECK (skill IN ('first_aid', 'sign_language',
+                                 'languages', 'driving', 'sewing',
+                                 'carpentry', 'painting', 'archiving',
+                                 'teaching', 'sound', 'lighting',
+                                 'cash_handling', 'other')),
+            PRIMARY KEY (volunteer_id, skill)
+        );
+        CREATE INDEX idx_volunteer_skills_skill
+            ON volunteer_skills (skill, volunteer_id);
+
+        CREATE TABLE volunteer_references (
+            id INTEGER PRIMARY KEY,
+            volunteer_id INTEGER NOT NULL REFERENCES volunteers (id),
+            name TEXT NOT NULL,
+            contact TEXT NOT NULL DEFAULT '',
+            relation TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'requested'
+                CHECK (status IN ('requested', 'received', 'declined')),
+            requested_on TEXT NOT NULL,
+            received_on TEXT,
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (received_on IS NULL OR received_on >= requested_on),
+            CHECK (status <> 'received' OR received_on IS NOT NULL)
+        );
+        CREATE INDEX idx_volunteer_references_volunteer
+            ON volunteer_references (volunteer_id, status, id);
+
+        CREATE TABLE volunteer_training_courses (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('safeguarding', 'fire_safety',
+                                'first_aid', 'manual_handling',
+                                'customer_service', 'access_awareness',
+                                'food_hygiene', 'other')),
+            provider TEXT NOT NULL DEFAULT '',
+            validity_months INTEGER NOT NULL DEFAULT 12
+                CHECK (validity_months BETWEEN 0 AND 120),
+            duration_minutes INTEGER NOT NULL DEFAULT 60
+                CHECK (duration_minutes BETWEEN 1 AND 10080),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'retired')),
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_volunteer_courses_kind
+            ON volunteer_training_courses (kind, status, code);
+
+        CREATE TABLE volunteer_training_completions (
+            id INTEGER PRIMARY KEY,
+            volunteer_id INTEGER NOT NULL REFERENCES volunteers (id),
+            course_id INTEGER NOT NULL
+                REFERENCES volunteer_training_courses (id),
+            completed_on TEXT NOT NULL,
+            expires_on TEXT,
+            outcome TEXT NOT NULL DEFAULT 'passed'
+                CHECK (outcome IN ('passed', 'failed')),
+            assessor TEXT NOT NULL DEFAULT '',
+            score_percent INTEGER
+                CHECK (score_percent IS NULL
+                       OR score_percent BETWEEN 0 AND 100),
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (expires_on IS NULL OR expires_on >= completed_on)
+        );
+        CREATE INDEX idx_volunteer_completions_volunteer
+            ON volunteer_training_completions
+               (volunteer_id, outcome, expires_on);
+        CREATE INDEX idx_volunteer_completions_course
+            ON volunteer_training_completions (course_id, completed_on);
+        CREATE INDEX idx_volunteer_completions_expiry
+            ON volunteer_training_completions (outcome, expires_on);
+
+        CREATE TABLE volunteer_opportunities (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'performance'
+                CHECK (kind IN ('performance', 'event', 'workshop',
+                                'tour', 'maintenance', 'fundraiser',
+                                'other')),
+            venue_id INTEGER REFERENCES venues (id),
+            performance_id INTEGER REFERENCES performances (id),
+            starts_at TEXT NOT NULL,
+            ends_at TEXT NOT NULL,
+            signup_deadline_at TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'open', 'closed',
+                                  'completed', 'cancelled')),
+            travel_cap_cents INTEGER NOT NULL DEFAULT 1500
+                CHECK (travel_cap_cents BETWEEN 0 AND 1000000),
+            meal_cap_cents INTEGER NOT NULL DEFAULT 1000
+                CHECK (meal_cap_cents BETWEEN 0 AND 1000000),
+            status_on TEXT NOT NULL,
+            status_note TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (ends_at > starts_at),
+            CHECK (signup_deadline_at <= starts_at),
+            CHECK (kind <> 'performance' OR performance_id IS NOT NULL)
+        );
+        CREATE INDEX idx_volunteer_opportunities_status
+            ON volunteer_opportunities (status, starts_at);
+        CREATE INDEX idx_volunteer_opportunities_performance
+            ON volunteer_opportunities (performance_id, starts_at);
+        CREATE INDEX idx_volunteer_opportunities_venue
+            ON volunteer_opportunities (venue_id, starts_at);
+
+        CREATE TABLE volunteer_opportunity_roles (
+            id INTEGER PRIMARY KEY,
+            opportunity_id INTEGER NOT NULL
+                REFERENCES volunteer_opportunities (id),
+            role TEXT NOT NULL
+                CHECK (role IN ('usher', 'box_office', 'cloakroom',
+                                'programme_seller', 'tour_guide',
+                                'access_host', 'backstage', 'costume',
+                                'props', 'set_build', 'archive',
+                                'education', 'driver', 'other')),
+            capacity INTEGER NOT NULL DEFAULT 1
+                CHECK (capacity BETWEEN 1 AND 500),
+            requires_check INTEGER NOT NULL DEFAULT 1
+                CHECK (requires_check IN (0, 1)),
+            required_training_kind TEXT
+                CHECK (required_training_kind IS NULL
+                       OR required_training_kind IN
+                          ('safeguarding', 'fire_safety', 'first_aid',
+                           'manual_handling', 'customer_service',
+                           'access_awareness', 'food_hygiene',
+                           'other')),
+            required_skill TEXT
+                CHECK (required_skill IS NULL
+                       OR required_skill IN
+                          ('first_aid', 'sign_language', 'languages',
+                           'driving', 'sewing', 'carpentry',
+                           'painting', 'archiving', 'teaching',
+                           'sound', 'lighting', 'cash_handling',
+                           'other')),
+            min_age INTEGER NOT NULL DEFAULT 16
+                CHECK (min_age BETWEEN 14 AND 99),
+            UNIQUE (opportunity_id, role)
+        );
+        CREATE INDEX idx_volunteer_opp_roles_opp
+            ON volunteer_opportunity_roles (opportunity_id, role);
+
+        CREATE TABLE volunteer_signups (
+            id INTEGER PRIMARY KEY,
+            volunteer_id INTEGER NOT NULL REFERENCES volunteers (id),
+            opportunity_role_id INTEGER NOT NULL
+                REFERENCES volunteer_opportunity_roles (id),
+            status TEXT NOT NULL DEFAULT 'signed_up'
+                CHECK (status IN ('signed_up', 'waitlisted',
+                                  'cancelled')),
+            signed_up_on TEXT NOT NULL,
+            cancelled_on TEXT,
+            cancel_reason TEXT NOT NULL DEFAULT '',
+            attendance TEXT NOT NULL DEFAULT 'pending'
+                CHECK (attendance IN ('pending', 'attended', 'late',
+                                      'no_show', 'excused')),
+            attendance_on TEXT,
+            checked_in_at TEXT,
+            checked_out_at TEXT,
+            credited_minutes INTEGER NOT NULL DEFAULT 0
+                CHECK (credited_minutes BETWEEN 0 AND 10080),
+            strikes INTEGER NOT NULL DEFAULT 0
+                CHECK (strikes BETWEEN 0 AND 10),
+            strike_voided INTEGER NOT NULL DEFAULT 0
+                CHECK (strike_voided IN (0, 1)),
+            strike_note TEXT NOT NULL DEFAULT '',
+            CHECK (cancelled_on IS NULL OR cancelled_on >= signed_up_on),
+            CHECK (status <> 'cancelled' OR cancelled_on IS NOT NULL),
+            CHECK (checked_out_at IS NULL OR checked_in_at IS NULL
+                   OR checked_out_at > checked_in_at),
+            CHECK (attendance IN ('pending', 'no_show', 'excused')
+                   OR credited_minutes >= 1)
+        );
+        CREATE UNIQUE INDEX idx_volunteer_signups_live
+            ON volunteer_signups (volunteer_id, opportunity_role_id)
+            WHERE status IN ('signed_up', 'waitlisted');
+        CREATE INDEX idx_volunteer_signups_volunteer
+            ON volunteer_signups (volunteer_id, status, id);
+        CREATE INDEX idx_volunteer_signups_role
+            ON volunteer_signups (opportunity_role_id, status, id);
+        CREATE INDEX idx_volunteer_signups_attendance
+            ON volunteer_signups (attendance, attendance_on);
+
+        CREATE TABLE volunteer_expense_claims (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            signup_id INTEGER NOT NULL
+                REFERENCES volunteer_signups (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('travel', 'meals', 'other')),
+            amount_cents INTEGER NOT NULL
+                CHECK (amount_cents BETWEEN 1 AND 1000000),
+            description TEXT NOT NULL DEFAULT '',
+            receipt_reference TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'submitted'
+                CHECK (status IN ('submitted', 'approved',
+                                  'rejected', 'paid')),
+            submitted_on TEXT NOT NULL,
+            submitted_by TEXT NOT NULL,
+            decided_on TEXT,
+            decided_by TEXT NOT NULL DEFAULT '',
+            decision_note TEXT NOT NULL DEFAULT '',
+            paid_on TEXT,
+            payment_reference TEXT NOT NULL DEFAULT '',
+            CHECK (decided_on IS NULL OR decided_on >= submitted_on),
+            CHECK (paid_on IS NULL OR decided_on IS NULL
+                   OR paid_on >= decided_on),
+            CHECK (status = 'submitted'
+                   OR (decided_on IS NOT NULL AND decided_by <> '')),
+            CHECK (status <> 'paid' OR paid_on IS NOT NULL)
+        );
+        CREATE INDEX idx_volunteer_expenses_signup
+            ON volunteer_expense_claims (signup_id, kind, status);
+        CREATE INDEX idx_volunteer_expenses_status
+            ON volunteer_expense_claims (status, submitted_on);
+
+        CREATE TABLE volunteer_milestones (
+            id INTEGER PRIMARY KEY,
+            volunteer_id INTEGER NOT NULL REFERENCES volunteers (id),
+            threshold_hours INTEGER NOT NULL
+                CHECK (threshold_hours IN (10, 25, 50, 100, 250, 500)),
+            badge TEXT NOT NULL,
+            awarded_on TEXT NOT NULL,
+            total_minutes INTEGER NOT NULL CHECK (total_minutes >= 0),
+            UNIQUE (volunteer_id, threshold_hours)
+        );
+        CREATE INDEX idx_volunteer_milestones_volunteer
+            ON volunteer_milestones (volunteer_id, threshold_hours);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]

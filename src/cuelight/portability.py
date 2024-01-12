@@ -288,6 +288,17 @@ EXPORT_TABLES: tuple[str, ...] = (
     "insurance_claims",
     "insurance_claim_reserves",
     "insurance_claim_payments",
+    "volunteers",
+    "volunteer_roles",
+    "volunteer_skills",
+    "volunteer_references",
+    "volunteer_training_courses",
+    "volunteer_training_completions",
+    "volunteer_opportunities",
+    "volunteer_opportunity_roles",
+    "volunteer_signups",
+    "volunteer_expense_claims",
+    "volunteer_milestones",
 )
 
 
