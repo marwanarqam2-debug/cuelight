@@ -2,6 +2,33 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.55.0
+
+- Volunteer programme: a register distinct from paid staff and FOH,
+  onboarding applied -> interviewed -> checked -> trained -> active
+  gated on a clear background check with expiry, two received
+  references, current safeguarding and fire-safety training, an
+  emergency contact and a role. Suspension, leaving (future sign-ups
+  cancelled), rejoining and rejection are explicit transitions; a
+  barred check suspends a live volunteer at once.
+- Training courses with validity in months (zero never expires);
+  passed completions expire the day before the same date that many
+  months on, and only training current on the shift date counts.
+- Shift opportunities linked to a performance or standalone, with
+  per-role capacity and gates (check, training kind, skill, minimum
+  age) and per-shift travel/meal expense caps. Sign-ups enforce
+  active status, role, check/training currency on the shift date, no
+  overlap, minimum rest and a weekly-hours cap; full roles waitlist
+  and promotion skips anyone no longer eligible.
+- Attendance credits actual time capped an hour past the scheduled
+  end; no-shows and late cancellations carry reliability strikes and
+  three live strikes inside 180 days auto-suspend. Expense claims
+  are capped per shift and kind, receipted above $25, approved by a
+  different actor than the submitter, then paid. Hours badges at
+  10/25/50/100/250/500, plus coverage, expiry-horizon, hours and
+  reliability reports.
+
+
 ## 0.54.0
 
 - Quality round from the 0.52.0 grade findings: the `_choice` and
