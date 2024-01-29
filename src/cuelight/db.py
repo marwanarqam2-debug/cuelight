@@ -5492,6 +5492,359 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON volunteer_milestones (volunteer_id, threshold_hours);
         """,
     ),
+    (
+        55,
+        """
+        CREATE TABLE grant_funders (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('arts_council', 'local_authority', 'trust',
+                                'foundation', 'corporate', 'lottery', 'other')),
+            contact_name TEXT NOT NULL DEFAULT '',
+            contact_email TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'suspended', 'closed')),
+            status_on TEXT,
+            status_note TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+                DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now'))
+        );
+        CREATE INDEX idx_grant_funders_status ON grant_funders (status, code);
+
+        CREATE TABLE grant_programmes (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            funder_id INTEGER NOT NULL REFERENCES grant_funders (id),
+            title TEXT NOT NULL,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('project', 'core', 'capital', 'touring',
+                                'education', 'access', 'other')),
+            opens_on TEXT NOT NULL,
+            deadline_on TEXT NOT NULL,
+            decision_on TEXT,
+            min_award_cents INTEGER NOT NULL
+                CHECK (min_award_cents BETWEEN 1 AND 10000000000),
+            max_award_cents INTEGER NOT NULL
+                CHECK (max_award_cents BETWEEN 1 AND 10000000000),
+            match_bp INTEGER NOT NULL DEFAULT 0
+                CHECK (match_bp BETWEEN 0 AND 9000),
+            min_score INTEGER NOT NULL DEFAULT 60
+                CHECK (min_score BETWEEN 0 AND 100),
+            eligibility TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'open', 'closed', 'cancelled')),
+            status_on TEXT,
+            status_note TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (deadline_on >= opens_on),
+            CHECK (decision_on IS NULL OR decision_on > deadline_on),
+            CHECK (max_award_cents >= min_award_cents)
+        );
+        CREATE INDEX idx_grant_programmes_funder
+            ON grant_programmes (funder_id, status, deadline_on);
+        CREATE INDEX idx_grant_programmes_status
+            ON grant_programmes (status, deadline_on);
+
+        CREATE TABLE grant_applications (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            programme_id INTEGER NOT NULL REFERENCES grant_programmes (id),
+            production_id INTEGER REFERENCES productions (id),
+            title TEXT NOT NULL,
+            requested_cents INTEGER NOT NULL
+                CHECK (requested_cents BETWEEN 1 AND 10000000000),
+            total_project_cents INTEGER NOT NULL
+                CHECK (total_project_cents BETWEEN 1 AND 10000000000),
+            match_pledged_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (match_pledged_cents BETWEEN 0 AND 10000000000),
+            summary TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'submitted', 'under_assessment',
+                                  'shortlisted', 'awarded', 'rejected',
+                                  'withdrawn')),
+            submitted_on TEXT,
+            submitted_by TEXT NOT NULL DEFAULT '',
+            assessor TEXT NOT NULL DEFAULT '',
+            score INTEGER CHECK (score IS NULL OR score BETWEEN 0 AND 100),
+            recommendation TEXT
+                CHECK (recommendation IS NULL
+                       OR recommendation IN ('fund', 'reserve', 'reject')),
+            assessed_on TEXT,
+            assessment_note TEXT NOT NULL DEFAULT '',
+            decided_on TEXT,
+            decision_note TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (requested_cents <= total_project_cents),
+            CHECK (status = 'draft' OR status = 'withdrawn'
+                   OR submitted_on IS NOT NULL),
+            CHECK (assessed_on IS NULL OR submitted_on IS NULL
+                   OR assessed_on >= submitted_on)
+        );
+        CREATE INDEX idx_grant_applications_programme
+            ON grant_applications (programme_id, status, code);
+        CREATE INDEX idx_grant_applications_production
+            ON grant_applications (production_id, status);
+
+        CREATE TABLE grant_awards (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            application_id INTEGER NOT NULL REFERENCES grant_applications (id),
+            awarded_cents INTEGER NOT NULL
+                CHECK (awarded_cents BETWEEN 1 AND 10000000000),
+            original_cents INTEGER NOT NULL
+                CHECK (original_cents BETWEEN 1 AND 10000000000),
+            match_required_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (match_required_cents BETWEEN 0 AND 10000000000),
+            match_bp INTEGER NOT NULL DEFAULT 0
+                CHECK (match_bp BETWEEN 0 AND 9000),
+            status TEXT NOT NULL DEFAULT 'offered'
+                CHECK (status IN ('offered', 'accepted', 'active', 'suspended',
+                                  'completed', 'closed', 'terminated',
+                                  'declined')),
+            awarded_on TEXT NOT NULL,
+            accept_by_on TEXT NOT NULL,
+            accepted_on TEXT,
+            starts_on TEXT NOT NULL,
+            ends_on TEXT NOT NULL,
+            closed_on TEXT,
+            status_on TEXT,
+            status_note TEXT NOT NULL DEFAULT '',
+            conditions_text TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (accept_by_on >= awarded_on),
+            CHECK (ends_on >= starts_on),
+            CHECK (accepted_on IS NULL OR accepted_on >= awarded_on),
+            CHECK (status NOT IN ('active', 'suspended', 'completed', 'closed')
+                   OR accepted_on IS NOT NULL)
+        );
+        CREATE INDEX idx_grant_awards_application
+            ON grant_awards (application_id, id);
+        CREATE INDEX idx_grant_awards_status
+            ON grant_awards (status, ends_on);
+
+        CREATE TABLE grant_conditions (
+            id INTEGER PRIMARY KEY,
+            award_id INTEGER NOT NULL REFERENCES grant_awards (id),
+            title TEXT NOT NULL,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('precedent', 'subsequent', 'reporting',
+                                'financial', 'other')),
+            due_on TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'met', 'waived', 'breached')),
+            decided_on TEXT,
+            decided_by TEXT NOT NULL DEFAULT '',
+            evidence TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (status = 'pending' OR decided_on IS NOT NULL),
+            CHECK (status <> 'met' OR evidence <> '')
+        );
+        CREATE INDEX idx_grant_conditions_award
+            ON grant_conditions (award_id, status, due_on);
+
+        CREATE TABLE grant_milestones (
+            id INTEGER PRIMARY KEY,
+            award_id INTEGER NOT NULL REFERENCES grant_awards (id),
+            code TEXT NOT NULL,
+            title TEXT NOT NULL,
+            due_on TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'achieved', 'missed', 'waived')),
+            decided_on TEXT,
+            decided_by TEXT NOT NULL DEFAULT '',
+            evidence TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            UNIQUE (award_id, code),
+            CHECK (status = 'pending' OR decided_on IS NOT NULL),
+            CHECK (status <> 'achieved' OR evidence <> '')
+        );
+        CREATE INDEX idx_grant_milestones_award
+            ON grant_milestones (award_id, status, due_on);
+
+        CREATE TABLE grant_tranches (
+            id INTEGER PRIMARY KEY,
+            award_id INTEGER NOT NULL REFERENCES grant_awards (id),
+            sequence INTEGER NOT NULL CHECK (sequence BETWEEN 1 AND 24),
+            label TEXT NOT NULL,
+            amount_cents INTEGER NOT NULL
+                CHECK (amount_cents BETWEEN 1 AND 10000000000),
+            share_bp INTEGER
+                CHECK (share_bp IS NULL OR share_bp BETWEEN 1 AND 10000),
+            milestone_id INTEGER REFERENCES grant_milestones (id),
+            status TEXT NOT NULL DEFAULT 'scheduled'
+                CHECK (status IN ('scheduled', 'claimed', 'paid', 'withheld',
+                                  'cancelled')),
+            claimed_on TEXT,
+            claimed_by TEXT NOT NULL DEFAULT '',
+            paid_on TEXT,
+            payment_reference TEXT NOT NULL DEFAULT '',
+            status_on TEXT,
+            status_note TEXT NOT NULL DEFAULT '',
+            UNIQUE (award_id, sequence),
+            CHECK (status NOT IN ('claimed', 'paid') OR claimed_on IS NOT NULL),
+            CHECK (status <> 'paid' OR paid_on IS NOT NULL),
+            CHECK (paid_on IS NULL OR claimed_on IS NULL OR paid_on >= claimed_on)
+        );
+        CREATE INDEX idx_grant_tranches_award
+            ON grant_tranches (award_id, sequence);
+        CREATE INDEX idx_grant_tranches_status
+            ON grant_tranches (status, award_id);
+
+        CREATE TABLE grant_spend (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            award_id INTEGER NOT NULL REFERENCES grant_awards (id),
+            spent_on TEXT NOT NULL,
+            amount_cents INTEGER NOT NULL
+                CHECK (amount_cents BETWEEN 1 AND 10000000000),
+            category TEXT NOT NULL
+                CHECK (category IN ('artistic', 'production', 'staffing',
+                                    'access', 'marketing', 'capital',
+                                    'overhead', 'other')),
+            description TEXT NOT NULL DEFAULT '',
+            evidence_reference TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'submitted'
+                CHECK (status IN ('submitted', 'verified', 'rejected')),
+            submitted_by TEXT NOT NULL,
+            decided_on TEXT,
+            decided_by TEXT NOT NULL DEFAULT '',
+            decision_note TEXT NOT NULL DEFAULT '',
+            CHECK (status = 'submitted'
+                   OR (decided_on IS NOT NULL AND decided_by <> '')),
+            CHECK (decided_on IS NULL OR decided_on >= spent_on)
+        );
+        CREATE INDEX idx_grant_spend_award
+            ON grant_spend (award_id, status, spent_on);
+
+        CREATE TABLE grant_match_contributions (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            award_id INTEGER NOT NULL REFERENCES grant_awards (id),
+            source TEXT NOT NULL,
+            kind TEXT NOT NULL CHECK (kind IN ('cash', 'in_kind')),
+            amount_cents INTEGER NOT NULL
+                CHECK (amount_cents BETWEEN 1 AND 10000000000),
+            pledged_on TEXT NOT NULL,
+            received_on TEXT,
+            verified_on TEXT,
+            status TEXT NOT NULL DEFAULT 'pledged'
+                CHECK (status IN ('pledged', 'received', 'verified', 'rejected')),
+            submitted_by TEXT NOT NULL,
+            decided_on TEXT,
+            decided_by TEXT NOT NULL DEFAULT '',
+            decision_note TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (received_on IS NULL OR received_on >= pledged_on),
+            CHECK (verified_on IS NULL OR received_on IS NULL
+                   OR verified_on >= received_on),
+            CHECK (status <> 'verified' OR verified_on IS NOT NULL)
+        );
+        CREATE INDEX idx_grant_match_award
+            ON grant_match_contributions (award_id, status, kind);
+
+        CREATE TABLE grant_reports (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            award_id INTEGER NOT NULL REFERENCES grant_awards (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('interim', 'final', 'financial', 'audience',
+                                'evaluation', 'other')),
+            due_on TEXT NOT NULL,
+            period_starts_on TEXT,
+            period_ends_on TEXT,
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'submitted', 'accepted',
+                                  'returned')),
+            submitted_on TEXT,
+            submitted_by TEXT NOT NULL DEFAULT '',
+            late_days INTEGER NOT NULL DEFAULT 0 CHECK (late_days >= 0),
+            decided_on TEXT,
+            decided_by TEXT NOT NULL DEFAULT '',
+            decision_note TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (period_ends_on IS NULL OR period_starts_on IS NULL
+                   OR period_ends_on >= period_starts_on),
+            CHECK (status NOT IN ('submitted', 'accepted', 'returned')
+                   OR submitted_on IS NOT NULL),
+            CHECK (decided_on IS NULL OR submitted_on IS NULL
+                   OR decided_on >= submitted_on)
+        );
+        CREATE INDEX idx_grant_reports_award
+            ON grant_reports (award_id, status, due_on);
+        CREATE INDEX idx_grant_reports_due
+            ON grant_reports (status, due_on);
+
+        CREATE TABLE grant_variations (
+            id INTEGER PRIMARY KEY,
+            award_id INTEGER NOT NULL REFERENCES grant_awards (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('amount', 'dates', 'scope', 'match_rate')),
+            status TEXT NOT NULL DEFAULT 'requested'
+                CHECK (status IN ('requested', 'approved', 'rejected')),
+            requested_on TEXT NOT NULL,
+            requested_by TEXT NOT NULL,
+            reason TEXT NOT NULL,
+            old_amount_cents INTEGER NOT NULL,
+            new_amount_cents INTEGER
+                CHECK (new_amount_cents IS NULL
+                       OR new_amount_cents BETWEEN 1 AND 10000000000),
+            old_ends_on TEXT NOT NULL,
+            new_ends_on TEXT,
+            old_match_bp INTEGER NOT NULL,
+            new_match_bp INTEGER
+                CHECK (new_match_bp IS NULL OR new_match_bp BETWEEN 0 AND 9000),
+            scope_note TEXT NOT NULL DEFAULT '',
+            decided_on TEXT,
+            decided_by TEXT NOT NULL DEFAULT '',
+            decision_note TEXT NOT NULL DEFAULT '',
+            CHECK (kind <> 'amount' OR new_amount_cents IS NOT NULL),
+            CHECK (kind <> 'dates' OR new_ends_on IS NOT NULL),
+            CHECK (kind <> 'match_rate' OR new_match_bp IS NOT NULL),
+            CHECK (status = 'requested' OR decided_on IS NOT NULL)
+        );
+        CREATE INDEX idx_grant_variations_award
+            ON grant_variations (award_id, status, requested_on);
+
+        CREATE TABLE grant_clawbacks (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            award_id INTEGER NOT NULL REFERENCES grant_awards (id),
+            amount_cents INTEGER NOT NULL
+                CHECK (amount_cents BETWEEN 1 AND 10000000000),
+            reason TEXT NOT NULL
+                CHECK (reason IN ('underspend', 'breach', 'ineligible_spend',
+                                  'duplicate_funding', 'other')),
+            status TEXT NOT NULL DEFAULT 'demanded'
+                CHECK (status IN ('demanded', 'part_paid', 'paid', 'waived',
+                                  'written_off')),
+            demanded_on TEXT NOT NULL,
+            due_on TEXT NOT NULL,
+            demanded_by TEXT NOT NULL,
+            settled_on TEXT,
+            decision_note TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (due_on >= demanded_on),
+            CHECK (status IN ('demanded', 'part_paid') OR settled_on IS NOT NULL)
+        );
+        CREATE INDEX idx_grant_clawbacks_award
+            ON grant_clawbacks (award_id, status, due_on);
+
+        CREATE TABLE grant_clawback_payments (
+            id INTEGER PRIMARY KEY,
+            clawback_id INTEGER NOT NULL REFERENCES grant_clawbacks (id),
+            amount_cents INTEGER NOT NULL
+                CHECK (amount_cents BETWEEN 1 AND 10000000000),
+            paid_on TEXT NOT NULL,
+            reference TEXT NOT NULL DEFAULT '',
+            recorded_by TEXT NOT NULL
+        );
+        CREATE INDEX idx_grant_clawback_payments_clawback
+            ON grant_clawback_payments (clawback_id, paid_on);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]

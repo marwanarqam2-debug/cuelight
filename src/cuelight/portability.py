@@ -299,6 +299,19 @@ EXPORT_TABLES: tuple[str, ...] = (
     "volunteer_signups",
     "volunteer_expense_claims",
     "volunteer_milestones",
+    "grant_funders",
+    "grant_programmes",
+    "grant_applications",
+    "grant_awards",
+    "grant_conditions",
+    "grant_milestones",
+    "grant_tranches",
+    "grant_spend",
+    "grant_match_contributions",
+    "grant_reports",
+    "grant_variations",
+    "grant_clawbacks",
+    "grant_clawback_payments",
 )
 
 
