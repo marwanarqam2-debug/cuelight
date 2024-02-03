@@ -2,6 +2,33 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.56.0
+
+- Grants and funding agreements: funders run programmes with
+  deadlines, award bands, a minimum assessment score and a
+  match-funding rate. Application eligibility is exact integer-cent
+  arithmetic (required match is the ceiling of the match share of
+  the total project cost; request plus pledged match must not
+  over-fund the project), submission is gated on the programme
+  being open and in deadline, and only a fund recommendation at or
+  above the minimum score shortlists an application for award.
+- Awards are offered, accepted by their accept-by date, then active,
+  with the match requirement rescaled to the amount awarded.
+  Conditions (a breach suspends the award) and milestones gate
+  tranches, which split the award exactly by largest remainder.
+  Drawdown needs the milestone achieved, precedent conditions met,
+  no overdue report, verified evidenced spend covering the
+  cumulative drawdown, and verified match keeping pace (in-kind
+  capped at half the requirement); spend and match are verified by
+  a different actor than the submitter.
+- Reporting obligations with late-day recording block drawdown
+  while overdue. Variations (amount, dates, scope, match rate) are
+  decided one at a time and rescale unclaimed tranches and the
+  match requirement. Clawback demands repayment of paid money in
+  instalments, waivable or written off; closure needs the final
+  report accepted, clawback settled and unspent paid money covered.
+  Pipeline, portfolio, obligations and per-funder reports.
+
 ## 0.55.0
 
 - Volunteer programme: a register distinct from paid staff and FOH,
