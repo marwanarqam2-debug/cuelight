@@ -105,6 +105,7 @@ command for machine-readable output.
 | `licensing` | premises licences, conditions, renewals, compliance gate |
 | `insurance` | policies, premium instalments, claims, cover gate |
 | `volunteer` | volunteer register, onboarding, shifts, expenses |
+| `grant` | funders, programmes, applications, awards, tranches, clawback |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -148,7 +149,8 @@ and [docs/hire.md](docs/hire.md) for venue hire, and
 [docs/archive.md](docs/archive.md) for the production archive, and
 [docs/licensing.md](docs/licensing.md) for venue licensing, and
 [docs/insurance.md](docs/insurance.md) for insurance and claims, and
-[docs/volunteers.md](docs/volunteers.md) for the volunteer programme.
+[docs/volunteers.md](docs/volunteers.md) for the volunteer programme, and
+[docs/grants.md](docs/grants.md) for grants and funding agreements.
 
 ## Development
 
