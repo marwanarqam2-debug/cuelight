@@ -312,6 +312,13 @@ EXPORT_TABLES: tuple[str, ...] = (
     "grant_variations",
     "grant_clawbacks",
     "grant_clawback_payments",
+    "sponsor_licences",
+    "immigration_applications",
+    "certificates_of_sponsorship",
+    "immigration_dependants",
+    "immigration_fees",
+    "right_to_work_checks",
+    "immigration_events",
 )
 
 

@@ -5845,6 +5845,205 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON grant_clawback_payments (clawback_id, paid_on);
         """,
     ),
+    (
+        56,
+        """
+        CREATE TABLE sponsor_licences (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            holder_name TEXT NOT NULL,
+            licence_number TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'applied'
+                CHECK (status IN ('applied', 'active', 'suspended', 'revoked',
+                                  'expired')),
+            rating TEXT CHECK (rating IS NULL OR rating IN ('A', 'B')),
+            issued_on TEXT,
+            expires_on TEXT,
+            allocation_total INTEGER NOT NULL DEFAULT 0
+                CHECK (allocation_total BETWEEN 0 AND 10000),
+            authorising_officer TEXT NOT NULL DEFAULT '',
+            status_on TEXT,
+            status_note TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+                DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK (expires_on IS NULL OR issued_on IS NULL
+                   OR expires_on > issued_on),
+            CHECK (status <> 'active'
+                   OR (licence_number <> '' AND issued_on IS NOT NULL
+                       AND expires_on IS NOT NULL AND rating IS NOT NULL))
+        );
+        CREATE UNIQUE INDEX idx_sponsor_licences_number
+            ON sponsor_licences (licence_number) WHERE licence_number <> '';
+        CREATE INDEX idx_sponsor_licences_status
+            ON sponsor_licences (status, expires_on);
+
+        CREATE TABLE immigration_applications (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            production_id INTEGER REFERENCES productions (id),
+            licence_id INTEGER REFERENCES sponsor_licences (id),
+            certificate_id INTEGER,
+            route TEXT NOT NULL
+                CHECK (route IN ('creative_worker', 'skilled_worker',
+                                 'global_talent', 'permitted_paid_engagement',
+                                 'student', 'other')),
+            job_title TEXT NOT NULL DEFAULT '',
+            salary_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (salary_cents BETWEEN 0 AND 10000000000),
+            engagement_starts_on TEXT NOT NULL,
+            engagement_ends_on TEXT NOT NULL,
+            passport_country TEXT NOT NULL DEFAULT '',
+            passport_expires_on TEXT,
+            in_country INTEGER NOT NULL DEFAULT 0 CHECK (in_country IN (0, 1)),
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'ready', 'submitted', 'biometrics',
+                                  'granted', 'refused', 'appeal', 'withdrawn',
+                                  'curtailed', 'expired')),
+            submitted_on TEXT,
+            submitted_by TEXT NOT NULL DEFAULT '',
+            biometrics_on TEXT,
+            decided_on TEXT,
+            decision_note TEXT NOT NULL DEFAULT '',
+            valid_from TEXT,
+            valid_until TEXT,
+            conditions_text TEXT NOT NULL DEFAULT '',
+            refusal_reasons TEXT NOT NULL DEFAULT '',
+            appeal_by_on TEXT,
+            appeal_on TEXT,
+            appeal_grounds TEXT NOT NULL DEFAULT '',
+            appeal_outcome TEXT
+                CHECK (appeal_outcome IS NULL
+                       OR appeal_outcome IN ('allowed', 'dismissed', 'withdrawn')),
+            appeal_decided_on TEXT,
+            entered_on TEXT,
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (engagement_ends_on >= engagement_starts_on),
+            CHECK (valid_until IS NULL OR valid_from IS NULL
+                   OR valid_until >= valid_from),
+            CHECK (status NOT IN ('submitted', 'biometrics', 'granted', 'refused',
+                                  'appeal', 'curtailed', 'expired')
+                   OR submitted_on IS NOT NULL),
+            CHECK (status NOT IN ('granted', 'curtailed', 'expired')
+                   OR (valid_from IS NOT NULL AND valid_until IS NOT NULL)),
+            CHECK (route NOT IN ('creative_worker', 'skilled_worker')
+                   OR licence_id IS NOT NULL)
+        );
+        CREATE INDEX idx_immigration_applications_person
+            ON immigration_applications (person_id, status, engagement_starts_on);
+        CREATE INDEX idx_immigration_applications_production
+            ON immigration_applications (production_id, status);
+        CREATE INDEX idx_immigration_applications_status
+            ON immigration_applications (status, valid_until);
+
+        CREATE TABLE certificates_of_sponsorship (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            reference TEXT NOT NULL UNIQUE,
+            licence_id INTEGER NOT NULL REFERENCES sponsor_licences (id),
+            application_id INTEGER NOT NULL
+                REFERENCES immigration_applications (id),
+            status TEXT NOT NULL DEFAULT 'assigned'
+                CHECK (status IN ('assigned', 'used', 'withdrawn', 'expired')),
+            assigned_on TEXT NOT NULL,
+            valid_until TEXT NOT NULL,
+            decided_on TEXT,
+            decision_note TEXT NOT NULL DEFAULT '',
+            CHECK (valid_until >= assigned_on)
+        );
+        CREATE INDEX idx_certificates_licence
+            ON certificates_of_sponsorship (licence_id, status);
+        CREATE INDEX idx_certificates_application
+            ON certificates_of_sponsorship (application_id, status);
+
+        CREATE TABLE immigration_dependants (
+            id INTEGER PRIMARY KEY,
+            application_id INTEGER NOT NULL
+                REFERENCES immigration_applications (id),
+            full_name TEXT NOT NULL,
+            relation TEXT NOT NULL
+                CHECK (relation IN ('spouse', 'partner', 'child', 'other')),
+            date_of_birth TEXT NOT NULL,
+            passport_expires_on TEXT,
+            status TEXT NOT NULL DEFAULT 'included'
+                CHECK (status IN ('included', 'granted', 'refused', 'withdrawn')),
+            decided_on TEXT
+        );
+        CREATE INDEX idx_immigration_dependants_application
+            ON immigration_dependants (application_id, status);
+
+        CREATE TABLE immigration_fees (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            application_id INTEGER NOT NULL
+                REFERENCES immigration_applications (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('application_fee', 'health_surcharge',
+                                'dependant_fee', 'dependant_surcharge',
+                                'priority', 'other')),
+            amount_cents INTEGER NOT NULL
+                CHECK (amount_cents BETWEEN 1 AND 10000000000),
+            status TEXT NOT NULL DEFAULT 'due'
+                CHECK (status IN ('due', 'paid', 'refund_pending', 'refunded',
+                                  'waived')),
+            due_on TEXT NOT NULL,
+            paid_on TEXT,
+            decided_on TEXT,
+            reference TEXT NOT NULL DEFAULT '',
+            decision_note TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (status <> 'paid' OR paid_on IS NOT NULL),
+            CHECK (paid_on IS NULL OR paid_on >= due_on)
+        );
+        CREATE INDEX idx_immigration_fees_application
+            ON immigration_fees (application_id, status, kind);
+
+        CREATE TABLE right_to_work_checks (
+            id INTEGER PRIMARY KEY,
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            application_id INTEGER REFERENCES immigration_applications (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('online_share_code', 'manual_document',
+                                'employer_checking_service')),
+            outcome TEXT NOT NULL
+                CHECK (outcome IN ('clear', 'restricted', 'failed')),
+            checked_on TEXT NOT NULL,
+            checked_by TEXT NOT NULL,
+            permission_until TEXT,
+            follow_up_on TEXT,
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (outcome <> 'clear' OR permission_until IS NOT NULL),
+            CHECK (permission_until IS NULL OR permission_until >= checked_on),
+            CHECK (follow_up_on IS NULL OR permission_until IS NULL
+                   OR follow_up_on <= permission_until)
+        );
+        CREATE INDEX idx_rtw_checks_person
+            ON right_to_work_checks (person_id, outcome, permission_until);
+
+        CREATE TABLE immigration_events (
+            id INTEGER PRIMARY KEY,
+            application_id INTEGER REFERENCES immigration_applications (id),
+            licence_id INTEGER REFERENCES sponsor_licences (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('arrival', 'no_show', 'change_of_circumstances',
+                                'absence', 'early_termination', 'address_change')),
+            occurred_on TEXT NOT NULL,
+            due_on TEXT NOT NULL,
+            reported_on TEXT,
+            reported_by TEXT NOT NULL DEFAULT '',
+            late_days INTEGER NOT NULL DEFAULT 0 CHECK (late_days >= 0),
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK ((application_id IS NULL) <> (licence_id IS NULL)),
+            CHECK (due_on >= occurred_on),
+            CHECK (reported_on IS NULL OR reported_on >= occurred_on)
+        );
+        CREATE INDEX idx_immigration_events_due
+            ON immigration_events (reported_on, due_on);
+        CREATE INDEX idx_immigration_events_application
+            ON immigration_events (application_id, due_on);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
