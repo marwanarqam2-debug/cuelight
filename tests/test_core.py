@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from cuelight import audit
-from cuelight.db import SCHEMA_VERSION, connect, current_version
+from cuelight.db import MIGRATIONS, SCHEMA_VERSION, connect, current_version, migrate
 from cuelight.errors import ValidationError
 from cuelight.render import key_values, table
 from cuelight.validation import (
@@ -95,6 +95,36 @@ def test_database_file_permissions_and_migration(tmp_path: Path) -> None:
         assert current_version(conn) == SCHEMA_VERSION
     finally:
         conn.close()
+
+
+def test_fresh_database_matches_stepwise_upgrade(tmp_path: Path) -> None:
+    # A fresh database applies every migration in one transaction; an
+    # existing one upgrades step by step. Both must land on the exact
+    # same schema, or the fast path would silently drift from upgrades.
+    fresh = connect(tmp_path / "fresh.db")
+    try:
+        fresh_schema = fresh.execute(
+            "SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name"
+        ).fetchall()
+    finally:
+        fresh.close()
+    stepped = sqlite3.connect(tmp_path / "stepped.db", isolation_level=None)
+    stepped.row_factory = sqlite3.Row
+    try:
+        for number, script in MIGRATIONS:
+            stamp = (
+                "INSERT INTO schema_meta (key, value) "
+                f"VALUES ('schema_version', '{number}') "
+                "ON CONFLICT (key) DO UPDATE SET value = excluded.value;"
+            )
+            stepped.executescript(f"BEGIN IMMEDIATE;\n{script}\n{stamp}\nCOMMIT;")
+        assert migrate(stepped) == SCHEMA_VERSION
+        stepped_schema = stepped.execute(
+            "SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name"
+        ).fetchall()
+    finally:
+        stepped.close()
+    assert [tuple(row) for row in fresh_schema] == [tuple(row) for row in stepped_schema]
 
 
 def test_audit_trail(conn: sqlite3.Connection) -> None:

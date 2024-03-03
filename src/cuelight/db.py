@@ -6097,6 +6097,25 @@ def migrate(conn: sqlite3.Connection) -> int:
             f"database schema {version} is newer than this build ({SCHEMA_VERSION})",
             code="schema_too_new",
         )
+    if version == 0 and MIGRATIONS:
+        # A fresh database has no intermediate state worth preserving, so
+        # every migration lands in one transaction: one fsync instead of
+        # one per migration, and a failure leaves no half-built schema.
+        # Upgrades of an existing database keep the per-migration path
+        # below, so each step still commits (and can be resumed) alone.
+        body = "\n".join(script for _number, script in MIGRATIONS)
+        stamp = (
+            "INSERT INTO schema_meta (key, value) "
+            f"VALUES ('schema_version', '{SCHEMA_VERSION}') "
+            "ON CONFLICT (key) DO UPDATE SET value = excluded.value;"
+        )
+        try:
+            conn.executescript(f"BEGIN IMMEDIATE;\n{body}\n{stamp}\nCOMMIT;")
+        except BaseException:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK")
+            raise
+        return SCHEMA_VERSION
     for number, script in MIGRATIONS:
         if number <= version:
             continue
