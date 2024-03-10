@@ -6044,6 +6044,277 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON immigration_events (application_id, due_on);
         """,
     ),
+    (
+        57,
+        """
+        CREATE TABLE data_processors (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            vendor TEXT NOT NULL,
+            service TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'prospect'
+                CHECK (status IN ('prospect', 'active', 'suspended', 'retired')),
+            dpa_status TEXT NOT NULL DEFAULT 'none'
+                CHECK (dpa_status IN ('none', 'sent', 'signed', 'expired')),
+            dpa_sent_on TEXT,
+            dpa_signed_on TEXT,
+            dpa_expires_on TEXT,
+            sub_processors INTEGER NOT NULL DEFAULT 0
+                CHECK (sub_processors BETWEEN 0 AND 10000),
+            review_due_on TEXT,
+            last_reviewed_on TEXT,
+            country TEXT NOT NULL DEFAULT 'GB',
+            transfer_mechanism TEXT NOT NULL DEFAULT 'none'
+                CHECK (transfer_mechanism IN
+                    ('none', 'adequacy', 'scc', 'derogation')),
+            status_on TEXT,
+            status_note TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (dpa_status <> 'signed'
+                   OR (dpa_signed_on IS NOT NULL AND dpa_expires_on IS NOT NULL
+                       AND dpa_expires_on > dpa_signed_on)),
+            CHECK (status <> 'active' OR dpa_status = 'signed')
+        );
+        CREATE INDEX idx_data_processors_status
+            ON data_processors (status, dpa_expires_on);
+        CREATE INDEX idx_data_processors_review
+            ON data_processors (status, review_due_on);
+
+        CREATE TABLE processing_activities (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            purpose TEXT NOT NULL,
+            lawful_basis TEXT NOT NULL
+                CHECK (lawful_basis IN ('consent', 'contract',
+                    'legal_obligation', 'vital_interests', 'public_task',
+                    'legitimate_interests')),
+            data_categories TEXT NOT NULL DEFAULT '',
+            special_category INTEGER NOT NULL DEFAULT 0
+                CHECK (special_category IN (0, 1)),
+            large_scale INTEGER NOT NULL DEFAULT 0
+                CHECK (large_scale IN (0, 1)),
+            retention_months INTEGER NOT NULL
+                CHECK (retention_months BETWEEN 1 AND 1200),
+            owner TEXT NOT NULL,
+            processor_id INTEGER REFERENCES data_processors (id),
+            consent_purpose TEXT
+                CHECK (consent_purpose IS NULL OR consent_purpose IN
+                    ('marketing_email', 'marketing_sms', 'marketing_post',
+                     'photo_use', 'research')),
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'active', 'retired')),
+            activated_on TEXT,
+            retired_on TEXT,
+            status_note TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (lawful_basis <> 'consent' OR consent_purpose IS NOT NULL),
+            CHECK (status <> 'active' OR activated_on IS NOT NULL),
+            CHECK (status <> 'retired' OR retired_on IS NOT NULL)
+        );
+        CREATE INDEX idx_processing_activities_status
+            ON processing_activities (status, lawful_basis);
+        CREATE INDEX idx_processing_activities_processor
+            ON processing_activities (processor_id, status);
+
+        CREATE TABLE privacy_dpias (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            activity_id INTEGER NOT NULL REFERENCES processing_activities (id),
+            author TEXT NOT NULL,
+            risk_level TEXT NOT NULL DEFAULT 'medium'
+                CHECK (risk_level IN ('low', 'medium', 'high')),
+            mitigations TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'submitted', 'approved', 'rejected')),
+            submitted_on TEXT,
+            decided_on TEXT,
+            approver TEXT NOT NULL DEFAULT '',
+            decision_note TEXT NOT NULL DEFAULT '',
+            review_due_on TEXT,
+            CHECK (status = 'draft' OR submitted_on IS NOT NULL),
+            CHECK (status NOT IN ('approved', 'rejected')
+                   OR (decided_on IS NOT NULL AND approver <> '')),
+            CHECK (status <> 'approved' OR review_due_on IS NOT NULL),
+            CHECK (status <> 'rejected' OR decision_note <> '')
+        );
+        CREATE INDEX idx_privacy_dpias_activity
+            ON privacy_dpias (activity_id, status, review_due_on);
+
+        CREATE TABLE privacy_consents (
+            id INTEGER PRIMARY KEY,
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            purpose TEXT NOT NULL
+                CHECK (purpose IN ('marketing_email', 'marketing_sms',
+                    'marketing_post', 'photo_use', 'research')),
+            status TEXT NOT NULL DEFAULT 'granted'
+                CHECK (status IN ('granted', 'withdrawn', 'superseded')),
+            source TEXT NOT NULL,
+            captured_on TEXT NOT NULL,
+            withdrawn_on TEXT,
+            withdrawal_note TEXT NOT NULL DEFAULT '',
+            CHECK (status <> 'withdrawn' OR withdrawn_on IS NOT NULL),
+            CHECK (withdrawn_on IS NULL OR withdrawn_on >= captured_on)
+        );
+        CREATE UNIQUE INDEX idx_privacy_consents_live
+            ON privacy_consents (person_id, purpose) WHERE status = 'granted';
+        CREATE INDEX idx_privacy_consents_person
+            ON privacy_consents (person_id, purpose, captured_on);
+        CREATE INDEX idx_privacy_consents_purpose
+            ON privacy_consents (purpose, status);
+
+        CREATE TABLE suppression_entries (
+            id INTEGER PRIMARY KEY,
+            channel TEXT NOT NULL
+                CHECK (channel IN ('email', 'sms', 'post')),
+            value TEXT NOT NULL,
+            reason TEXT NOT NULL
+                CHECK (reason IN ('opt_out', 'complaint', 'deceased',
+                                  'gone_away', 'legal')),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'lifted')),
+            added_on TEXT NOT NULL,
+            lifted_on TEXT,
+            lift_note TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (status <> 'lifted'
+                   OR (lifted_on IS NOT NULL AND lift_note <> '')),
+            CHECK (lifted_on IS NULL OR lifted_on >= added_on)
+        );
+        CREATE UNIQUE INDEX idx_suppression_live
+            ON suppression_entries (channel, value) WHERE status = 'active';
+        CREATE INDEX idx_suppression_channel
+            ON suppression_entries (channel, status, added_on);
+
+        CREATE TABLE subject_requests (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('access', 'erasure', 'rectification',
+                    'portability', 'restriction', 'objection')),
+            status TEXT NOT NULL DEFAULT 'received'
+                CHECK (status IN ('received', 'verifying', 'in_progress',
+                    'fulfilled', 'refused', 'withdrawn')),
+            received_on TEXT NOT NULL,
+            due_on TEXT NOT NULL,
+            identity_verified_on TEXT,
+            identity_method TEXT NOT NULL DEFAULT '',
+            extended_on TEXT,
+            extension_reason TEXT NOT NULL DEFAULT '',
+            hold_reason TEXT NOT NULL DEFAULT '',
+            fee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (fee_cents BETWEEN 0 AND 10000000000),
+            fee_waived INTEGER NOT NULL DEFAULT 0
+                CHECK (fee_waived IN (0, 1)),
+            fee_paid_on TEXT,
+            response_summary TEXT NOT NULL DEFAULT '',
+            records_affected INTEGER NOT NULL DEFAULT 0
+                CHECK (records_affected BETWEEN 0 AND 100000000),
+            refusal_grounds TEXT NOT NULL DEFAULT '',
+            closed_on TEXT,
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (due_on >= received_on),
+            CHECK (identity_verified_on IS NULL
+                   OR identity_verified_on >= received_on),
+            CHECK (extended_on IS NULL OR extension_reason <> ''),
+            CHECK (status <> 'fulfilled'
+                   OR (closed_on IS NOT NULL AND response_summary <> ''
+                       AND identity_verified_on IS NOT NULL)),
+            CHECK (status <> 'refused'
+                   OR (closed_on IS NOT NULL AND refusal_grounds <> ''))
+        );
+        CREATE INDEX idx_subject_requests_due
+            ON subject_requests (status, due_on);
+        CREATE INDEX idx_subject_requests_person
+            ON subject_requests (person_id, kind, received_on);
+
+        CREATE TABLE legal_holds (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            person_id INTEGER REFERENCES people (id),
+            activity_id INTEGER REFERENCES processing_activities (id),
+            reason TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'released')),
+            placed_on TEXT NOT NULL,
+            placed_by TEXT NOT NULL,
+            released_on TEXT,
+            release_note TEXT NOT NULL DEFAULT '',
+            CHECK ((person_id IS NULL) <> (activity_id IS NULL)),
+            CHECK (status <> 'released'
+                   OR (released_on IS NOT NULL AND release_note <> '')),
+            CHECK (released_on IS NULL OR released_on >= placed_on)
+        );
+        CREATE INDEX idx_legal_holds_person
+            ON legal_holds (person_id, status);
+        CREATE INDEX idx_legal_holds_activity
+            ON legal_holds (activity_id, status);
+
+        CREATE TABLE disposal_reviews (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            activity_id INTEGER NOT NULL REFERENCES processing_activities (id),
+            period_label TEXT NOT NULL,
+            records_due INTEGER NOT NULL
+                CHECK (records_due BETWEEN 0 AND 100000000),
+            reviewed_on TEXT NOT NULL,
+            reviewer TEXT NOT NULL,
+            action TEXT NOT NULL
+                CHECK (action IN ('deleted', 'anonymised',
+                                  'retained_with_reason')),
+            reason TEXT NOT NULL DEFAULT '',
+            next_review_on TEXT,
+            notes TEXT NOT NULL DEFAULT '',
+            UNIQUE (activity_id, period_label),
+            CHECK (action <> 'retained_with_reason'
+                   OR (reason <> '' AND next_review_on IS NOT NULL
+                       AND next_review_on > reviewed_on))
+        );
+        CREATE INDEX idx_disposal_reviews_activity
+            ON disposal_reviews (activity_id, reviewed_on);
+        CREATE INDEX idx_disposal_reviews_next
+            ON disposal_reviews (next_review_on);
+
+        CREATE TABLE data_breaches (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            summary TEXT NOT NULL,
+            discovered_at TEXT NOT NULL,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('confidentiality', 'integrity',
+                                'availability')),
+            affected_count INTEGER NOT NULL DEFAULT 0
+                CHECK (affected_count BETWEEN 0 AND 100000000),
+            special_category INTEGER NOT NULL DEFAULT 0
+                CHECK (special_category IN (0, 1)),
+            risk TEXT NOT NULL DEFAULT 'medium'
+                CHECK (risk IN ('low', 'medium', 'high')),
+            regulator_deadline_at TEXT NOT NULL,
+            notified_regulator_at TEXT,
+            regulator_reference TEXT NOT NULL DEFAULT '',
+            subjects_notified_on TEXT,
+            contained_at TEXT,
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'contained', 'notified', 'closed')),
+            root_cause TEXT NOT NULL DEFAULT '',
+            lessons TEXT NOT NULL DEFAULT '',
+            closed_at TEXT,
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (regulator_deadline_at > discovered_at),
+            CHECK (notified_regulator_at IS NULL
+                   OR notified_regulator_at >= discovered_at),
+            CHECK (contained_at IS NULL OR contained_at >= discovered_at),
+            CHECK (status <> 'closed'
+                   OR (closed_at IS NOT NULL AND root_cause <> ''
+                       AND lessons <> '' AND contained_at IS NOT NULL)),
+            CHECK (status <> 'closed' OR risk <> 'high'
+                   OR subjects_notified_on IS NOT NULL)
+        );
+        CREATE INDEX idx_data_breaches_status
+            ON data_breaches (status, regulator_deadline_at);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]

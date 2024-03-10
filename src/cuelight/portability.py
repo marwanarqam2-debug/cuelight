@@ -319,6 +319,15 @@ EXPORT_TABLES: tuple[str, ...] = (
     "immigration_fees",
     "right_to_work_checks",
     "immigration_events",
+    "data_processors",
+    "processing_activities",
+    "privacy_dpias",
+    "privacy_consents",
+    "suppression_entries",
+    "subject_requests",
+    "legal_holds",
+    "disposal_reviews",
+    "data_breaches",
 )
 
 
