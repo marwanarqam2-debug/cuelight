@@ -2,6 +2,35 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.57.0
+
+- Artist immigration and work permits: sponsor licences with a
+  rating and a finite certificate-of-sponsorship allocation
+  (assigning consumes it, withdrawing an unused certificate returns
+  it, an expired certificate is spent). Visa applications tie a
+  person to a production and engagement window by route, one live
+  case per person per overlapping engagement, with dependants
+  (child dependants under eighteen) riding on the main application.
+- Fees are quoted from the route: application fee plus the health
+  surcharge per started six-month block of validity, per person;
+  the surcharge is refundable on refusal or withdrawal, the
+  application fee never. Submission is gated on an active licence,
+  an in-date certificate, the route salary floor, passport validity
+  six months past the engagement, and fees paid or waived.
+- Decisions grant a validity window whose coverage gaps against the
+  engagement are reported, or refuse with an appeal deadline
+  (fourteen days in country, twenty-eight out); an allowed appeal
+  returns the case for a fresh decision. Right-to-work checks with
+  permission expiry and follow-up dates back a cover check for a
+  person and window; sponsor reporting events fall due ten days
+  after they happen. Curtailment, arrival recording, expiry sweep,
+  and horizon/pipeline/costs/allocation reports.
+- A fresh database now applies every migration in a single
+  transaction instead of one transaction per migration, so first
+  creation is one fsync and a failure leaves no half-built schema;
+  upgrades of an existing database still commit step by step. A
+  test pins the fresh and stepwise schemas identical.
+
 ## 0.56.0
 
 - Grants and funding agreements: funders run programmes with
