@@ -2,6 +2,41 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.58.0
+
+- Privacy and data-protection governance: data processors under a
+  data-processing agreement (none/sent/signed/expired; no activation
+  without a signed, unexpired DPA, and a transfer mechanism --
+  adequacy, standard clauses or derogation -- when processing
+  happens abroad; expiring a DPA suspends an active processor) and
+  processing activities with a lawful basis, data categories and
+  retention in months. Activation gates, re-evaluated by the
+  register report so ageing approvals surface: a linked processor
+  active with a live DPA, an approved in-date DPIA for
+  special-category or large-scale processing, and a named consent
+  purpose on the consent basis. Retention due dates clamp to the
+  end of a shorter month.
+- DPIAs with author/approver separation and a twelve-month review
+  date; consents with one live grant per person and purpose
+  (refresh supersedes, withdrawal keeps history, twenty-four-month
+  staleness) and suppression entries that beat any consent, with
+  deceased/legal entries unliftable. `can-contact` answers the
+  combined question with reasons.
+- Subject requests due thirty days after receipt, extendable once
+  by sixty days before the due date with a reason, identity
+  verification before work or fulfilment, erasure blocked by legal
+  holds or a recorded retention obligation, and a fee only for
+  manifestly unfounded or repeat requests. Legal holds scope to a
+  person or an activity; disposal reviews refuse deletion under a
+  hold and require a reason plus a next review within twelve
+  months to retain.
+- Data breaches on a computed seventy-two-hour regulator clock:
+  lateness derived from the notification time, subjects told before
+  a high-risk breach closes, root cause and lessons required.
+  Reports: activity register with failing gates, overdue requests,
+  breach clock, consent summary, processor/DPA horizon, and
+  retention/disposal due.
+
 ## 0.57.0
 
 - Artist immigration and work permits: sponsor licences with a
