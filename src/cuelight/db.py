@@ -6315,6 +6315,239 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON data_breaches (status, regulator_deadline_at);
         """,
     ),
+    (
+        58,
+        """
+        CREATE TABLE armoury_stores (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            venue_id INTEGER REFERENCES venues (id),
+            capacity INTEGER NOT NULL DEFAULT 20
+                CHECK (capacity BETWEEN 1 AND 10000),
+            location TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'quarantined', 'closed')),
+            last_inspected_on TEXT,
+            inspection_due_on TEXT,
+            status_on TEXT,
+            status_note TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (status <> 'closed'
+                   OR (status_on IS NOT NULL AND status_note <> ''))
+        );
+        CREATE INDEX idx_armoury_stores_status
+            ON armoury_stores (status, inspection_due_on);
+        CREATE INDEX idx_armoury_stores_venue
+            ON armoury_stores (venue_id, status);
+
+        CREATE TABLE store_inspections (
+            id INTEGER PRIMARY KEY,
+            store_id INTEGER NOT NULL REFERENCES armoury_stores (id),
+            inspected_on TEXT NOT NULL,
+            inspector TEXT NOT NULL,
+            outcome TEXT NOT NULL CHECK (outcome IN ('pass', 'fail')),
+            findings TEXT NOT NULL DEFAULT '',
+            next_due_on TEXT,
+            CHECK (outcome <> 'fail' OR findings <> ''),
+            CHECK (outcome <> 'pass' OR next_due_on IS NOT NULL),
+            CHECK (next_due_on IS NULL OR next_due_on > inspected_on)
+        );
+        CREATE INDEX idx_store_inspections_store
+            ON store_inspections (store_id, inspected_on);
+
+        CREATE TABLE armourers (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            full_name TEXT NOT NULL,
+            person_id INTEGER REFERENCES people (id),
+            certificate_number TEXT NOT NULL UNIQUE,
+            certificate_kind TEXT NOT NULL DEFAULT 'stage_armourer'
+                CHECK (certificate_kind IN ('stage_armourer', 'firearms',
+                                            'pyrotechnics', 'other')),
+            issued_on TEXT NOT NULL,
+            expires_on TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'suspended', 'revoked')),
+            status_on TEXT,
+            status_note TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (expires_on > issued_on),
+            CHECK (status = 'active' OR status_note <> '')
+        );
+        CREATE INDEX idx_armourers_status
+            ON armourers (status, expires_on);
+        CREATE INDEX idx_armourers_person
+            ON armourers (person_id, status);
+
+        CREATE TABLE stage_weapons (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('blank_pistol', 'blank_revolver', 'blank_rifle',
+                                'blank_shotgun', 'edged', 'deactivated', 'other')),
+            store_id INTEGER NOT NULL REFERENCES armoury_stores (id),
+            serial_number TEXT NOT NULL UNIQUE,
+            licence_number TEXT NOT NULL DEFAULT '',
+            make_model TEXT NOT NULL DEFAULT '',
+            calibre TEXT NOT NULL DEFAULT '',
+            acquired_on TEXT,
+            proof_due_on TEXT,
+            purchase_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (purchase_cents BETWEEN 0 AND 10000000000),
+            status TEXT NOT NULL DEFAULT 'in_store'
+                CHECK (status IN ('in_store', 'issued', 'quarantined',
+                                  'maintenance', 'decommissioned', 'lost')),
+            status_on TEXT,
+            status_note TEXT NOT NULL DEFAULT '',
+            last_maintained_on TEXT,
+            decommissioned_on TEXT,
+            decommission_method TEXT
+                CHECK (decommission_method IS NULL OR decommission_method IN
+                    ('destroyed', 'deactivated', 'surrendered', 'sold_licensed')),
+            decommission_certificate TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (kind NOT IN ('blank_pistol', 'blank_revolver', 'blank_rifle',
+                                'blank_shotgun') OR calibre <> ''),
+            CHECK (acquired_on IS NULL OR proof_due_on IS NULL
+                   OR proof_due_on >= acquired_on),
+            CHECK (status <> 'decommissioned'
+                   OR (decommissioned_on IS NOT NULL
+                       AND decommission_method IS NOT NULL
+                       AND decommission_certificate <> '')),
+            CHECK (status <> 'lost' OR status_note <> '')
+        );
+        CREATE INDEX idx_stage_weapons_store
+            ON stage_weapons (store_id, status);
+        CREATE INDEX idx_stage_weapons_status
+            ON stage_weapons (status, proof_due_on);
+        CREATE INDEX idx_stage_weapons_kind
+            ON stage_weapons (kind, status);
+
+        CREATE TABLE blank_lots (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            calibre TEXT NOT NULL,
+            quantity_received INTEGER NOT NULL
+                CHECK (quantity_received BETWEEN 1 AND 1000000),
+            written_off INTEGER NOT NULL DEFAULT 0
+                CHECK (written_off BETWEEN 0 AND 1000000),
+            supplier TEXT NOT NULL DEFAULT '',
+            received_on TEXT NOT NULL,
+            expires_on TEXT NOT NULL,
+            unit_cost_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (unit_cost_cents BETWEEN 0 AND 10000000000),
+            status TEXT NOT NULL DEFAULT 'in_stock'
+                CHECK (status IN ('in_stock', 'depleted', 'expired',
+                                  'quarantined')),
+            status_on TEXT,
+            status_note TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (expires_on > received_on),
+            CHECK (written_off <= quantity_received),
+            CHECK (status <> 'quarantined' OR status_note <> '')
+        );
+        CREATE INDEX idx_blank_lots_calibre
+            ON blank_lots (calibre, status, expires_on);
+        CREATE INDEX idx_blank_lots_status
+            ON blank_lots (status, expires_on);
+
+        CREATE TABLE weapon_custody (
+            id INTEGER PRIMARY KEY,
+            weapon_id INTEGER NOT NULL REFERENCES stage_weapons (id),
+            holder_id INTEGER NOT NULL REFERENCES people (id),
+            armourer_id INTEGER NOT NULL REFERENCES armourers (id),
+            production_id INTEGER REFERENCES productions (id),
+            performance_id INTEGER REFERENCES performances (id),
+            purpose TEXT NOT NULL DEFAULT 'performance'
+                CHECK (purpose IN ('performance', 'rehearsal', 'fitting',
+                                   'filming', 'other')),
+            lot_id INTEGER REFERENCES blank_lots (id),
+            blanks_issued INTEGER NOT NULL DEFAULT 0
+                CHECK (blanks_issued BETWEEN 0 AND 100000),
+            blanks_fired INTEGER NOT NULL DEFAULT 0
+                CHECK (blanks_fired BETWEEN 0 AND 100000),
+            blanks_returned INTEGER NOT NULL DEFAULT 0
+                CHECK (blanks_returned BETWEEN 0 AND 100000),
+            blanks_misfired INTEGER NOT NULL DEFAULT 0
+                CHECK (blanks_misfired BETWEEN 0 AND 100000),
+            issued_at TEXT NOT NULL,
+            due_back_at TEXT NOT NULL,
+            returned_at TEXT,
+            returned_to_armourer_id INTEGER REFERENCES armourers (id),
+            condition_out TEXT NOT NULL DEFAULT '',
+            condition_in TEXT NOT NULL DEFAULT '',
+            discrepancy_note TEXT NOT NULL DEFAULT '',
+            late_minutes INTEGER NOT NULL DEFAULT 0
+                CHECK (late_minutes >= 0),
+            status TEXT NOT NULL DEFAULT 'issued'
+                CHECK (status IN ('issued', 'returned', 'lost')),
+            issued_by TEXT NOT NULL,
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (due_back_at > issued_at),
+            CHECK (returned_at IS NULL OR returned_at >= issued_at),
+            CHECK (status <> 'returned'
+                   OR (returned_at IS NOT NULL
+                       AND returned_to_armourer_id IS NOT NULL)),
+            CHECK (blanks_fired + blanks_returned + blanks_misfired
+                   <= blanks_issued),
+            CHECK (lot_id IS NULL OR blanks_issued > 0),
+            CHECK (blanks_issued = 0 OR lot_id IS NOT NULL)
+        );
+        CREATE UNIQUE INDEX idx_weapon_custody_live
+            ON weapon_custody (weapon_id) WHERE status = 'issued';
+        CREATE INDEX idx_weapon_custody_holder
+            ON weapon_custody (holder_id, status, due_back_at);
+        CREATE INDEX idx_weapon_custody_due
+            ON weapon_custody (status, due_back_at);
+        CREATE INDEX idx_weapon_custody_lot
+            ON weapon_custody (lot_id, status);
+        CREATE INDEX idx_weapon_custody_production
+            ON weapon_custody (production_id, issued_at);
+
+        CREATE TABLE weapon_incidents (
+            id INTEGER PRIMARY KEY,
+            weapon_id INTEGER NOT NULL REFERENCES stage_weapons (id),
+            custody_id INTEGER REFERENCES weapon_custody (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('misfire', 'accidental_discharge', 'damage',
+                                'discrepancy', 'loss', 'near_miss', 'other')),
+            occurred_at TEXT NOT NULL,
+            description TEXT NOT NULL,
+            reported_by TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'under_investigation', 'closed')),
+            decided_on TEXT,
+            decided_by TEXT NOT NULL DEFAULT '',
+            decision_note TEXT NOT NULL DEFAULT '',
+            CHECK (status <> 'closed'
+                   OR (decided_on IS NOT NULL AND decided_by <> ''
+                       AND decision_note <> ''))
+        );
+        CREATE INDEX idx_weapon_incidents_weapon
+            ON weapon_incidents (weapon_id, status, occurred_at);
+        CREATE INDEX idx_weapon_incidents_status
+            ON weapon_incidents (status, occurred_at);
+
+        CREATE TABLE weapon_maintenance (
+            id INTEGER PRIMARY KEY,
+            weapon_id INTEGER NOT NULL REFERENCES stage_weapons (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('service', 'repair', 'proof', 'inspection')),
+            performed_on TEXT NOT NULL,
+            performed_by TEXT NOT NULL,
+            outcome TEXT NOT NULL DEFAULT 'returned_to_service'
+                CHECK (outcome IN ('returned_to_service', 'quarantined')),
+            cost_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (cost_cents BETWEEN 0 AND 10000000000),
+            next_due_on TEXT,
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (next_due_on IS NULL OR next_due_on > performed_on)
+        );
+        CREATE INDEX idx_weapon_maintenance_weapon
+            ON weapon_maintenance (weapon_id, performed_on);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]

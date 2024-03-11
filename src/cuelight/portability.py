@@ -328,6 +328,14 @@ EXPORT_TABLES: tuple[str, ...] = (
     "legal_holds",
     "disposal_reviews",
     "data_breaches",
+    "armoury_stores",
+    "store_inspections",
+    "armourers",
+    "stage_weapons",
+    "blank_lots",
+    "weapon_custody",
+    "weapon_incidents",
+    "weapon_maintenance",
 )
 
 
