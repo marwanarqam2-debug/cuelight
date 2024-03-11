@@ -54,6 +54,7 @@ from cuelight import (
     commands_people,
     commands_press,
     commands_pricing,
+    commands_privacy,
     commands_productions,
     commands_projection,
     commands_rehearsals,
@@ -157,6 +158,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands_volunteers.register(subparsers)
     commands_grants.register(subparsers)
     commands_immigration.register(subparsers)
+    commands_privacy.register(subparsers)
     return parser
 
 
