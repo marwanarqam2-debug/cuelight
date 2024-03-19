@@ -2,6 +2,37 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.59.0
+
+- Stage armoury and weapons custody: secure stores at venues with a
+  capacity and an inspection regime (a failed inspection quarantines
+  the store -- nothing issues, registers or transfers into it until a
+  pass is recorded, and inspections cannot be backdated), certified
+  armourers whose certificate must be current on the day to issue,
+  receive, transfer or decommission a weapon, and licensed weapons
+  (blank-firing, edged, deactivated) with serial, licence, calibre
+  and a proof due date that blocks issue once overdue.
+- Custody issues one weapon to a named active holder for a
+  performance or rehearsal window (a performance link derives and
+  checks its production), drawing blanks from an in-date lot of
+  matching calibre; the issue reserves the stock. Return reconciles
+  exactly -- fired plus returned plus misfired equals issued -- with
+  a shortfall accepted only under a discrepancy note; discrepancy,
+  misfire, reported damage or an already-open incident quarantines
+  the weapon behind an incident that only a different current
+  armourer than the reporter can close. Late returns record their
+  minutes; overdue custody is reported worst first.
+- Blank lots by calibre and expiry reconcile exactly (available is
+  received less fired, misfired, out on custody, lost and written
+  off), with write-off, quarantine and release; reporting a weapon
+  lost marks its open custody lost and keeps its blanks out of
+  stock. Maintenance and proof records (only proof/inspection reset
+  the proof clock, and open incidents block a return to service),
+  irreversible decommissioning with method and certificate, and
+  reports: stock per lot and per calibre, overdue custody, the
+  expiry horizon across certificates, proof dates, inspections and
+  lots, and a weapon's full history. Money is integer USD cents.
+
 ## 0.58.0
 
 - Privacy and data-protection governance: data processors under a
