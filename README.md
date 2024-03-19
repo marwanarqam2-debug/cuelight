@@ -108,6 +108,7 @@ command for machine-readable output.
 | `grant` | funders, programmes, applications, awards, tranches, clawback |
 | `immigration` | sponsor licences, certificates, visas, right-to-work checks |
 | `privacy` | processors, activities, DPIAs, consents, requests, breaches |
+| `armoury` | weapon stores, armourers, custody, blank lots, incidents |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -154,7 +155,8 @@ and [docs/hire.md](docs/hire.md) for venue hire, and
 [docs/volunteers.md](docs/volunteers.md) for the volunteer programme, and
 [docs/grants.md](docs/grants.md) for grants and funding agreements, and
 [docs/immigration.md](docs/immigration.md) for artist immigration, and
-[docs/privacy.md](docs/privacy.md) for privacy governance.
+[docs/privacy.md](docs/privacy.md) for privacy governance, and
+[docs/armoury.md](docs/armoury.md) for the stage armoury.
 
 ## Development
 
