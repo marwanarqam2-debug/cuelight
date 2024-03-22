@@ -6548,6 +6548,305 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON weapon_maintenance (weapon_id, performed_on);
         """,
     ),
+    (
+        59,
+        """
+        CREATE TABLE animal_handlers (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            full_name TEXT NOT NULL,
+            person_id INTEGER REFERENCES people (id),
+            licence_number TEXT NOT NULL UNIQUE,
+            licence_kind TEXT NOT NULL DEFAULT 'general'
+                CHECK (licence_kind IN ('general', 'equine', 'canine',
+                                        'avian', 'exotic', 'livestock',
+                                        'other')),
+            scope TEXT NOT NULL DEFAULT 'all'
+                CHECK (scope IN ('all', 'dog', 'cat', 'horse', 'bird',
+                                 'livestock', 'exotic', 'other')),
+            issued_on TEXT NOT NULL,
+            expires_on TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'suspended', 'revoked')),
+            status_on TEXT,
+            status_note TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (expires_on > issued_on),
+            CHECK (status = 'active' OR status_note <> '')
+        );
+        CREATE INDEX idx_animal_handlers_status
+            ON animal_handlers (status, expires_on);
+
+        CREATE TABLE animal_housing (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            capacity INTEGER NOT NULL DEFAULT 4
+                CHECK (capacity BETWEEN 1 AND 10000),
+            max_weight_grams INTEGER NOT NULL DEFAULT 0
+                CHECK (max_weight_grams BETWEEN 0 AND 10000000),
+            allowed_categories TEXT NOT NULL DEFAULT 'all',
+            location TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'quarantined', 'closed')),
+            last_inspected_on TEXT,
+            inspection_due_on TEXT,
+            status_on TEXT,
+            status_note TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (status <> 'closed'
+                   OR (status_on IS NOT NULL AND status_note <> ''))
+        );
+        CREATE INDEX idx_animal_housing_venue
+            ON animal_housing (venue_id, status);
+
+        CREATE TABLE animal_housing_inspections (
+            id INTEGER PRIMARY KEY,
+            housing_id INTEGER NOT NULL REFERENCES animal_housing (id),
+            inspected_on TEXT NOT NULL,
+            inspector TEXT NOT NULL,
+            outcome TEXT NOT NULL CHECK (outcome IN ('pass', 'fail')),
+            findings TEXT NOT NULL DEFAULT '',
+            next_due_on TEXT,
+            CHECK (outcome <> 'fail' OR findings <> ''),
+            CHECK (outcome <> 'pass' OR next_due_on IS NOT NULL),
+            CHECK (next_due_on IS NULL OR next_due_on > inspected_on)
+        );
+        CREATE INDEX idx_animal_housing_insp
+            ON animal_housing_inspections (housing_id, inspected_on);
+
+        CREATE TABLE stage_animals (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            species TEXT NOT NULL,
+            category TEXT NOT NULL
+                CHECK (category IN ('dog', 'cat', 'horse', 'bird',
+                                    'livestock', 'exotic', 'other')),
+            breed TEXT NOT NULL DEFAULT '',
+            sex TEXT NOT NULL DEFAULT 'unknown'
+                CHECK (sex IN ('female', 'male', 'unknown')),
+            born_on TEXT,
+            weight_grams INTEGER NOT NULL DEFAULT 0
+                CHECK (weight_grams BETWEEN 0 AND 10000000),
+            microchip TEXT NOT NULL DEFAULT '',
+            licence_number TEXT NOT NULL DEFAULT '',
+            owner_name TEXT NOT NULL DEFAULT '',
+            agency_name TEXT NOT NULL DEFAULT '',
+            primary_handler_id INTEGER REFERENCES animal_handlers (id),
+            max_appearances_per_day INTEGER NOT NULL DEFAULT 2
+                CHECK (max_appearances_per_day BETWEEN 1 AND 10),
+            max_consecutive_days INTEGER NOT NULL DEFAULT 4
+                CHECK (max_consecutive_days BETWEEN 1 AND 30),
+            min_rest_days INTEGER NOT NULL DEFAULT 1
+                CHECK (min_rest_days BETWEEN 0 AND 30),
+            min_age_months INTEGER NOT NULL DEFAULT 6
+                CHECK (min_age_months BETWEEN 0 AND 120),
+            max_age_years INTEGER NOT NULL DEFAULT 0
+                CHECK (max_age_years BETWEEN 0 AND 100),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'suspended', 'retired',
+                                  'deceased')),
+            status_on TEXT,
+            status_note TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (status NOT IN ('retired', 'deceased')
+                   OR (status_on IS NOT NULL AND status_note <> ''))
+        );
+        CREATE UNIQUE INDEX idx_stage_animals_microchip
+            ON stage_animals (microchip) WHERE microchip <> '';
+        CREATE INDEX idx_stage_animals_status
+            ON stage_animals (status, category);
+
+        CREATE TABLE animal_vet_checks (
+            id INTEGER PRIMARY KEY,
+            animal_id INTEGER NOT NULL REFERENCES stage_animals (id),
+            kind TEXT NOT NULL DEFAULT 'fitness'
+                CHECK (kind IN ('fitness', 'annual', 'vaccination',
+                                'dental', 'pre_tour', 'post_incident',
+                                'other')),
+            checked_on TEXT NOT NULL,
+            expires_on TEXT NOT NULL,
+            vet_name TEXT NOT NULL,
+            outcome TEXT NOT NULL
+                CHECK (outcome IN ('fit', 'fit_with_conditions', 'unfit')),
+            conditions TEXT NOT NULL DEFAULT '',
+            cost_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (cost_cents BETWEEN 0 AND 10000000000),
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (expires_on > checked_on),
+            CHECK (outcome <> 'fit_with_conditions' OR conditions <> '')
+        );
+        CREATE INDEX idx_animal_vet_checks_animal
+            ON animal_vet_checks (animal_id, checked_on);
+
+        CREATE TABLE animal_placements (
+            id INTEGER PRIMARY KEY,
+            animal_id INTEGER NOT NULL REFERENCES stage_animals (id),
+            housing_id INTEGER NOT NULL REFERENCES animal_housing (id),
+            from_on TEXT NOT NULL,
+            to_on TEXT,
+            note TEXT NOT NULL DEFAULT '',
+            CHECK (to_on IS NULL OR to_on >= from_on)
+        );
+        CREATE UNIQUE INDEX idx_animal_placements_open
+            ON animal_placements (animal_id) WHERE to_on IS NULL;
+        CREATE INDEX idx_animal_placements_housing
+            ON animal_placements (housing_id, to_on);
+        CREATE INDEX idx_animal_placements_animal
+            ON animal_placements (animal_id, from_on);
+
+        CREATE TABLE animal_engagements (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            animal_id INTEGER NOT NULL REFERENCES stage_animals (id),
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            handler_id INTEGER NOT NULL REFERENCES animal_handlers (id),
+            starts_on TEXT NOT NULL,
+            ends_on TEXT NOT NULL,
+            fee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (fee_cents BETWEEN 0 AND 10000000000),
+            rehearsal_fee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (rehearsal_fee_cents BETWEEN 0 AND 10000000000),
+            cancel_fee_bp INTEGER NOT NULL DEFAULT 5000
+                CHECK (cancel_fee_bp BETWEEN 0 AND 10000),
+            contracted_appearances INTEGER NOT NULL DEFAULT 0
+                CHECK (contracted_appearances BETWEEN 0 AND 100000),
+            exclusive INTEGER NOT NULL DEFAULT 0
+                CHECK (exclusive IN (0, 1)),
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'active', 'completed',
+                                  'cancelled')),
+            status_on TEXT,
+            status_note TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (ends_on >= starts_on),
+            CHECK (status <> 'cancelled' OR status_note <> '')
+        );
+        CREATE INDEX idx_animal_engagements_animal
+            ON animal_engagements (animal_id, status, starts_on);
+        CREATE INDEX idx_animal_engagements_production
+            ON animal_engagements (production_id, status);
+
+        CREATE TABLE animal_appearances (
+            id INTEGER PRIMARY KEY,
+            engagement_id INTEGER NOT NULL
+                REFERENCES animal_engagements (id),
+            animal_id INTEGER NOT NULL REFERENCES stage_animals (id),
+            performance_id INTEGER NOT NULL REFERENCES performances (id),
+            handler_id INTEGER NOT NULL REFERENCES animal_handlers (id),
+            status TEXT NOT NULL DEFAULT 'scheduled'
+                CHECK (status IN ('scheduled', 'signed_off', 'performed',
+                                  'refused', 'no_show', 'cancelled')),
+            fee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (fee_cents BETWEEN 0 AND 10000000000),
+            fee_due_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (fee_due_cents BETWEEN 0 AND 10000000000),
+            scene_note TEXT NOT NULL DEFAULT '',
+            signed_off_at TEXT,
+            signed_off_by_handler_id INTEGER
+                REFERENCES animal_handlers (id),
+            performed_at TEXT,
+            decided_at TEXT,
+            decision_note TEXT NOT NULL DEFAULT '',
+            CHECK (status <> 'signed_off'
+                   OR (signed_off_at IS NOT NULL
+                       AND signed_off_by_handler_id IS NOT NULL)),
+            CHECK (status <> 'performed' OR performed_at IS NOT NULL),
+            CHECK (status NOT IN ('refused', 'no_show', 'cancelled')
+                   OR decision_note <> '')
+        );
+        CREATE UNIQUE INDEX idx_animal_appearances_live
+            ON animal_appearances (animal_id, performance_id)
+            WHERE status IN ('scheduled', 'signed_off', 'performed');
+        CREATE INDEX idx_animal_appearances_animal
+            ON animal_appearances (animal_id, status);
+        CREATE INDEX idx_animal_appearances_engagement
+            ON animal_appearances (engagement_id, status);
+        CREATE INDEX idx_animal_appearances_handler
+            ON animal_appearances (handler_id, status);
+
+        CREATE TABLE animal_signoffs (
+            id INTEGER PRIMARY KEY,
+            appearance_id INTEGER NOT NULL
+                REFERENCES animal_appearances (id),
+            handler_id INTEGER NOT NULL REFERENCES animal_handlers (id),
+            checked_at TEXT NOT NULL,
+            outcome TEXT NOT NULL CHECK (outcome IN ('pass', 'fail')),
+            fed INTEGER NOT NULL DEFAULT 0 CHECK (fed IN (0, 1)),
+            watered INTEGER NOT NULL DEFAULT 0 CHECK (watered IN (0, 1)),
+            rested INTEGER NOT NULL DEFAULT 0 CHECK (rested IN (0, 1)),
+            equipment_ok INTEGER NOT NULL DEFAULT 0
+                CHECK (equipment_ok IN (0, 1)),
+            conditions_acknowledged INTEGER NOT NULL DEFAULT 0
+                CHECK (conditions_acknowledged IN (0, 1)),
+            note TEXT NOT NULL DEFAULT '',
+            CHECK (outcome <> 'pass'
+                   OR (fed = 1 AND watered = 1 AND rested = 1
+                       AND equipment_ok = 1))
+        );
+        CREATE INDEX idx_animal_signoffs_appearance
+            ON animal_signoffs (appearance_id, checked_at);
+
+        CREATE TABLE animal_incidents (
+            id INTEGER PRIMARY KEY,
+            animal_id INTEGER NOT NULL REFERENCES stage_animals (id),
+            appearance_id INTEGER REFERENCES animal_appearances (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('escape', 'injury', 'refusal',
+                                'audience_contact', 'illness',
+                                'aggression', 'other')),
+            severity TEXT NOT NULL DEFAULT 'minor'
+                CHECK (severity IN ('minor', 'major', 'critical')),
+            occurred_at TEXT NOT NULL,
+            description TEXT NOT NULL,
+            reported_by TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'under_investigation',
+                                  'closed')),
+            decided_on TEXT,
+            decided_by TEXT NOT NULL DEFAULT '',
+            decision_note TEXT NOT NULL DEFAULT '',
+            cleared_by TEXT NOT NULL DEFAULT '',
+            CHECK (status <> 'closed'
+                   OR (decided_on IS NOT NULL AND decided_by <> ''
+                       AND decision_note <> '' AND cleared_by <> ''))
+        );
+        CREATE INDEX idx_animal_incidents_animal
+            ON animal_incidents (animal_id, status, occurred_at);
+        CREATE INDEX idx_animal_incidents_status
+            ON animal_incidents (status, occurred_at);
+
+        CREATE TABLE animal_transports (
+            id INTEGER PRIMARY KEY,
+            animal_id INTEGER NOT NULL REFERENCES stage_animals (id),
+            handler_id INTEGER NOT NULL REFERENCES animal_handlers (id),
+            from_housing_id INTEGER REFERENCES animal_housing (id),
+            to_housing_id INTEGER REFERENCES animal_housing (id),
+            to_venue_id INTEGER REFERENCES venues (id),
+            depart_at TEXT NOT NULL,
+            arrive_at TEXT NOT NULL,
+            actual_depart_at TEXT,
+            actual_arrive_at TEXT,
+            vehicle TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'scheduled'
+                CHECK (status IN ('scheduled', 'in_transit', 'arrived',
+                                  'cancelled')),
+            cost_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (cost_cents BETWEEN 0 AND 10000000000),
+            note TEXT NOT NULL DEFAULT '',
+            CHECK (arrive_at > depart_at),
+            CHECK (to_housing_id IS NOT NULL OR to_venue_id IS NOT NULL),
+            CHECK (status <> 'arrived' OR actual_arrive_at IS NOT NULL),
+            CHECK (actual_arrive_at IS NULL OR actual_depart_at IS NOT NULL)
+        );
+        CREATE INDEX idx_animal_transports_animal
+            ON animal_transports (animal_id, status, depart_at);
+        CREATE INDEX idx_animal_transports_handler
+            ON animal_transports (handler_id, status, depart_at);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
