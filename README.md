@@ -109,6 +109,7 @@ command for machine-readable output.
 | `immigration` | sponsor licences, certificates, visas, right-to-work checks |
 | `privacy` | processors, activities, DPIAs, consents, requests, breaches |
 | `armoury` | weapon stores, armourers, custody, blank lots, incidents |
+| `animals` | animal performers, handlers, welfare gates, appearances |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -156,7 +157,8 @@ and [docs/hire.md](docs/hire.md) for venue hire, and
 [docs/grants.md](docs/grants.md) for grants and funding agreements, and
 [docs/immigration.md](docs/immigration.md) for artist immigration, and
 [docs/privacy.md](docs/privacy.md) for privacy governance, and
-[docs/armoury.md](docs/armoury.md) for the stage armoury.
+[docs/armoury.md](docs/armoury.md) for the stage armoury, and
+[docs/animals.md](docs/animals.md) for animal performers and welfare.
 
 ## Development
 

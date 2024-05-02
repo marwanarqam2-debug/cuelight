@@ -2,6 +2,44 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.60.0
+
+- Animal performers and welfare: licensed handlers with a species
+  scope and licence expiry, an animal register (species, category,
+  microchip/licence, owner/agency, weight, date of birth) with
+  per-animal welfare limits, and veterinary checks that expire --
+  the latest check decides fitness, an unfit outcome suspends the
+  animal, fit-with-conditions must spell the conditions out, and a
+  later fit check reinstates only when no incident is open.
+  Housing (kennels/stables/aviaries) at venues with capacity,
+  weight and category limits and an inspection regime whose failure
+  quarantines the unit; placements put one animal in one unit, and
+  an appearance needs the animal housed at the performance's venue.
+- Engagements contract an animal and named handler to a production
+  at a per-performance fee in integer USD cents, optionally
+  exclusive (cutting both ways) and capped at a contracted number
+  of appearances. Appearances bind to real performances behind
+  every welfare gate: vet and handler current and in scope, age
+  window, housing at the venue, no overlap with appearances,
+  transports or the handler's other performance, the daily cap,
+  the consecutive-days cap and the mandatory rest after a full
+  run; `animals check` answers with reasons. Pre-show welfare
+  sign-off (fed/watered/rested/equipment, vet conditions
+  acknowledged, twelve-hour window) is recorded pass or fail, and
+  only a signed-off animal performs. Cancellation fees are tiered
+  by notice (free at a week, half rate inside a week, full rate
+  inside 48 hours); refusals earn nothing.
+- Incidents (escape, injury, refusal, audience contact, illness,
+  aggression) suspend the animal until cleared by someone other
+  than the reporter, with injury/illness needing a fit vet check
+  dated after the incident; closing the last incident lifts the
+  suspension only while the vet check is current. Retirement is
+  blocked by upcoming work, death cancels it with no fee due.
+  Transport movements between venues re-check destination capacity
+  on arrival and move the placement. Reports: welfare horizon,
+  appearance load, fees per production, open incidents, occupancy
+  and full animal history.
+
 ## 0.59.0
 
 - Stage armoury and weapons custody: secure stores at venues with a
