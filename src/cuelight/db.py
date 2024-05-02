@@ -6847,6 +6847,275 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON animal_transports (handler_id, status, depart_at);
         """,
     ),
+    (
+        60,
+        """
+        CREATE TABLE weather_sources (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            kind TEXT NOT NULL DEFAULT 'station'
+                CHECK (kind IN ('station', 'forecast_service',
+                                'lightning_detector', 'manual', 'other')),
+            provider TEXT NOT NULL DEFAULT '',
+            location TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'maintenance', 'retired')),
+            last_checked_at TEXT,
+            status_on TEXT,
+            status_note TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (status <> 'retired'
+                   OR (status_on IS NOT NULL AND status_note <> ''))
+        );
+        CREATE INDEX idx_weather_sources_venue
+            ON weather_sources (venue_id, status);
+
+        CREATE TABLE weather_source_checks (
+            id INTEGER PRIMARY KEY,
+            source_id INTEGER NOT NULL REFERENCES weather_sources (id),
+            checked_at TEXT NOT NULL,
+            checked_by TEXT NOT NULL,
+            outcome TEXT NOT NULL CHECK (outcome IN ('pass', 'fail')),
+            findings TEXT NOT NULL DEFAULT '',
+            CHECK (outcome <> 'fail' OR findings <> '')
+        );
+        CREATE INDEX idx_weather_source_checks_source
+            ON weather_source_checks (source_id, checked_at);
+
+        CREATE TABLE weather_forecasts (
+            id INTEGER PRIMARY KEY,
+            source_id INTEGER NOT NULL REFERENCES weather_sources (id),
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            issued_at TEXT NOT NULL,
+            valid_from TEXT NOT NULL,
+            valid_to TEXT NOT NULL,
+            condition TEXT NOT NULL DEFAULT 'cloudy'
+                CHECK (condition IN ('clear', 'cloudy', 'rain', 'storm',
+                                     'snow', 'fog', 'heat', 'other')),
+            wind_kph_x10 INTEGER NOT NULL DEFAULT 0
+                CHECK (wind_kph_x10 BETWEEN 0 AND 2000),
+            gust_kph_x10 INTEGER NOT NULL DEFAULT 0
+                CHECK (gust_kph_x10 BETWEEN 0 AND 3000),
+            rain_probability_bp INTEGER NOT NULL DEFAULT 0
+                CHECK (rain_probability_bp BETWEEN 0 AND 10000),
+            rain_mm_x10 INTEGER NOT NULL DEFAULT 0
+                CHECK (rain_mm_x10 BETWEEN 0 AND 2000),
+            temp_min_c_x10 INTEGER NOT NULL DEFAULT 150
+                CHECK (temp_min_c_x10 BETWEEN -600 AND 600),
+            temp_max_c_x10 INTEGER NOT NULL DEFAULT 250
+                CHECK (temp_max_c_x10 BETWEEN -600 AND 600),
+            lightning_km_x10 INTEGER
+                CHECK (lightning_km_x10 IS NULL
+                       OR lightning_km_x10 BETWEEN 0 AND 1000),
+            aqi INTEGER CHECK (aqi IS NULL OR aqi BETWEEN 0 AND 1000),
+            summary TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'current'
+                CHECK (status IN ('current', 'superseded')),
+            superseded_by_id INTEGER
+                REFERENCES weather_forecasts (id) DEFERRABLE INITIALLY DEFERRED,
+            recorded_by TEXT NOT NULL,
+            CHECK (valid_to > valid_from),
+            CHECK (issued_at <= valid_to),
+            CHECK (gust_kph_x10 >= wind_kph_x10),
+            CHECK (temp_max_c_x10 >= temp_min_c_x10),
+            CHECK (status <> 'superseded' OR superseded_by_id IS NOT NULL)
+        );
+        CREATE INDEX idx_weather_forecasts_venue
+            ON weather_forecasts (venue_id, status, valid_from, valid_to);
+        CREATE INDEX idx_weather_forecasts_source
+            ON weather_forecasts (source_id, valid_from, issued_at);
+
+        CREATE TABLE weather_observations (
+            id INTEGER PRIMARY KEY,
+            source_id INTEGER NOT NULL REFERENCES weather_sources (id),
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            observed_at TEXT NOT NULL,
+            condition TEXT NOT NULL DEFAULT 'cloudy'
+                CHECK (condition IN ('clear', 'cloudy', 'rain', 'storm',
+                                     'snow', 'fog', 'heat', 'other')),
+            wind_kph_x10 INTEGER NOT NULL DEFAULT 0
+                CHECK (wind_kph_x10 BETWEEN 0 AND 2000),
+            gust_kph_x10 INTEGER NOT NULL DEFAULT 0
+                CHECK (gust_kph_x10 BETWEEN 0 AND 3000),
+            rain_mm_x10 INTEGER NOT NULL DEFAULT 0
+                CHECK (rain_mm_x10 BETWEEN 0 AND 2000),
+            temp_c_x10 INTEGER NOT NULL DEFAULT 200
+                CHECK (temp_c_x10 BETWEEN -600 AND 600),
+            lightning_km_x10 INTEGER
+                CHECK (lightning_km_x10 IS NULL
+                       OR lightning_km_x10 BETWEEN 0 AND 1000),
+            aqi INTEGER CHECK (aqi IS NULL OR aqi BETWEEN 0 AND 1000),
+            note TEXT NOT NULL DEFAULT '',
+            recorded_by TEXT NOT NULL,
+            CHECK (gust_kph_x10 >= wind_kph_x10),
+            UNIQUE (source_id, observed_at)
+        );
+        CREATE INDEX idx_weather_observations_venue
+            ON weather_observations (venue_id, observed_at);
+
+        CREATE TABLE weather_limits (
+            id INTEGER PRIMARY KEY,
+            stage_id INTEGER REFERENCES stages (id),
+            production_id INTEGER REFERENCES productions (id),
+            max_wind_kph_x10 INTEGER NOT NULL DEFAULT 400
+                CHECK (max_wind_kph_x10 BETWEEN 1 AND 2000),
+            max_gust_kph_x10 INTEGER NOT NULL DEFAULT 600
+                CHECK (max_gust_kph_x10 BETWEEN 1 AND 3000),
+            max_rain_probability_bp INTEGER NOT NULL DEFAULT 7000
+                CHECK (max_rain_probability_bp BETWEEN 0 AND 10000),
+            max_rain_mm_x10 INTEGER NOT NULL DEFAULT 50
+                CHECK (max_rain_mm_x10 BETWEEN 0 AND 2000),
+            lightning_radius_km_x10 INTEGER NOT NULL DEFAULT 100
+                CHECK (lightning_radius_km_x10 BETWEEN 1 AND 1000),
+            min_temp_c_x10 INTEGER NOT NULL DEFAULT 50
+                CHECK (min_temp_c_x10 BETWEEN -600 AND 600),
+            max_temp_c_x10 INTEGER NOT NULL DEFAULT 350
+                CHECK (max_temp_c_x10 BETWEEN -600 AND 600),
+            max_aqi INTEGER NOT NULL DEFAULT 150
+                CHECK (max_aqi BETWEEN 1 AND 1000),
+            amber_fraction_bp INTEGER NOT NULL DEFAULT 8000
+                CHECK (amber_fraction_bp BETWEEN 1000 AND 10000),
+            clear_period_minutes INTEGER NOT NULL DEFAULT 30
+                CHECK (clear_period_minutes BETWEEN 5 AND 240),
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (stage_id IS NOT NULL OR production_id IS NOT NULL),
+            CHECK (max_gust_kph_x10 >= max_wind_kph_x10),
+            CHECK (max_temp_c_x10 > min_temp_c_x10)
+        );
+        CREATE UNIQUE INDEX idx_weather_limits_stage
+            ON weather_limits (stage_id)
+            WHERE production_id IS NULL AND stage_id IS NOT NULL;
+        CREATE UNIQUE INDEX idx_weather_limits_production
+            ON weather_limits (production_id)
+            WHERE stage_id IS NULL AND production_id IS NOT NULL;
+        CREATE UNIQUE INDEX idx_weather_limits_both
+            ON weather_limits (stage_id, production_id)
+            WHERE stage_id IS NOT NULL AND production_id IS NOT NULL;
+
+        CREATE TABLE weather_assessments (
+            id INTEGER PRIMARY KEY,
+            performance_id INTEGER NOT NULL REFERENCES performances (id),
+            forecast_id INTEGER REFERENCES weather_forecasts (id),
+            observation_id INTEGER REFERENCES weather_observations (id),
+            assessed_at TEXT NOT NULL,
+            assessed_by TEXT NOT NULL,
+            level TEXT NOT NULL CHECK (level IN ('green', 'amber', 'red')),
+            reasons TEXT NOT NULL DEFAULT '[]',
+            limits_snapshot TEXT NOT NULL DEFAULT '{}',
+            lightning_within_radius INTEGER NOT NULL DEFAULT 0
+                CHECK (lightning_within_radius IN (0, 1))
+        );
+        CREATE INDEX idx_weather_assessments_performance
+            ON weather_assessments (performance_id, assessed_at);
+
+        CREATE TABLE weather_decisions (
+            id INTEGER PRIMARY KEY,
+            performance_id INTEGER NOT NULL REFERENCES performances (id),
+            assessment_id INTEGER REFERENCES weather_assessments (id),
+            decided_at TEXT NOT NULL,
+            decision TEXT NOT NULL
+                CHECK (decision IN ('proceed', 'delay', 'interval_extension',
+                                    'postpone', 'cancel', 'move_indoors',
+                                    'reschedule')),
+            decider TEXT NOT NULL,
+            rationale TEXT NOT NULL,
+            delay_minutes INTEGER NOT NULL DEFAULT 0
+                CHECK (delay_minutes BETWEEN 0 AND 1440),
+            new_starts_at TEXT,
+            target_stage_id INTEGER REFERENCES stages (id),
+            override_by TEXT NOT NULL DEFAULT '',
+            override_reason TEXT NOT NULL DEFAULT '',
+            refund_exposure_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (refund_exposure_cents BETWEEN 0 AND 10000000000),
+            refunded_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (refunded_cents BETWEEN 0 AND 10000000000),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'superseded')),
+            CHECK (decision NOT IN ('delay', 'interval_extension')
+                   OR delay_minutes BETWEEN 5 AND 240),
+            CHECK (decision <> 'move_indoors' OR target_stage_id IS NOT NULL),
+            CHECK ((override_by = '') = (override_reason = ''))
+        );
+        CREATE INDEX idx_weather_decisions_performance
+            ON weather_decisions (performance_id, decided_at);
+        CREATE UNIQUE INDEX idx_weather_decisions_active
+            ON weather_decisions (performance_id) WHERE status = 'active';
+
+        CREATE TABLE weather_holds (
+            id INTEGER PRIMARY KEY,
+            performance_id INTEGER NOT NULL REFERENCES performances (id),
+            started_at TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'lightning'
+                CHECK (kind IN ('lightning', 'wind', 'rain', 'other')),
+            detail TEXT NOT NULL,
+            started_by TEXT NOT NULL,
+            automatic INTEGER NOT NULL DEFAULT 0
+                CHECK (automatic IN (0, 1)),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'cleared')),
+            cleared_at TEXT,
+            cleared_by TEXT NOT NULL DEFAULT '',
+            clear_note TEXT NOT NULL DEFAULT '',
+            CHECK (status <> 'cleared'
+                   OR (cleared_at IS NOT NULL AND cleared_by <> ''
+                       AND clear_note <> '')),
+            CHECK (cleared_at IS NULL OR cleared_at >= started_at)
+        );
+        CREATE UNIQUE INDEX idx_weather_holds_active
+            ON weather_holds (performance_id) WHERE status = 'active';
+        CREATE INDEX idx_weather_holds_performance
+            ON weather_holds (performance_id, started_at);
+
+        CREATE TABLE weather_comm_tasks (
+            id INTEGER PRIMARY KEY,
+            decision_id INTEGER NOT NULL REFERENCES weather_decisions (id),
+            performance_id INTEGER NOT NULL REFERENCES performances (id),
+            channel TEXT NOT NULL
+                CHECK (channel IN ('email', 'sms', 'website', 'social',
+                                   'venue_signage', 'box_office_phone',
+                                   'press')),
+            due_at TEXT NOT NULL,
+            message TEXT NOT NULL DEFAULT '',
+            audience_count INTEGER NOT NULL DEFAULT 0
+                CHECK (audience_count >= 0),
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'done', 'waived')),
+            completed_at TEXT,
+            completed_by TEXT NOT NULL DEFAULT '',
+            completion_note TEXT NOT NULL DEFAULT '',
+            CHECK (status = 'pending'
+                   OR (completed_at IS NOT NULL AND completed_by <> ''
+                       AND completion_note <> '')),
+            UNIQUE (decision_id, channel)
+        );
+        CREATE INDEX idx_weather_comm_tasks_status
+            ON weather_comm_tasks (status, due_at);
+        CREATE INDEX idx_weather_comm_tasks_performance
+            ON weather_comm_tasks (performance_id, status);
+
+        CREATE TABLE weather_reschedule_proposals (
+            id INTEGER PRIMARY KEY,
+            performance_id INTEGER NOT NULL REFERENCES performances (id),
+            proposed_starts_at TEXT NOT NULL,
+            generated_at TEXT NOT NULL,
+            generated_by TEXT NOT NULL,
+            rank INTEGER NOT NULL DEFAULT 1 CHECK (rank BETWEEN 1 AND 100),
+            status TEXT NOT NULL DEFAULT 'proposed'
+                CHECK (status IN ('proposed', 'accepted', 'rejected',
+                                  'superseded')),
+            decided_at TEXT,
+            decided_by TEXT NOT NULL DEFAULT '',
+            decision_note TEXT NOT NULL DEFAULT '',
+            CHECK (status = 'proposed' OR status = 'superseded'
+                   OR (decided_at IS NOT NULL AND decided_by <> ''
+                       AND decision_note <> ''))
+        );
+        CREATE INDEX idx_weather_proposals_performance
+            ON weather_reschedule_proposals (performance_id, status, rank);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
