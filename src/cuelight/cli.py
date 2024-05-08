@@ -75,6 +75,7 @@ from cuelight import (
     commands_volunteers,
     commands_vouchers,
     commands_waitlist,
+    commands_weather,
     commands_young,
 )
 from cuelight.cli_common import Context, Result, add_command
@@ -163,6 +164,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands_privacy.register(subparsers)
     commands_armoury.register(subparsers)
     commands_animals.register(subparsers)
+    commands_weather.register(subparsers)
     return parser
 
 
