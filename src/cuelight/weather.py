@@ -2718,12 +2718,12 @@ def source_health(conn: sqlite3.Connection, *, at: str) -> list[dict[str, Any]]:
             days=SOURCE_CHECK_DAYS
         ):
             flags.append("check_overdue")
-        if source["kind"] in FORECAST_SOURCES:
+        if source["kind"] == "forecast_service":
             if source["latest_forecast_at"] is None:
                 flags.append("no_forecast")
             elif moment - parse_datetime(str(source["latest_forecast_at"])) > timedelta(hours=24):
                 flags.append("forecast_stale")
-        if source["kind"] in OBSERVATION_SOURCES:
+        if source["kind"] in ("station", "lightning_detector", "manual"):
             if source["latest_observation_at"] is None:
                 flags.append("no_observation")
             elif moment - parse_datetime(str(source["latest_observation_at"])) > timedelta(hours=6):
