@@ -9,7 +9,7 @@ jobs:
   release:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v3
       - uses: actions/setup-python@v4
@@ -34,10 +34,11 @@ jobs:
         run: |
           python -m pip install build==1.2.2
           python -m build
-      - name: Publish GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "$GITHUB_REF_NAME" dist/* \
-            --title "Cuelight $GITHUB_REF_NAME" \
-            --notes "See CHANGELOG.md for the changes in this release."
+      # Distributions are kept as workflow artifacts only: no publish
+      # step and no publish secrets. Releasing stays a manual decision.
+      - name: Upload distributions
+        uses: actions/upload-artifact@v4
+        with:
+          name: cuelight-${{ github.ref_name }}
+          path: dist/*
+          if-no-files-found: error
