@@ -6,6 +6,10 @@ the stage side of a theatre together: venues and seating plans, seasons
 and productions, casting and contracts, rehearsals, props and costumes,
 cue sheets, box office, royalties, front of house, and touring.
 
+New here? Start with [docs/architecture.md](docs/architecture.md) for
+how the layers fit together, and [CONTRIBUTING.md](CONTRIBUTING.md)
+for the development setup and quality gates.
+
 ## Quick start
 
 ```bash
@@ -110,6 +114,7 @@ command for machine-readable output.
 | `privacy` | processors, activities, DPIAs, consents, requests, breaches |
 | `armoury` | weapon stores, armourers, custody, blank lots, incidents |
 | `animals` | animal performers, handlers, welfare gates, appearances |
+| `weather` | outdoor weather: forecasts, limits, holds, decisions, proposals |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -158,7 +163,8 @@ and [docs/hire.md](docs/hire.md) for venue hire, and
 [docs/immigration.md](docs/immigration.md) for artist immigration, and
 [docs/privacy.md](docs/privacy.md) for privacy governance, and
 [docs/armoury.md](docs/armoury.md) for the stage armoury, and
-[docs/animals.md](docs/animals.md) for animal performers and welfare.
+[docs/animals.md](docs/animals.md) for animal performers and welfare, and
+[docs/weather.md](docs/weather.md) for outdoor weather operations.
 
 ## Development
 

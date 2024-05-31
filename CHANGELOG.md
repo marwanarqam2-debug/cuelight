@@ -2,6 +2,48 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.61.0
+
+- Outdoor weather operations: weather sources per venue (station,
+  forecast service, lightning detector, manual) with a check regime
+  whose failure sends a source to maintenance until a pass restores
+  it, forecast snapshots with issued-at and valid windows where a
+  newer issue supersedes the same window's older snapshot (history
+  kept, stale re-issues refused), and point observations. All
+  quantities are scaled integers (tenths of km/h, mm, degrees C and
+  km; rain probability in basis points; money in USD cents).
+- Weather limits per stage, per production or per
+  production-on-stage (most specific wins), with defaults by stage
+  type -- outdoor strict, indoor mostly travel/loading -- an amber
+  fraction and a lightning clear period. Assessments compare the
+  latest current forecast over the performance window and the latest
+  fresh observation with those limits and answer green/amber/red
+  with explicit reasons; no data is amber, never green.
+- Lightning observed inside a live performance's radius opens a
+  hold automatically; an all-clear needs the clear period served
+  since the last within-radius strike plus a confirming observation
+  beyond the radius. The decision log (proceed, delay, interval
+  extension, postpone, cancel, move indoors) records decider and
+  rationale, refuses proceed under a hold or inside the lightning
+  radius outright, requires a named override with a reason to
+  proceed on red, and enacts the decision: delays move the curtain,
+  cancellations refund sold tickets plus fees, moving indoors
+  re-homes the show on a free indoor stage that seats the house
+  already sold. Every decision snapshots refund exposure and raises
+  audience-communication tasks per channel with due times.
+- Postponed performances get reschedule proposals -- the next free
+  slots on the same stage against performances, rehearsals and diary
+  holds -- and accepting one moves the show and tells the audience.
+  Reports: decision history, forecast-versus-observed accuracy
+  (mean absolute errors, rain Brier score, lightning
+  hits/misses/false alarms), hold durations, upcoming at-risk
+  performances with exposure, source health, and the overdue
+  communications backlog. Weather and animal tables join the
+  export/import table list.
+- The tag-triggered release workflow now uploads the built sdist
+  and wheel as workflow artifacts instead of publishing a GitHub
+  release; it needs no publish secrets and runs read-only.
+
 ## 0.60.0
 
 - Animal performers and welfare: licensed handlers with a species
