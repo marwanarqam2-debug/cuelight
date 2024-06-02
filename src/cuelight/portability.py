@@ -357,6 +357,14 @@ EXPORT_TABLES: tuple[str, ...] = (
     "weather_holds",
     "weather_comm_tasks",
     "weather_reschedule_proposals",
+    "surtitle_scripts",
+    "surtitle_revisions",
+    "surtitle_cues",
+    "surtitle_translations",
+    "surtitle_boards",
+    "surtitle_assignments",
+    "surtitle_runs",
+    "surtitle_incidents",
 )
 
 

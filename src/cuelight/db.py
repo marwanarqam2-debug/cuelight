@@ -7116,6 +7116,150 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON weather_reschedule_proposals (performance_id, status, rank);
         """,
     ),
+    (
+        61,
+        """
+        CREATE TABLE surtitle_scripts (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            code TEXT NOT NULL,
+            language TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'surtitle'
+                CHECK (kind IN ('surtitle', 'caption')),
+            title TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'archived')),
+            UNIQUE (production_id, code),
+            UNIQUE (production_id, language, kind)
+        );
+        CREATE INDEX idx_surtitle_scripts_production
+            ON surtitle_scripts (production_id, status);
+
+        CREATE TABLE surtitle_revisions (
+            id INTEGER PRIMARY KEY,
+            script_id INTEGER NOT NULL REFERENCES surtitle_scripts (id),
+            revision_number INTEGER NOT NULL CHECK (revision_number >= 1),
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'in_review', 'approved',
+                                  'locked', 'superseded')),
+            notes TEXT NOT NULL DEFAULT '',
+            reviewer_id INTEGER REFERENCES people (id),
+            submitted_on TEXT,
+            approved_on TEXT,
+            locked_on TEXT,
+            UNIQUE (script_id, revision_number)
+        );
+        CREATE INDEX idx_surtitle_revisions_script
+            ON surtitle_revisions (script_id, status);
+
+        CREATE TABLE surtitle_cues (
+            id INTEGER PRIMARY KEY,
+            revision_id INTEGER NOT NULL REFERENCES surtitle_revisions (id),
+            sequence INTEGER NOT NULL CHECK (sequence >= 1),
+            act_number INTEGER CHECK (act_number IS NULL OR act_number >= 1),
+            scene_number INTEGER
+                CHECK (scene_number IS NULL OR scene_number >= 1),
+            offset_seconds INTEGER NOT NULL DEFAULT 0
+                CHECK (offset_seconds >= 0),
+            duration_seconds INTEGER NOT NULL DEFAULT 4
+                CHECK (duration_seconds BETWEEN 1 AND 120),
+            speaker TEXT NOT NULL DEFAULT '',
+            text TEXT NOT NULL,
+            UNIQUE (revision_id, sequence)
+        );
+        CREATE INDEX idx_surtitle_cues_revision
+            ON surtitle_cues (revision_id, sequence);
+
+        CREATE TABLE surtitle_translations (
+            id INTEGER PRIMARY KEY,
+            revision_id INTEGER NOT NULL REFERENCES surtitle_revisions (id),
+            translator_id INTEGER NOT NULL REFERENCES people (id),
+            fee_cents INTEGER NOT NULL DEFAULT 0 CHECK (fee_cents >= 0),
+            deadline_on TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'assigned'
+                CHECK (status IN ('assigned', 'delivered', 'accepted',
+                                  'cancelled')),
+            delivered_on TEXT,
+            accepted_by_id INTEGER REFERENCES people (id),
+            CHECK (status NOT IN ('delivered', 'accepted')
+                   OR delivered_on IS NOT NULL),
+            CHECK (status <> 'accepted' OR accepted_by_id IS NOT NULL)
+        );
+        CREATE INDEX idx_surtitle_translations_revision
+            ON surtitle_translations (revision_id, status);
+        CREATE UNIQUE INDEX idx_surtitle_translations_live
+            ON surtitle_translations (revision_id)
+            WHERE status IN ('assigned', 'delivered');
+
+        CREATE TABLE surtitle_boards (
+            id INTEGER PRIMARY KEY,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            stage_id INTEGER REFERENCES stages (id),
+            code TEXT NOT NULL,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'led'
+                CHECK (kind IN ('led', 'projector', 'tablet', 'other')),
+            lines INTEGER NOT NULL DEFAULT 2 CHECK (lines BETWEEN 1 AND 8),
+            chars_per_line INTEGER NOT NULL DEFAULT 42
+                CHECK (chars_per_line BETWEEN 10 AND 200),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'maintenance', 'retired')),
+            UNIQUE (venue_id, code)
+        );
+        CREATE INDEX idx_surtitle_boards_venue
+            ON surtitle_boards (venue_id, status);
+
+        CREATE TABLE surtitle_assignments (
+            id INTEGER PRIMARY KEY,
+            performance_id INTEGER NOT NULL REFERENCES performances (id),
+            script_id INTEGER NOT NULL REFERENCES surtitle_scripts (id),
+            revision_id INTEGER NOT NULL REFERENCES surtitle_revisions (id),
+            board_id INTEGER NOT NULL REFERENCES surtitle_boards (id),
+            operator_id INTEGER NOT NULL REFERENCES people (id),
+            status TEXT NOT NULL DEFAULT 'scheduled'
+                CHECK (status IN ('scheduled', 'completed', 'cancelled')),
+            cancel_reason TEXT NOT NULL DEFAULT '',
+            CHECK (status <> 'cancelled' OR cancel_reason <> '')
+        );
+        CREATE INDEX idx_surtitle_assignments_performance
+            ON surtitle_assignments (performance_id, status);
+        CREATE INDEX idx_surtitle_assignments_operator
+            ON surtitle_assignments (operator_id, status);
+        CREATE INDEX idx_surtitle_assignments_board
+            ON surtitle_assignments (board_id, status);
+
+        CREATE TABLE surtitle_runs (
+            id INTEGER PRIMARY KEY,
+            assignment_id INTEGER NOT NULL UNIQUE
+                REFERENCES surtitle_assignments (id),
+            started_at TEXT NOT NULL,
+            ended_at TEXT,
+            cues_advanced INTEGER NOT NULL DEFAULT 0
+                CHECK (cues_advanced >= 0),
+            status TEXT NOT NULL DEFAULT 'running'
+                CHECK (status IN ('running', 'completed', 'abandoned')),
+            finish_note TEXT NOT NULL DEFAULT '',
+            CHECK (ended_at IS NULL OR ended_at >= started_at),
+            CHECK (status = 'running' OR ended_at IS NOT NULL)
+        );
+
+        CREATE TABLE surtitle_incidents (
+            id INTEGER PRIMARY KEY,
+            run_id INTEGER NOT NULL REFERENCES surtitle_runs (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('missed_cue', 'freeze', 'wrong_language',
+                                'board_failure', 'late_start', 'other')),
+            severity TEXT NOT NULL DEFAULT 'minor'
+                CHECK (severity IN ('minor', 'major', 'show_stopper')),
+            at_offset_seconds INTEGER NOT NULL DEFAULT 0
+                CHECK (at_offset_seconds >= 0),
+            detail TEXT NOT NULL,
+            resolved INTEGER NOT NULL DEFAULT 0 CHECK (resolved IN (0, 1))
+        );
+        CREATE INDEX idx_surtitle_incidents_run
+            ON surtitle_incidents (run_id, severity);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
