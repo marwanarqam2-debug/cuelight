@@ -365,6 +365,10 @@ EXPORT_TABLES: tuple[str, ...] = (
     "surtitle_assignments",
     "surtitle_runs",
     "surtitle_incidents",
+    "cloakroom_points",
+    "cloakroom_deposits",
+    "lost_property_items",
+    "lost_property_claims",
 )
 
 

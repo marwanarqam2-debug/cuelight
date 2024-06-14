@@ -7260,6 +7260,136 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON surtitle_incidents (run_id, severity);
         """,
     ),
+    (
+        62,
+        """
+        CREATE TABLE cloakroom_points (
+            id INTEGER PRIMARY KEY,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            code TEXT NOT NULL,
+            name TEXT NOT NULL,
+            capacity_items INTEGER NOT NULL CHECK (capacity_items >= 1),
+            safe_capacity INTEGER NOT NULL DEFAULT 0
+                CHECK (safe_capacity >= 0),
+            fee_cents INTEGER NOT NULL DEFAULT 0 CHECK (fee_cents >= 0),
+            valuables_fee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (valuables_fee_cents >= 0),
+            lost_ticket_surcharge_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (lost_ticket_surcharge_cents >= 0),
+            storage_fee_cents_per_day INTEGER NOT NULL DEFAULT 0
+                CHECK (storage_fee_cents_per_day >= 0),
+            storage_cap_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (storage_cap_cents >= 0),
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'closed')),
+            UNIQUE (venue_id, code),
+            CHECK (safe_capacity <= capacity_items),
+            CHECK (storage_fee_cents_per_day = 0 OR storage_cap_cents > 0)
+        );
+        CREATE INDEX idx_cloakroom_points_venue
+            ON cloakroom_points (venue_id, status);
+
+        CREATE TABLE cloakroom_deposits (
+            id INTEGER PRIMARY KEY,
+            point_id INTEGER NOT NULL REFERENCES cloakroom_points (id),
+            ticket_code TEXT NOT NULL,
+            performance_id INTEGER REFERENCES performances (id),
+            category TEXT NOT NULL
+                CHECK (category IN ('coat', 'bag', 'umbrella', 'valuables',
+                                    'other')),
+            item_count INTEGER NOT NULL DEFAULT 1
+                CHECK (item_count BETWEEN 1 AND 100),
+            owner_name TEXT NOT NULL DEFAULT '',
+            description TEXT NOT NULL DEFAULT '',
+            fee_cents INTEGER NOT NULL DEFAULT 0 CHECK (fee_cents >= 0),
+            surcharge_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (surcharge_cents >= 0),
+            storage_fee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (storage_fee_cents >= 0),
+            status TEXT NOT NULL DEFAULT 'deposited'
+                CHECK (status IN ('deposited', 'lost_ticket_claim',
+                                  'uncollected', 'collected')),
+            deposited_at TEXT NOT NULL,
+            taken_by TEXT NOT NULL,
+            collected_at TEXT,
+            id_check_note TEXT NOT NULL DEFAULT '',
+            claim_claimant TEXT NOT NULL DEFAULT '',
+            claim_description TEXT NOT NULL DEFAULT '',
+            claim_taken_by TEXT NOT NULL DEFAULT '',
+            claim_approved_by TEXT NOT NULL DEFAULT '',
+            CHECK (status <> 'collected' OR collected_at IS NOT NULL),
+            CHECK (collected_at IS NULL OR collected_at >= deposited_at)
+        );
+        CREATE INDEX idx_cloakroom_deposits_point
+            ON cloakroom_deposits (point_id, status);
+        CREATE UNIQUE INDEX idx_cloakroom_deposits_open_ticket
+            ON cloakroom_deposits (point_id, ticket_code)
+            WHERE status IN ('deposited', 'lost_ticket_claim', 'uncollected');
+
+        CREATE TABLE lost_property_items (
+            id INTEGER PRIMARY KEY,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            stage_id INTEGER REFERENCES stages (id),
+            performance_id INTEGER REFERENCES performances (id),
+            code TEXT NOT NULL UNIQUE,
+            category TEXT NOT NULL
+                CHECK (category IN ('clothing', 'bag', 'umbrella',
+                                    'electronics', 'jewellery', 'cash',
+                                    'documents', 'perishable', 'other')),
+            description TEXT NOT NULL,
+            found_on TEXT NOT NULL,
+            finder_name TEXT NOT NULL DEFAULT '',
+            cash_cents INTEGER NOT NULL DEFAULT 0 CHECK (cash_cents >= 0),
+            cash_verified_by TEXT NOT NULL DEFAULT '',
+            retention_until TEXT NOT NULL,
+            recorded_by TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'stored'
+                CHECK (status IN ('stored', 'claimed', 'disposed', 'donated')),
+            disposal_method TEXT NOT NULL DEFAULT ''
+                CHECK (disposal_method IN ('', 'donate', 'auction', 'destroy',
+                                           'return_to_authority')),
+            disposal_approver TEXT NOT NULL DEFAULT '',
+            disposed_on TEXT,
+            proceeds_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (proceeds_cents >= 0),
+            CHECK (category <> 'cash'
+                   OR (cash_cents > 0 AND cash_verified_by <> '')),
+            CHECK (category = 'cash' OR cash_cents = 0),
+            CHECK (status NOT IN ('disposed', 'donated')
+                   OR (disposal_method <> '' AND disposal_approver <> ''
+                       AND disposed_on IS NOT NULL)),
+            CHECK (retention_until >= found_on)
+        );
+        CREATE INDEX idx_lost_property_status
+            ON lost_property_items (status, retention_until);
+        CREATE INDEX idx_lost_property_venue
+            ON lost_property_items (venue_id, status);
+
+        CREATE TABLE lost_property_claims (
+            id INTEGER PRIMARY KEY,
+            item_id INTEGER NOT NULL REFERENCES lost_property_items (id),
+            claimant_name TEXT NOT NULL,
+            proof_description TEXT NOT NULL,
+            id_reference TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'approved', 'rejected',
+                                  'released')),
+            decided_by TEXT NOT NULL DEFAULT '',
+            decided_on TEXT,
+            released_on TEXT,
+            cash_released_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (cash_released_cents >= 0),
+            CHECK (status = 'pending'
+                   OR (decided_by <> '' AND decided_on IS NOT NULL)),
+            CHECK (status <> 'released' OR released_on IS NOT NULL)
+        );
+        CREATE INDEX idx_lost_property_claims_item
+            ON lost_property_claims (item_id, status);
+        CREATE UNIQUE INDEX idx_lost_property_claims_live
+            ON lost_property_claims (item_id)
+            WHERE status IN ('pending', 'approved');
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
