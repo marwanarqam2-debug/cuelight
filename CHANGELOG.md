@@ -2,6 +2,31 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.62.0
+
+- Surtitles and captions: one script per production/language/kind,
+  worked as numbered revisions (draft -> in_review -> approved ->
+  locked; locking supersedes the previous locked revision, locked
+  revisions are immutable, new drafts can copy cues). Cue lines carry
+  sequence, act/scene reference validated against the script
+  breakdown, offset/duration and speaker; offsets cannot run
+  backwards and reading speed over 20 chars/second is flagged.
+  Translation is commissioned per revision for a fee in integer USD
+  cents with a deadline, late delivery is computed, and acceptance
+  and revision approval are separation-of-duties steps the translator
+  cannot perform on their own work.
+- Display boards per venue (LED/projector/tablet, lines x chars
+  capacity, optionally stage-fixed) with a word-wrap overflow check.
+  Performance assignments bind a locked revision, board and operator
+  and refuse overflow, duplicate language/kind, wrong venue/stage,
+  inactive boards, and operator/board double-booking across
+  overlapping performances. Show runs advance cue by cue (never
+  backwards), log incidents by kind/severity, and finishing short of
+  the final cue needs a note. Reports: upcoming readiness (what each
+  performance is missing), coverage/readability per script against
+  runtime, translation fees and lateness, incident totals. Surtitle
+  tables join the export/import list (schema 61).
+
 ## 0.61.0
 
 - Outdoor weather operations: weather sources per venue (station,

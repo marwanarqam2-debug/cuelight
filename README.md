@@ -115,6 +115,7 @@ command for machine-readable output.
 | `armoury` | weapon stores, armourers, custody, blank lots, incidents |
 | `animals` | animal performers, handlers, welfare gates, appearances |
 | `weather` | outdoor weather: forecasts, limits, holds, decisions, proposals |
+| `surtitle` | surtitles/captions: scripts, revisions, cues, boards, operators, runs |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -164,7 +165,8 @@ and [docs/hire.md](docs/hire.md) for venue hire, and
 [docs/privacy.md](docs/privacy.md) for privacy governance, and
 [docs/armoury.md](docs/armoury.md) for the stage armoury, and
 [docs/animals.md](docs/animals.md) for animal performers and welfare, and
-[docs/weather.md](docs/weather.md) for outdoor weather operations.
+[docs/weather.md](docs/weather.md) for outdoor weather operations, and
+[docs/surtitles.md](docs/surtitles.md) for surtitles and captions.
 
 ## Development
 
