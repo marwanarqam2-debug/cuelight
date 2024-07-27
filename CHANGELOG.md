@@ -2,6 +2,32 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.63.0
+
+- Cloakroom and lost property: points per venue with item capacity, a
+  separate valuables safe capacity and a fee schedule (per-item,
+  valuables, lost-ticket surcharge, capped per-day storage; integer
+  USD cents). Deposits take a ticket unique among open deposits,
+  enforce rail and safe capacity at the door, compute the fee and
+  optionally link the performance; collection needs the ticket and,
+  for valuables, an ID-check note. Lost-ticket claims need a
+  description and approval by a manager who neither took the claim
+  nor is the claimant, adding the surcharge. The end-of-night sweep
+  moves stale deposits to uncollected with storage accruing per day
+  to the cap, settled on collection.
+- Lost property register: found items by venue/stage/performance with
+  per-category retention (perishables a day, documents a week, cash
+  and jewellery ninety days). Cash is counted by two people and
+  released exact; claims record proof and ID reference, one live
+  claim per item, no self-decision, release only when approved.
+  Disposal needs retention elapsed, no live claim and an approver
+  other than the recorder, with method rules (documents return to
+  the authority or are destroyed; cash is never auctioned/donated/
+  destroyed here; auction proceeds recorded). Reports: occupancy,
+  uncollected aging with accrued storage, inventory with cash held
+  and overdue disposals, fees/surcharges/storage/proceeds. Cloakroom
+  tables join the export/import list (schema 62).
+
 ## 0.62.0
 
 - Surtitles and captions: one script per production/language/kind,

@@ -116,6 +116,7 @@ command for machine-readable output.
 | `animals` | animal performers, handlers, welfare gates, appearances |
 | `weather` | outdoor weather: forecasts, limits, holds, decisions, proposals |
 | `surtitle` | surtitles/captions: scripts, revisions, cues, boards, operators, runs |
+| `cloakroom` | cloakroom deposits, lost tickets, lost property, claims, disposal |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -166,7 +167,8 @@ and [docs/hire.md](docs/hire.md) for venue hire, and
 [docs/armoury.md](docs/armoury.md) for the stage armoury, and
 [docs/animals.md](docs/animals.md) for animal performers and welfare, and
 [docs/weather.md](docs/weather.md) for outdoor weather operations, and
-[docs/surtitles.md](docs/surtitles.md) for surtitles and captions.
+[docs/surtitles.md](docs/surtitles.md) for surtitles and captions, and
+[docs/cloakroom.md](docs/cloakroom.md) for cloakroom and lost property.
 
 ## Development
 
