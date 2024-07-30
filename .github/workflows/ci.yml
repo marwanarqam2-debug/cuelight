@@ -67,4 +67,4 @@ jobs:
       - name: Upgrade pip
         run: pip install --upgrade pip
       - name: Dependency audit
-        run: pip-audit
+        run: pip-audit --skip-editable
