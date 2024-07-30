@@ -71,13 +71,28 @@ copied into each domain or command module:
 
 - Every mutation runs in one `BEGIN IMMEDIATE` transaction together
   with its audit row, so the trail can never describe a change that
-  did not happen. In the venues and box-office modules, the guard
-  reads a mutation depends on (status checks, capacity snapshots,
-  overlap windows, pricing and seat resolution) happen inside that
-  same transaction, so the state checked is the state committed
-  against; pure input validation stays outside. Other department
-  modules are being brought to the same standard round by round,
-  so do not assume it of them yet. The `--actor` is an accountability label, not
+  did not happen, and the guard reads a mutation depends on --
+  record fetches, status and uniqueness checks, capacity and
+  money aggregates, overlap windows, pricing and seat resolution --
+  happen inside that same transaction in every domain module, so
+  the state checked is the state committed against. Pure input
+  validation (codes, text, dates, choices, ranges on the
+  arguments) stays outside, ahead of the transaction, and error
+  precedence is unchanged. Where a wrapper delegates to a private
+  transition helper, its checks run once before the call and
+  again inside the helper's transaction against the freshly read
+  record; the shared department helpers (`schedule_maintenance`,
+  `return_hire`) likewise run each department's asset/hire guard
+  reads inside their transaction. A few operations compose
+  several such transactions in sequence instead of one --
+  `waitlist.return_ticket`/`join` then `allocate`,
+  `waitlist.accept_offer` (box-office sale, then acceptance by
+  compare-and-swap on the offer status),
+  `immigration.charge_quoted_fees`, `patron.sweep_breaches`,
+  `festival.promote_next_waitlisted`, `insurance.renew_policy`
+  and `payroll.rate_from_contract` -- so for those the invariant
+  holds per constituent transaction, not across the whole
+  operation. The `--actor` is an accountability label, not
   authentication; see `SECURITY.md` for the trust model.
 - Money is integer USD cents; percentages are basis points; rounding
   is explicit (half up) at the point of calculation.

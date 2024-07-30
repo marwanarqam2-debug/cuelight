@@ -2,6 +2,51 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 2.0.0
+
+Concurrency hardening, no schema or CLI change. The in-transaction
+guard-read discipline that venues and the box office already held
+now covers every domain module: record fetches, status and
+uniqueness checks, and capacity/money aggregates a mutation
+depends on run inside its `BEGIN IMMEDIATE` write transaction
+instead of before it, in the original statement order, with pure
+input validation still outside and error precedence unchanged.
+Wrappers delegating to a private transition helper re-run their
+checks inside the helper's transaction against the freshly read
+record (health, insurance, licensing, literary, patron, press,
+safety), the shared department maintenance/hire-return helpers
+run each department's guard reads inside their transaction, the
+reactivate operations fold their expire-or-revive branch into
+one transaction (the expiry still commits before the refusal),
+and waitlist offer acceptance compare-and-swaps the offer
+status after the box-office sale. `docs/architecture.md` states
+the invariant and names the few operations that compose several
+transactions in sequence.
+
+The archive deaccession live-work checks no longer interpolate a
+whole SQL condition fragment: each check declares its table and
+live statuses, only the allowlisted table name is interpolated,
+and the statuses are bound parameters, with a test proving a
+table outside the allowlist is refused before any SQL runs.
+
+Money arithmetic gains property-style tests
+(`tests/test_money_properties.py`): fixed-seed random cases
+checked against exact `Fraction`/`Decimal` oracles for
+`round_half_up` and `apply_bp` (negatives and exact halves
+included), monotonicity and bounds, `parse_cents`/`format_cents`
+round-trips and malformed-input refusal, and the render money
+helpers. No new test dependency.
+
+Releases now carry a CycloneDX JSON SBOM
+(`scripts/make_sbom.py`, standard library only, deterministic
+output): zero runtime dependencies stated explicitly, the
+pinned build backend and development tools listed as
+excluded-scope components, generation failing if a runtime
+dependency is ever declared without updating it. The release
+workflow generates it into `dist/` before checksums, so
+`SHA256SUMS`, the build-provenance attestation and the artifact
+upload cover it; see `SECURITY.md`.
+
 ## 1.9.0
 
 Quality round from the 1.8.0 grade findings, no schema or CLI
