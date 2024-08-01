@@ -64,7 +64,7 @@ jobs:
           name: coverage-${{ matrix.python-version }}
           path: coverage.xml
           if-no-files-found: warn
-      - name: Upgrade pip
-        run: pip install --upgrade pip
+      - name: Upgrade pip and setuptools
+        run: pip install --upgrade pip setuptools
       - name: Dependency audit
         run: pip-audit --skip-editable
