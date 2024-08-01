@@ -163,7 +163,7 @@ def test_agreement_exclusivity_conflicts(house: sqlite3.Connection) -> None:
     agency(house)
     agent(house)
     agent(house, "bob")
-    first = agreement(house)  # ADA, stage, exclusive, 2022-2027
+    first = agreement(house)  # ADA, stage, exclusive, 2026-2027
     assert first["exclusive"] is True
     assert first["commission_bp"] == 1000
     # Same artist, same scope, overlapping: refused.
@@ -256,7 +256,7 @@ def test_commission_arithmetic_exact_cents(house: sqlite3.Connection) -> None:
 
 
 def test_engagement_scope_and_term_gates(house: sqlite3.Connection) -> None:
-    signed(house)  # stage only, 2022-01-01..2027-12-31
+    signed(house)  # stage only, 2026-01-01..2027-12-31
     with pytest.raises(ConflictError, match="covers stage, not screen"):
         engagement(house, scope="screen")
     with pytest.raises(ConflictError, match="before agreement"):
@@ -301,7 +301,7 @@ def test_runoff_commission_after_termination(house: sqlite3.Connection) -> None:
     view = agents.get_agreement(house, "AGR1")
     assert view["runoff_commission_cents"] == 0  # flagged at booking time
     # A late-recorded booking from before termination, starting inside
-    # the 180-day window (to 2022-12-27), is accepted as run-off.
+    # the 180-day window (to 2026-12-27), is accepted as run-off.
     late = engagement(
         house,
         "eng2",
@@ -615,7 +615,7 @@ def test_reports(house: sqlite3.Connection) -> None:
 
 def test_digest(house: sqlite3.Connection) -> None:
     signed(house)
-    engagement(house)  # booked, ends 2022-11-15
+    engagement(house)  # booked, ends 2026-11-15
     digest = agents.digest(house, as_of="2026-10-01")
     assert digest["active_agencies"] == 1
     assert digest["active_agents"] == 1
@@ -797,7 +797,7 @@ def test_cli_round_trip(run: Callable[..., int], capsys: pytest.CaptureFixture[s
     assert run("agents", "agreement-terminate", "AGR1", "2026-12-31", "Parted ways") == 0
     assert "runs off" in capsys.readouterr().out
     assert run("agents", "agreement-show", "AGR1") == 0
-    assert "Terminated 2022-12-31" in capsys.readouterr().out
+    assert "Terminated 2026-12-31" in capsys.readouterr().out
     assert run("agents", "agent-status", "AMY", "suspended", "--reason", "Leave") == 0
     capsys.readouterr()
     assert run("agents", "agency-status", "STARS", "closed", "--reason", "Folded") == 0

@@ -660,7 +660,7 @@ def test_safety_cli(run: Callable[..., int], capsys: pytest.CaptureFixture[str])
     assert run("safety", "inspection-list", "--venue", "GRAND") == 0
     assert run("safety", "report", "2026-09-20") == 0
     out = capsys.readouterr().out
-    assert "Safety compliance as of 2022-09-20" in out
+    assert "Safety compliance as of 2026-09-20" in out
     assert run("safety", "hazard-status", "1", "mitigated") == 0
     assert run("safety", "hazard-reassess", "1", "1", "4") == 1  # approved: frozen
     assert run("safety", "action-add", "1", "Another", "2026-10-01", "--priority", "low") == 0

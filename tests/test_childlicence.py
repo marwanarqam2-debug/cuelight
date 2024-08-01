@@ -30,7 +30,7 @@ def child(conn: sqlite3.Connection, code: str = "kid1", **overrides: object) -> 
     values: dict[str, object] = {
         "code": code,
         "name": f"Child {code.upper()}",
-        "date_of_birth": "2016-03-01",  # 10 in September 2022
+        "date_of_birth": "2016-03-01",  # 10 in September 2026
         "registered_on": "2026-08-15",
         "guardian_name": "Pat Parent",
     }
@@ -365,7 +365,7 @@ def test_rest_day_rule(house: sqlite3.Connection) -> None:
     child(house)
     licence(house, max_days_per_week=7, max_minutes_per_day=480)
     chaperone(house)
-    # Wednesday 2022-09-02 through Monday 2022-09-07: six days in a row,
+    # Wednesday 2026-09-02 through Monday 2026-09-07: six days in a row,
     # split across two licence weeks so only the rest rule can bite.
     for index, day in enumerate(
         ["2026-09-02", "2026-09-03", "2026-09-04", "2026-09-05", "2026-09-06", "2026-09-07"]
@@ -477,7 +477,7 @@ def test_expiry_report(house: sqlite3.Connection) -> None:
     assert report["chaperones"][0]["days_left"] == 13
     assert report["expired_count"] == 0
     later = childlicence.expiry_report(house, as_of="2026-12-15", within_days=30)
-    assert later["licence_count"] == 1  # LIC1 ends 2022-12-31
+    assert later["licence_count"] == 1  # LIC1 ends 2026-12-31
     assert later["expired_count"] == 1  # CHAP2 already expired
     with pytest.raises(ValidationError):
         childlicence.expiry_report(house, as_of="2026-12-15", within_days=999)
@@ -513,7 +513,7 @@ def test_hours_report_near_cap(house: sqlite3.Connection) -> None:
 
 def test_digest_attention(house: sqlite3.Connection) -> None:
     stocked(house)
-    assign(house)  # Monday 2022-09-07, never signed in
+    assign(house)  # Monday 2026-09-07, never signed in
     fresh = childlicence.digest(house, as_of="2026-09-07")
     assert fresh["active_children"] == 1
     assert fresh["unsigned_finished_calls"] == 0
@@ -640,7 +640,7 @@ def test_cli_flow(run: Callable[..., int], capsys: pytest.CaptureFixture[str]) -
     assert run("childlicence", "assignment-show", "AS1") == 0
     assert "latest finish 21:00" in capsys.readouterr().out
     assert run("childlicence", "sign-in", "AS1", "2026-09-07T17:30") == 0
-    assert "signed in at 2022-09-07T17:30" in capsys.readouterr().out
+    assert "signed in at 2026-09-07T17:30" in capsys.readouterr().out
     assert run("childlicence", "sign-out", "AS1", "2026-09-07T21:15") == 0
     assert "225 actual minutes" in capsys.readouterr().out
     assert (

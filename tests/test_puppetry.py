@@ -300,7 +300,7 @@ def test_ready_gate_inspection_dates(conn: sqlite3.Connection) -> None:
     crew(conn)
     with pytest.raises(StateError) as exc:
         puppetry.mark_ready(conn, ACTOR, "GHOST", as_of="2026-04-02")
-    assert "inspection ran out 2022-04-01" in exc.value.message
+    assert "inspection ran out 2026-04-01" in exc.value.message
     assert puppetry.mark_ready(conn, ACTOR, "GHOST", as_of="2026-04-01")["status"] == "ready"
     # Never inspected is its own blocker.
     puppet(conn, "witch", name="Witch", kind="rod", last_inspected_on=None)
@@ -1156,7 +1156,7 @@ def test_readiness_blocker_variety(conn: sqlite3.Connection) -> None:
     )
     report = puppetry.readiness(conn, int(late["id"]))
     codes = [b["code"] for b in report["assignments"][0]["blockers"]]
-    assert "inspection_overdue" in codes  # due 2022-03-15
+    assert "inspection_overdue" in codes  # due 2026-03-15
     # In transit across curtain.
     transport(
         conn,
@@ -1171,7 +1171,7 @@ def test_readiness_blocker_variety(conn: sqlite3.Connection) -> None:
 
 def test_inspection_report(conn: sqlite3.Connection) -> None:
     house(conn)
-    puppet(conn, last_inspected_on="2026-01-01")  # due 2022-04-01
+    puppet(conn, last_inspected_on="2026-01-01")  # due 2026-04-01
     puppet(conn, "witch", name="Witch", kind="rod", last_inspected_on=None)
     puppet(conn, "ogre", name="Ogre", kind="giant", last_inspected_on="2026-01-20")
     puppet(conn, "queen", name="Queen", kind="marionette", last_inspected_on="2025-01-01")
@@ -1183,7 +1183,7 @@ def test_inspection_report(conn: sqlite3.Connection) -> None:
     assert by_code["GHOST"]["due_on"] == "2026-04-01"
     assert by_code["WITCH"]["days_overdue"] is None
     assert by_code["WITCH"]["due_on"] is None
-    # Ogre due 2022-04-20: inside the 14-day window from 10 Apr.
+    # Ogre due 2026-04-20: inside the 14-day window from 10 Apr.
     assert [row["puppet_code"] for row in report["due_soon"]] == ["OGRE"]
     assert report["due_soon"][0]["days_until_due"] == 10
     # On the due date itself a puppet is due soon, not overdue.

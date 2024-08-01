@@ -956,7 +956,7 @@ def test_cli_round_trip(run: Callable[..., int], capsys: pytest.CaptureFixture[s
     assert run("governance", "minutes-approve", "BOARD-MAR", "2026-04-01") == 0
     capsys.readouterr()
     assert run("governance", "filing-add", "ar25", "annual_return", "2025-03-31") == 0
-    assert "due 2022-01-31" in capsys.readouterr().out
+    assert "due 2026-01-31" in capsys.readouterr().out
     # Overdue filings report is a negative answer (exit 1).
     assert run("governance", "filings-report", "2026-03-10") == 1
     assert "1 overdue" in capsys.readouterr().out

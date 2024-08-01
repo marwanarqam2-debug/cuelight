@@ -213,7 +213,7 @@ def test_data_cli_round_trip(
     assert run("audit", "--since", "2000-01-01", "--until", "2999-01-01") == 0
     assert run("audit", "--since", "2000-01-01T00:00", "--until", "2999-01-01T23:59") == 0
     out = capsys.readouterr().out
-    assert "Digest from 2022-10-01" in out
+    assert "Digest from 2026-10-01" in out
     assert run("data", "import", str(tmp_path / "nope.json")) == 2
 
 

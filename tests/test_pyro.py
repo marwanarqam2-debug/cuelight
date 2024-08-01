@@ -339,7 +339,7 @@ def test_expired_lot_disposal_and_release_refusal(house: sqlite3.Connection) -> 
     magazine(house)
     lot(house, quantity=6, expires="2026-10-31")
     pyro.quarantine_lot(house, ACTOR, "LOT1", on="2026-10-01", reason="Doubt")
-    with pytest.raises(ConflictError, match="expired 2022-10-31"):
+    with pytest.raises(ConflictError, match="expired 2026-10-31"):
         pyro.release_lot(house, ACTOR, "LOT1", on="2026-11-05", note="Looks fine")
     gone = pyro.dispose_lot(house, ACTOR, "LOT1", on="2026-11-05", reason="Expired")
     assert gone["status"] == "disposed"
@@ -375,7 +375,7 @@ def test_plan_technician_gates(house: sqlite3.Connection) -> None:
     technician(house, "old1", expires="2026-09-30")  # dead before curtain
     technician(house, "sus1")
     pyro.set_technician_status(house, ACTOR, "SUS1", "suspended", reason="Review")
-    with pytest.raises(ConflictError, match="licence expires 2022-09-30"):
+    with pytest.raises(ConflictError, match="licence expires 2026-09-30"):
         plan(house, technician_code="OLD1")
     with pytest.raises(StateError, match="suspended"):
         plan(house, technician_code="SUS1")
@@ -410,7 +410,7 @@ def test_cue_gates_distance_licence_stock(house: sqlite3.Connection) -> None:
     with pytest.raises(ValidationError, match="holds FLASH"):
         cue(house, label="Q2", effect_code="GERB", lot_code="LOT1", distance_cm=200)
     # Expired by the night.
-    with pytest.raises(ConflictError, match="expires 2022-09-30"):
+    with pytest.raises(ConflictError, match="expires 2026-09-30"):
         cue(house, label="Q2", lot_code="LOTOLD", quantity=1)
     # Only 6 of LOT1 remain unpromised after Q1.
     with pytest.raises(ConflictError, match="6 unpromised"):
