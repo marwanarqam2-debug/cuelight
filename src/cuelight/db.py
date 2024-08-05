@@ -7390,6 +7390,146 @@ MIGRATIONS: list[tuple[int, str]] = [
             WHERE status IN ('pending', 'approved');
         """,
     ),
+    (
+        63,
+        """
+        CREATE TABLE wig_pieces (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('wig', 'hairpiece', 'facial_hair', 'prosthetic')),
+            name TEXT NOT NULL,
+            base_material TEXT NOT NULL
+                CHECK (base_material IN ('human_hair', 'synthetic', 'blend',
+                                         'foam_latex', 'silicone')),
+            colour TEXT NOT NULL DEFAULT '',
+            lace_type TEXT NOT NULL DEFAULT '',
+            production_id INTEGER REFERENCES productions (id),
+            purchase_cents INTEGER NOT NULL DEFAULT 0 CHECK (purchase_cents >= 0),
+            hire_fee_cents_per_week INTEGER NOT NULL DEFAULT 0
+                CHECK (hire_fee_cents_per_week >= 0),
+            acquired_on TEXT NOT NULL,
+            lifespan_uses INTEGER NOT NULL DEFAULT 100 CHECK (lifespan_uses >= 1),
+            uses_count INTEGER NOT NULL DEFAULT 0 CHECK (uses_count >= 0),
+            cleaning_interval_uses INTEGER NOT NULL DEFAULT 8
+                CHECK (cleaning_interval_uses >= 1),
+            uses_since_clean INTEGER NOT NULL DEFAULT 0 CHECK (uses_since_clean >= 0),
+            last_cleaned_on TEXT,
+            status TEXT NOT NULL DEFAULT 'in_stock'
+                CHECK (status IN ('in_stock', 'fitting', 'assigned', 'in_use',
+                                  'cleaning', 'repair', 'retired')),
+            CHECK (cleaning_interval_uses <= lifespan_uses)
+        );
+        CREATE INDEX idx_wig_pieces_status ON wig_pieces (status, kind);
+
+        CREATE TABLE wig_assignments (
+            id INTEGER PRIMARY KEY,
+            piece_id INTEGER NOT NULL REFERENCES wig_pieces (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            role_name TEXT NOT NULL,
+            starts_on TEXT NOT NULL,
+            ends_on TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'reserved'
+                CHECK (status IN ('reserved', 'fitted', 'active', 'returned',
+                                  'cancelled')),
+            fitted_on TEXT,
+            head_circumference_mm INTEGER
+                CHECK (head_circumference_mm IS NULL
+                       OR head_circumference_mm BETWEEN 300 AND 800),
+            fit_notes TEXT NOT NULL DEFAULT '',
+            returned_on TEXT,
+            uses_recorded INTEGER NOT NULL DEFAULT 0 CHECK (uses_recorded >= 0),
+            hire_fee_cents INTEGER NOT NULL DEFAULT 0 CHECK (hire_fee_cents >= 0),
+            condition_note TEXT NOT NULL DEFAULT '',
+            CHECK (ends_on >= starts_on),
+            CHECK (status NOT IN ('fitted', 'active') OR fitted_on IS NOT NULL),
+            CHECK (status <> 'returned' OR returned_on IS NOT NULL)
+        );
+        CREATE INDEX idx_wig_assignments_piece
+            ON wig_assignments (piece_id, status, starts_on);
+        CREATE INDEX idx_wig_assignments_person
+            ON wig_assignments (person_id, production_id, status);
+
+        CREATE TABLE makeup_designs (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            role_name TEXT NOT NULL,
+            designer TEXT NOT NULL,
+            application_minutes INTEGER NOT NULL CHECK (application_minutes >= 1),
+            removal_minutes INTEGER NOT NULL DEFAULT 10 CHECK (removal_minutes >= 0),
+            allergen_notes TEXT NOT NULL DEFAULT '',
+            products TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'approved', 'archived')),
+            approved_by TEXT NOT NULL DEFAULT '',
+            CHECK (status <> 'approved' OR approved_by <> '')
+        );
+        CREATE INDEX idx_makeup_designs_production
+            ON makeup_designs (production_id, status);
+
+        CREATE TABLE makeup_stock (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            product TEXT NOT NULL,
+            category TEXT NOT NULL
+                CHECK (category IN ('foundation', 'powder', 'paint', 'adhesive',
+                                    'remover', 'prosthetic_supply', 'hair_product',
+                                    'tool', 'other')),
+            quantity_units INTEGER NOT NULL DEFAULT 0 CHECK (quantity_units >= 0),
+            unit_cost_cents INTEGER NOT NULL DEFAULT 0 CHECK (unit_cost_cents >= 0),
+            reorder_level INTEGER NOT NULL DEFAULT 0 CHECK (reorder_level >= 0),
+            expiry_on TEXT,
+            requires_patch_test INTEGER NOT NULL DEFAULT 0
+                CHECK (requires_patch_test IN (0, 1)),
+            allergen_flags TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_makeup_stock_category ON makeup_stock (category);
+
+        CREATE TABLE makeup_patch_tests (
+            id INTEGER PRIMARY KEY,
+            stock_id INTEGER NOT NULL REFERENCES makeup_stock (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            tested_on TEXT NOT NULL,
+            result TEXT NOT NULL CHECK (result IN ('pass', 'fail')),
+            tested_by TEXT NOT NULL,
+            valid_until TEXT NOT NULL,
+            CHECK (valid_until >= tested_on)
+        );
+        CREATE INDEX idx_makeup_patch_person
+            ON makeup_patch_tests (person_id, stock_id, tested_on);
+
+        CREATE TABLE makeup_movements (
+            id INTEGER PRIMARY KEY,
+            stock_id INTEGER NOT NULL REFERENCES makeup_stock (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('restock', 'issue', 'return', 'waste')),
+            units INTEGER NOT NULL CHECK (units >= 1),
+            moved_on TEXT NOT NULL,
+            person_id INTEGER REFERENCES people (id),
+            production_id INTEGER REFERENCES productions (id),
+            value_cents INTEGER NOT NULL DEFAULT 0 CHECK (value_cents >= 0),
+            note TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_makeup_movements_stock
+            ON makeup_movements (stock_id, moved_on);
+
+        CREATE TABLE wig_care_jobs (
+            id INTEGER PRIMARY KEY,
+            piece_id INTEGER NOT NULL REFERENCES wig_pieces (id),
+            kind TEXT NOT NULL CHECK (kind IN ('clean', 'restyle', 'repair')),
+            due_on TEXT NOT NULL,
+            vendor TEXT NOT NULL DEFAULT '',
+            cost_cents INTEGER NOT NULL DEFAULT 0 CHECK (cost_cents >= 0),
+            status TEXT NOT NULL DEFAULT 'scheduled'
+                CHECK (status IN ('scheduled', 'done', 'cancelled')),
+            done_on TEXT,
+            CHECK (status <> 'done' OR done_on IS NOT NULL)
+        );
+        CREATE INDEX idx_wig_care_piece ON wig_care_jobs (piece_id, status, due_on);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
