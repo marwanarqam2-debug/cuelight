@@ -15,8 +15,6 @@ jobs:
     strategy:
       matrix:
         include:
-          - python-version: "3.10"
-            lockfile: requirements-dev-py310.lock
           - python-version: "3.11"
             lockfile: requirements-dev-py311.lock
           - python-version: "3.12"
