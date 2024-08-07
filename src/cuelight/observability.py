@@ -85,8 +85,7 @@ def health(conn: sqlite3.Connection) -> dict[str, Any]:
     fk_violations = len(conn.execute("PRAGMA foreign_key_check").fetchall())
     tables = int(
         conn.execute(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table'"
-            " AND name NOT LIKE 'sqlite_%'"
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
         ).fetchone()[0]
     )
     audit_rows = int(conn.execute("SELECT COUNT(*) FROM audit_log").fetchone()[0])

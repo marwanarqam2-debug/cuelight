@@ -887,7 +887,7 @@ def _check_add(ctx: Context, args: argparse.Namespace) -> Result:
         performance_id=args.performance,
         notes=args.notes,
     )
-    text = f"Check {data['code']} ({data['kind']}) {data['result']}" f" for {data['plot_code']}."
+    text = f"Check {data['code']} ({data['kind']}) {data['result']} for {data['plot_code']}."
     if data["plots_unapproved"]:
         text += f" Approval dropped for {', '.join(data['plots_unapproved'])}."
     return Result(data, text)

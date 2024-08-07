@@ -89,8 +89,7 @@ def _session_row(conn: sqlite3.Connection, production_code: str, code: str) -> d
 def _note_counts(conn: sqlite3.Connection, session_id: int) -> dict[str, int]:
     counts = {status: 0 for status in NOTE_STATUSES}
     for row in conn.execute(
-        "SELECT status, COUNT(*) AS n FROM production_notes WHERE session_id = ?"
-        " GROUP BY status",
+        "SELECT status, COUNT(*) AS n FROM production_notes WHERE session_id = ? GROUP BY status",
         (session_id,),
     ).fetchall():
         counts[row["status"]] = int(row["n"])

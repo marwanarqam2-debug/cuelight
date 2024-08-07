@@ -187,7 +187,7 @@ def add_agency(
         if conn.execute("SELECT id FROM artist_agencies WHERE code = ?", (agency_code,)).fetchone():
             raise ConflictError(f"agency {agency_code} already exists", code="agency_exists")
         cursor = conn.execute(
-            "INSERT INTO artist_agencies (code, name, contact_email, notes)" " VALUES (?, ?, ?, ?)",
+            "INSERT INTO artist_agencies (code, name, contact_email, notes) VALUES (?, ?, ?, ?)",
             (
                 agency_code,
                 clean_text(name, "name"),
@@ -682,7 +682,7 @@ def add_engagement(
         agreement = _agreement_record(conn, agreement_code)
         if agreement["scope"] != "all" and agreement["scope"] != scope:
             raise ConflictError(
-                f"agreement {agreement['code']} covers {agreement['scope']}," f" not {scope} work",
+                f"agreement {agreement['code']} covers {agreement['scope']}, not {scope} work",
                 code="scope_mismatch",
             )
         if agreement["agency_status"] != "active":
@@ -903,7 +903,7 @@ def set_engagement_status(
         )
         if status == "cancelled" and engagement["statement_code"]:
             line = conn.execute(
-                "SELECT statement_id FROM commission_statement_lines" " WHERE engagement_id = ?",
+                "SELECT statement_id FROM commission_statement_lines WHERE engagement_id = ?",
                 (engagement["id"],),
             ).fetchone()
             conn.execute(
@@ -1065,7 +1065,7 @@ def list_statements(
         params.append(status)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT code FROM commission_statements {where}" " ORDER BY period_from_on, code",
+        f"SELECT code FROM commission_statements {where} ORDER BY period_from_on, code",
         params,
     ).fetchall()
     return [get_statement(conn, str(row["code"])) for row in rows]
@@ -1210,7 +1210,7 @@ def record_payment(
         new_paid = int(statement["paid_cents"]) + amount_cents
         new_status = "paid" if new_paid == int(statement["total_due_cents"]) else "issued"
         conn.execute(
-            "UPDATE commission_statements SET paid_cents = ?, status = ?" " WHERE id = ?",
+            "UPDATE commission_statements SET paid_cents = ?, status = ? WHERE id = ?",
             (new_paid, new_status, statement["id"]),
         )
         audit.record(

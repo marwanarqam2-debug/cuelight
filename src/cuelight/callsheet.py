@@ -1019,8 +1019,7 @@ def set_call_status(
                 raise ValidationError("cancelling a call needs a reason", code="reason_required")
             if call["sheet_status"] == "issued":
                 raise StateError(
-                    f"sheet {call['sheet_code']} is issued; amend it to strike"
-                    f" call {call['code']}",
+                    f"sheet {call['sheet_code']} is issued; amend it to strike call {call['code']}",
                     code="sheet_issued",
                 )
             if call["sheet_status"] == "cancelled":
@@ -1077,8 +1076,7 @@ def issue_sheet(conn: sqlite3.Connection, actor: str, code: str, *, at: str) -> 
             for first, second in pairwise(ordered):
                 if str(second["starts_at"]) < str(first["ends_at"]):
                     raise ConflictError(
-                        f"call {second['code']} overlaps {first['code']};"
-                        " the sheet cannot issue",
+                        f"call {second['code']} overlaps {first['code']}; the sheet cannot issue",
                         code="call_overlap",
                     )
             for breach in turnaround_breaches(conn, person_id, person_calls):

@@ -1055,8 +1055,7 @@ def approve_show(
             )
         if show["lso_name"] is not None and signer.casefold() == str(show["lso_name"]).casefold():
             raise StateError(
-                f"approver {signer} is the LSO of {show['code']};"
-                " approval needs a second person",
+                f"approver {signer} is the LSO of {show['code']}; approval needs a second person",
                 code="approver_is_lso",
             )
         report = readiness(conn, str(show["code"]), as_of=day.isoformat())
@@ -1395,8 +1394,7 @@ def add_measurement(
             zone = _zone_record(conn, zone_code)
             if int(zone["show_id"]) != int(show["id"]):
                 raise ValidationError(
-                    f"zone {zone['code']} belongs to show {zone['show_code']},"
-                    f" not {show['code']}",
+                    f"zone {zone['code']} belongs to show {zone['show_code']}, not {show['code']}",
                     code="zone_show_mismatch",
                 )
         if limit_uw_cm2 is None:

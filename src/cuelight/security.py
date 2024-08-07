@@ -300,7 +300,7 @@ def list_staff(
         params.append(status)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT code FROM security_staff {where}" " ORDER BY licence_expires_on, name, code",
+        f"SELECT code FROM security_staff {where} ORDER BY licence_expires_on, name, code",
         params,
     ).fetchall()
     return [get_staff(conn, str(row["code"]), as_of=as_of) for row in rows]
@@ -367,7 +367,7 @@ def renew_licence(
                 code="licence_number_exists",
             )
         conn.execute(
-            "UPDATE security_staff SET licence_expires_on = ?," " licence_number = ? WHERE id = ?",
+            "UPDATE security_staff SET licence_expires_on = ?, licence_number = ? WHERE id = ?",
             (expires.isoformat(), number, staff["id"]),
         )
         audit.record(
@@ -422,7 +422,7 @@ def create_shift(
             )
         if starts > curtain or ends < curtain:
             raise ValidationError(
-                "a door shift must cover curtain-up" f" ({performance['starts_at']})",
+                f"a door shift must cover curtain-up ({performance['starts_at']})",
                 code="shift_misses_curtain",
             )
         if conn.execute("SELECT id FROM door_shifts WHERE code = ?", (shift_code,)).fetchone():
@@ -461,7 +461,7 @@ def _shift_staffing(conn: sqlite3.Connection, shift_id: int) -> dict[str, dict[s
     required = {
         str(row["licence_kind"]): int(row["headcount"])
         for row in conn.execute(
-            "SELECT licence_kind, headcount FROM door_shift_requirements" " WHERE shift_id = ?",
+            "SELECT licence_kind, headcount FROM door_shift_requirements WHERE shift_id = ?",
             (shift_id,),
         ).fetchall()
     }
@@ -612,7 +612,7 @@ def assign_staff(
                 code="licence_expired",
             )
         existing = conn.execute(
-            "SELECT status FROM door_shift_assignments" " WHERE shift_id = ? AND staff_id = ?",
+            "SELECT status FROM door_shift_assignments WHERE shift_id = ? AND staff_id = ?",
             (shift["id"], staff["id"]),
         ).fetchone()
         if existing is not None and existing["status"] == "assigned":
@@ -629,8 +629,7 @@ def assign_staff(
             )
         if bucket["assigned"] >= bucket["required"]:
             raise ConflictError(
-                f"shift {shift['code']} already has its"
-                f" {bucket['required']} {role} post(s) filled",
+                f"shift {shift['code']} already has its {bucket['required']} {role} post(s) filled",
                 code="role_full",
             )
         _check_person_free(conn, staff, starts, ends, exclude_shift_id=int(shift["id"]))
@@ -961,7 +960,7 @@ def close_incident(conn: sqlite3.Connection, actor: str, code: str, *, on: str) 
                 "an incident cannot close before it happened", code="bad_close_date"
             )
         conn.execute(
-            "UPDATE patron_incidents SET status = 'closed', closed_on = ?" " WHERE id = ?",
+            "UPDATE patron_incidents SET status = 'closed', closed_on = ? WHERE id = ?",
             (closed.isoformat(), incident["id"]),
         )
         audit.record(
@@ -1147,8 +1146,7 @@ def lift_ban(
         if lifted < parse_date(str(ban["starts_on"]), "starts_on"):
             raise ValidationError("a ban cannot lift before it starts", code="bad_lift_date")
         conn.execute(
-            "UPDATE patron_bans SET status = 'lifted', lifted_on = ?,"
-            " lift_reason = ? WHERE id = ?",
+            "UPDATE patron_bans SET status = 'lifted', lifted_on = ?, lift_reason = ? WHERE id = ?",
             (lifted.isoformat(), clean_reason, ban["id"]),
         )
         audit.record(
@@ -1232,7 +1230,7 @@ def add_appeal(
                 code="appeal_pending",
             )
         cursor = conn.execute(
-            "INSERT INTO ban_appeals (code, ban_id, appealed_on, grounds)" " VALUES (?, ?, ?, ?)",
+            "INSERT INTO ban_appeals (code, ban_id, appealed_on, grounds) VALUES (?, ?, ?, ?)",
             (appeal_code, ban["id"], appealed.isoformat(), clean_grounds),
         )
         audit.record(
@@ -1270,7 +1268,7 @@ def list_appeals(
         params.append(_ban_record(conn, ban_code)["id"])
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT a.code FROM ban_appeals a {where}" " ORDER BY a.appealed_on, a.code",
+        f"SELECT a.code FROM ban_appeals a {where} ORDER BY a.appealed_on, a.code",
         params,
     ).fetchall()
     return [get_appeal(conn, str(row["code"])) for row in rows]
@@ -1346,7 +1344,7 @@ def decide_appeal(
             )
         elif outcome == "reduced" and new_expires is not None:
             conn.execute(
-                "UPDATE patron_bans SET expires_on = ?, review_on = NULL" " WHERE id = ?",
+                "UPDATE patron_bans SET expires_on = ?, review_on = NULL WHERE id = ?",
                 (new_expires.isoformat(), appeal["ban_id"]),
             )
         audit.record(
@@ -1447,7 +1445,7 @@ def list_followups(
         params.append(_incident_record(conn, incident_code)["id"])
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT f.code FROM incident_followups f {where}" " ORDER BY f.due_on, f.code",
+        f"SELECT f.code FROM incident_followups f {where} ORDER BY f.due_on, f.code",
         params,
     ).fetchall()
     return [get_followup(conn, str(row["code"]), as_of=as_of) for row in rows]

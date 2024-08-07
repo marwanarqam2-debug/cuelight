@@ -558,7 +558,7 @@ def list_reviews(
         where = "WHERE production_id = ?"
         params.append(int(productions.get_production(conn, production_code)["id"]))
     rows = conn.execute(
-        f"SELECT id FROM press_reviews {where}" " ORDER BY stars_x2 DESC, published_on DESC, id",
+        f"SELECT id FROM press_reviews {where} ORDER BY stars_x2 DESC, published_on DESC, id",
         params,
     ).fetchall()
     return [_review_view(conn, int(row["id"])) for row in rows]

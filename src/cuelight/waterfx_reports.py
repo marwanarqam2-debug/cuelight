@@ -172,8 +172,7 @@ def digest(conn: sqlite3.Connection, *, as_of: str) -> dict[str, Any]:
     for row in conn.execute("SELECT status FROM water_plans").fetchall():
         plan_counts[str(row["status"])] += 1
     spend_row = conn.execute(
-        "SELECT COALESCE(SUM(cost_cents), 0) AS total FROM water_maintenance"
-        " WHERE status = 'done'"
+        "SELECT COALESCE(SUM(cost_cents), 0) AS total FROM water_maintenance WHERE status = 'done'"
     ).fetchone()
     by_kind = {kind: 0 for kind in waterfx.MAINTENANCE_KINDS}
     for row in conn.execute(
@@ -191,8 +190,7 @@ def digest(conn: sqlite3.Connection, *, as_of: str) -> dict[str, Any]:
         by_asset_kind[asset_kind] = int(row["total"])
     chemical_by_kind = {chemical: 0 for chemical in waterfx.CHEMICALS}
     for row in conn.execute(
-        "SELECT chemical, COALESCE(SUM(cost_cents), 0) AS total"
-        " FROM water_dosing GROUP BY chemical"
+        "SELECT chemical, COALESCE(SUM(cost_cents), 0) AS total FROM water_dosing GROUP BY chemical"
     ).fetchall():
         chemical_by_kind[str(row["chemical"])] = int(row["total"])
     usage = usage_report(conn)

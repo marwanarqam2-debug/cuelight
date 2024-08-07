@@ -507,8 +507,7 @@ def list_scenes(
         params.append(people.get_person(conn, coordinator_code)["id"])
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT s.code FROM intimacy_scenes s {where}"
-        " ORDER BY s.production_id, s.title, s.code",
+        f"SELECT s.code FROM intimacy_scenes s {where} ORDER BY s.production_id, s.title, s.code",
         params,
     ).fetchall()
     return [get_scene(conn, str(row["code"])) for row in rows]
@@ -1262,8 +1261,7 @@ def add_rehearsal_attendee(
                     code="intimacy_closed_rehearsal_attendee",
                 )
         duplicate = conn.execute(
-            "SELECT id FROM intimacy_rehearsal_attendees"
-            " WHERE rehearsal_id = ? AND person_id = ?",
+            "SELECT id FROM intimacy_rehearsal_attendees WHERE rehearsal_id = ? AND person_id = ?",
             (rehearsal["id"], person["id"]),
         ).fetchone()
         if duplicate is not None:
@@ -1334,8 +1332,7 @@ def cancel_rehearsal(
                 code="bad_intimacy_transition",
             )
         conn.execute(
-            "UPDATE intimacy_rehearsals SET status = 'cancelled', cancel_reason = ?"
-            " WHERE id = ?",
+            "UPDATE intimacy_rehearsals SET status = 'cancelled', cancel_reason = ? WHERE id = ?",
             (clean_text(reason, "reason", max_length=500), rehearsal["id"]),
         )
         audit.record(
@@ -1667,7 +1664,7 @@ def list_garment_loans(
         params.append(laundry_status)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        "SELECT l.code FROM intimacy_garment_loans l" f" {where} ORDER BY l.loaned_at, l.code",
+        f"SELECT l.code FROM intimacy_garment_loans l {where} ORDER BY l.loaned_at, l.code",
         params,
     ).fetchall()
     return [get_garment_loan(conn, str(row["code"])) for row in rows]
@@ -1890,7 +1887,7 @@ def add_checkin(
                 )
             if int(row["production_id"]) != int(scene["production_id"]):
                 raise StateError(
-                    f"performance #{performance_id} is not part of" f" {scene['production_code']}",
+                    f"performance #{performance_id} is not part of {scene['production_code']}",
                     code="intimacy_performance_mismatch",
                 )
         if conn.execute(
@@ -2181,8 +2178,7 @@ def _readiness(conn: sqlite3.Connection, scene: dict[str, Any], as_of: date) -> 
             warnings.append(f"{participant['person_code']} consent expires {expires.isoformat()}")
         if scene["nudity_level"] != "none" and rider is None:
             blockers.append(
-                f"{participant['person_code']} has no signed rider"
-                f" for {scene['production_code']}"
+                f"{participant['person_code']} has no signed rider for {scene['production_code']}"
             )
         if (
             _latest_checkin_status(conn, int(scene["id"]), int(participant["person_id"]))
@@ -2219,11 +2215,10 @@ def _readiness(conn: sqlite3.Connection, scene: dict[str, Any], as_of: date) -> 
     incidents = _open_incidents(conn, int(scene["id"]))
     for incident in incidents:
         blockers.append(
-            f"incident {incident['code']} is {incident['status']}" f" ({incident['severity']})"
+            f"incident {incident['code']} is {incident['status']} ({incident['severity']})"
         )
     completed = conn.execute(
-        "SELECT COUNT(*) AS n FROM intimacy_rehearsals"
-        " WHERE scene_id = ? AND status = 'completed'",
+        "SELECT COUNT(*) AS n FROM intimacy_rehearsals WHERE scene_id = ? AND status = 'completed'",
         (scene["id"],),
     ).fetchone()
     if not int(completed["n"]):

@@ -304,8 +304,7 @@ def _check_space_conflict(
         if row["status"] == "provisional" and str(row["hold_expires_on"]) < as_of.isoformat():
             continue
         raise ConflictError(
-            f"space already held by booking {row['code']} ({row['status']})"
-            " for this performance",
+            f"space already held by booking {row['code']} ({row['status']}) for this performance",
             code="space_double_booked",
         )
 
@@ -653,13 +652,13 @@ def get_booking(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
     )
     view["requirements"] = rows_list(
         conn.execute(
-            "SELECT * FROM hospitality_requirements WHERE booking_id = ?" " ORDER BY kind, label",
+            "SELECT * FROM hospitality_requirements WHERE booking_id = ? ORDER BY kind, label",
             (booking_id,),
         ).fetchall()
     )
     view["payments"] = rows_list(
         conn.execute(
-            "SELECT * FROM hospitality_payments WHERE booking_id = ?" " ORDER BY paid_on, id",
+            "SELECT * FROM hospitality_payments WHERE booking_id = ? ORDER BY paid_on, id",
             (booking_id,),
         ).fetchall()
     )
@@ -1192,7 +1191,7 @@ def cancel_booking(
                 )
         elif invoice is not None and invoice["status"] == "issued":
             conn.execute(
-                "UPDATE hospitality_invoices SET status = 'void'," " void_reason = ? WHERE id = ?",
+                "UPDATE hospitality_invoices SET status = 'void', void_reason = ? WHERE id = ?",
                 (f"booking cancelled: {clean_reason}", invoice["id"]),
             )
         audit.record(
@@ -1470,8 +1469,7 @@ def remove_requirement(
         _check_final_lock(booking, on=day, manager_override=manager_override)
         clean_label = clean_text(label, "label", max_length=120)
         cursor = conn.execute(
-            "DELETE FROM hospitality_requirements"
-            " WHERE booking_id = ? AND kind = ? AND label = ?",
+            "DELETE FROM hospitality_requirements WHERE booking_id = ? AND kind = ? AND label = ?",
             (booking["id"], kind, clean_label),
         )
         if cursor.rowcount == 0:
@@ -1550,8 +1548,7 @@ def record_payment(
         elif kind == "balance":
             if booking["status"] not in ("provisional", "confirmed", "no_show"):
                 raise StateError(
-                    f"booking {booking['code']} is {booking['status']};"
-                    " no balance is collectable",
+                    f"booking {booking['code']} is {booking['status']}; no balance is collectable",
                     code="bad_transition",
                 )
             settles = amount_cents >= int(summary["balance_cents"])
@@ -1623,7 +1620,7 @@ def record_payment(
                 and net_paid >= int(invoice["total_cents"])
             ):
                 conn.execute(
-                    "UPDATE hospitality_invoices SET status = 'paid', paid_on = ?" " WHERE id = ?",
+                    "UPDATE hospitality_invoices SET status = 'paid', paid_on = ? WHERE id = ?",
                     (day.isoformat(), invoice["id"]),
                 )
         audit.record(
@@ -1833,7 +1830,7 @@ def void_invoice(
             )
         clean_reason = clean_text(reason, "reason", max_length=500)
         conn.execute(
-            "UPDATE hospitality_invoices SET status = 'void', void_reason = ?" " WHERE id = ?",
+            "UPDATE hospitality_invoices SET status = 'void', void_reason = ? WHERE id = ?",
             (clean_reason, invoice["id"]),
         )
         audit.record(

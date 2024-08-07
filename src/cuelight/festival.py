@@ -404,7 +404,7 @@ def list_festivals(
         params.append(venues.get_venue(conn, venue_code)["id"])
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        "SELECT f.code FROM festivals f " f"{where} ORDER BY f.starts_on, f.code", params
+        f"SELECT f.code FROM festivals f {where} ORDER BY f.starts_on, f.code", params
     ).fetchall()
     return [get_festival(conn, str(row["code"])) for row in rows]
 
@@ -518,7 +518,7 @@ def set_festival_status(
                 )
             if on_date is not None and on_date <= ends:
                 raise StateError(
-                    f"festival {festival['code']} ends {ends};" " it cannot complete before then",
+                    f"festival {festival['code']} ends {ends}; it cannot complete before then",
                     code="complete_before_end",
                 )
         if status == "cancelled":
@@ -534,7 +534,7 @@ def set_festival_status(
             ).fetchone()["n"]
             if performed or issued:
                 raise StateError(
-                    "a festival with performed slots or issued settlements" " cannot be cancelled",
+                    "a festival with performed slots or issued settlements cannot be cancelled",
                     code="festival_has_history",
                 )
             note = clean_text(reason, "reason", allow_empty=True) or "festival cancelled"
@@ -778,15 +778,14 @@ def submit_show(
         company = _company_record(conn, company_code)
         if festival["status"] != "open_for_submissions":
             raise StateError(
-                f"festival {festival['code']} is {festival['status']};" " submissions are not open",
+                f"festival {festival['code']} is {festival['status']}; submissions are not open",
                 code="submissions_closed",
             )
         submitted = parse_date(submitted_on, "submitted_on")
         deadline = parse_date(str(festival["submission_deadline_on"]), "submission_deadline_on")
         if submitted > deadline:
             raise StateError(
-                f"submissions for {festival['code']} closed on {deadline};"
-                f" {submitted} is too late",
+                f"submissions for {festival['code']} closed on {deadline}; {submitted} is too late",
                 code="submission_deadline_passed",
             )
         if company["status"] in ("withdrawn", "blacklisted"):
@@ -903,7 +902,7 @@ def list_submissions(
         params.append(genre)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT s.code FROM festival_submissions s {where}" " ORDER BY s.submitted_on, s.id",
+        f"SELECT s.code FROM festival_submissions s {where} ORDER BY s.submitted_on, s.id",
         params,
     ).fetchall()
     return [get_submission(conn, str(row["code"])) for row in rows]
@@ -1140,8 +1139,7 @@ def _resolve_capacity(capacity: int | None, stage: dict[str, Any]) -> int:
     if capacity is None:
         if not licensed:
             raise ValidationError(
-                f"stage {stage['code']} has no licensed capacity;"
-                " pass an explicit slot capacity",
+                f"stage {stage['code']} has no licensed capacity; pass an explicit slot capacity",
                 code="capacity_required",
             )
         return licensed
@@ -1331,7 +1329,7 @@ def list_slots(
         params.append(day.isoformat())
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT sl.code FROM festival_slots sl {where}" " ORDER BY sl.starts_at, sl.code", params
+        f"SELECT sl.code FROM festival_slots sl {where} ORDER BY sl.starts_at, sl.code", params
     ).fetchall()
     return [get_slot(conn, str(row["code"])) for row in rows]
 
@@ -1385,7 +1383,7 @@ def reschedule_slot(
             exclude_slot_id=int(slot["id"]),
         )
         conn.execute(
-            "UPDATE festival_slots SET starts_at = ?, ends_at = ?, stage_id = ?" " WHERE id = ?",
+            "UPDATE festival_slots SET starts_at = ?, ends_at = ?, stage_id = ? WHERE id = ?",
             (format_datetime(starts), format_datetime(ends), stage["id"], slot["id"]),
         )
         audit.record(
@@ -1518,8 +1516,7 @@ def perform_slot(conn: sqlite3.Connection, actor: str, code: str, *, on: str) ->
         ends = parse_datetime(str(slot["ends_at"]), "ends_at")
         if moment < ends:
             raise StateError(
-                f"slot {slot['code']} ends {slot['ends_at']};"
-                " it cannot be performed before then",
+                f"slot {slot['code']} ends {slot['ends_at']}; it cannot be performed before then",
                 code="slot_not_finished",
             )
         conn.execute("UPDATE festival_slots SET status = 'performed' WHERE id = ?", (slot["id"],))
@@ -1550,7 +1547,7 @@ def cancel_slot(conn: sqlite3.Connection, actor: str, code: str, *, reason: str)
             )
         note = clean_text(reason, "reason")
         conn.execute(
-            "UPDATE festival_slots SET status = 'cancelled', cancel_reason = ?" " WHERE id = ?",
+            "UPDATE festival_slots SET status = 'cancelled', cancel_reason = ? WHERE id = ?",
             (note, slot["id"]),
         )
         audit.record(
@@ -1716,7 +1713,7 @@ def _check_settleable(
     if upcoming and festival_over:
         codes = ", ".join(str(row["code"]) for row in upcoming)
         raise StateError(
-            f"slots {codes} never performed or cancelled;" " resolve them before settling",
+            f"slots {codes} never performed or cancelled; resolve them before settling",
             code="slots_unresolved",
         )
     missing = [str(row["code"]) for row in performed if row["boxoffice_on"] is None]
@@ -1888,7 +1885,7 @@ def get_settlement(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
     ).fetchall()
     settlement["lines"] = rows_list(lines)
     payments = conn.execute(
-        "SELECT * FROM festival_payments WHERE settlement_id = ?" " ORDER BY paid_on, id",
+        "SELECT * FROM festival_payments WHERE settlement_id = ? ORDER BY paid_on, id",
         (settlement["id"],),
     ).fetchall()
     settlement["payments"] = rows_list(payments)
@@ -1948,8 +1945,7 @@ def recompute_settlement(
         settlement = _settlement_record(conn, code)
         if settlement["status"] != "draft":
             raise StateError(
-                f"settlement {settlement['code']} is {settlement['status']};"
-                " only drafts recompute",
+                f"settlement {settlement['code']} is {settlement['status']}; only drafts recompute",
                 code="settlement_frozen",
             )
         festival = _festival_record(conn, str(settlement["festival_code"]))
@@ -1991,7 +1987,7 @@ def issue_settlement(
         settlement = _settlement_record(conn, code)
         if settlement["status"] != "draft":
             raise StateError(
-                f"settlement {settlement['code']} is {settlement['status']};" " only drafts issue",
+                f"settlement {settlement['code']} is {settlement['status']}; only drafts issue",
                 code="settlement_not_draft",
             )
         issued = parse_date(issued_on, "issued_on")
@@ -2040,8 +2036,7 @@ def void_settlement(
         settlement = _settlement_record(conn, code)
         if settlement["status"] not in ("draft", "issued"):
             raise StateError(
-                f"settlement {settlement['code']} is {settlement['status']}"
-                " and cannot be voided",
+                f"settlement {settlement['code']} is {settlement['status']} and cannot be voided",
                 code="settlement_not_voidable",
             )
         note = clean_text(reason, "reason")
@@ -2054,7 +2049,7 @@ def void_settlement(
             )
         if int(settlement["paid_cents"]):
             raise StateError(
-                f"settlement {settlement['code']} already has payments;" " it cannot be voided",
+                f"settlement {settlement['code']} already has payments; it cannot be voided",
                 code="settlement_has_payments",
             )
         conn.execute(
@@ -2131,8 +2126,7 @@ def record_settlement_payment(
             ),
         )
         conn.execute(
-            "UPDATE festival_settlements SET paid_cents = ?, status = ?,"
-            " paid_on = ? WHERE id = ?",
+            "UPDATE festival_settlements SET paid_cents = ?, status = ?, paid_on = ? WHERE id = ?",
             (
                 new_paid,
                 "paid" if settled else "part_paid",

@@ -708,7 +708,7 @@ def cancel_enrolment(conn: sqlite3.Connection, actor: str, enrolment_id: int) ->
         enrolment = _enrolment_view(conn, enrolment_id)
         if enrolment["status"] not in ("enrolled", "waitlisted"):
             raise StateError(
-                f"enrolment #{enrolment_id} is {enrolment['status']};" " it cannot be cancelled",
+                f"enrolment #{enrolment_id} is {enrolment['status']}; it cannot be cancelled",
                 code="enrolment_state",
             )
         was_enrolled = enrolment["status"] == "enrolled"

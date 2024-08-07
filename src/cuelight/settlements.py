@@ -377,7 +377,7 @@ def update_agreement_terms(
         ).fetchone()
         if live is not None:
             raise StateError(
-                f"statement {live['code']} is {live['status']};" " agreement terms are locked",
+                f"statement {live['code']} is {live['status']}; agreement terms are locked",
                 code="terms_locked",
             )
         conn.execute(
@@ -395,7 +395,7 @@ def update_agreement_terms(
         )
         updated = _agreement_record(conn, code)
         drafts = conn.execute(
-            "SELECT * FROM settlement_statements" " WHERE agreement_id = ? AND status = 'draft'",
+            "SELECT * FROM settlement_statements WHERE agreement_id = ? AND status = 'draft'",
             (agreement["id"],),
         ).fetchall()
         for draft in drafts:
@@ -558,7 +558,7 @@ def get_statement(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
     """One statement with its contra lines and venue share."""
     statement = _statement_record(conn, code)
     rows = conn.execute(
-        "SELECT * FROM settlement_contra_lines WHERE statement_id = ?" " ORDER BY kind, code",
+        "SELECT * FROM settlement_contra_lines WHERE statement_id = ? ORDER BY kind, code",
         (statement["id"],),
     ).fetchall()
     statement["contra"] = [dict(row) for row in rows]
@@ -593,7 +593,7 @@ def list_statements(
         params.append(status)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT code FROM settlement_statements {where}" " ORDER BY period_from_on, code",
+        f"SELECT code FROM settlement_statements {where} ORDER BY period_from_on, code",
         params,
     ).fetchall()
     return [get_statement(conn, str(row["code"])) for row in rows]
@@ -767,7 +767,7 @@ def void_contra(conn: sqlite3.Connection, actor: str, code: str, *, reason: str)
         _require_draft(statement, "contra lines")
         agreement = _agreement_record(conn, str(statement["agreement_code"]))
         conn.execute(
-            "UPDATE settlement_contra_lines SET status = 'void'," " void_reason = ? WHERE id = ?",
+            "UPDATE settlement_contra_lines SET status = 'void', void_reason = ? WHERE id = ?",
             (clean_reason, line["id"]),
         )
         figures = _refresh_figures(conn, statement, agreement)

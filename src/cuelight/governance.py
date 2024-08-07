@@ -291,7 +291,7 @@ def _quorum_rule(meeting: dict[str, Any]) -> tuple[int, int]:
 
 def _present_ids(conn: sqlite3.Connection, meeting_id: int) -> set[int]:
     rows = conn.execute(
-        "SELECT trustee_id FROM gov_attendance" " WHERE meeting_id = ? AND attendance = 'present'",
+        "SELECT trustee_id FROM gov_attendance WHERE meeting_id = ? AND attendance = 'present'",
         (meeting_id,),
     ).fetchall()
     return {int(row["trustee_id"]) for row in rows}
@@ -379,7 +379,7 @@ def appoint_trustee(
         if conn.execute("SELECT id FROM gov_trustees WHERE code = ?", (trustee_code,)).fetchone():
             raise ConflictError(f"trustee {trustee_code} already exists", code="trustee_exists")
         if conn.execute(
-            "SELECT id FROM gov_trustees WHERE status = 'serving'" " AND lower(email) = lower(?)",
+            "SELECT id FROM gov_trustees WHERE status = 'serving' AND lower(email) = lower(?)",
             (clean_mail,),
         ).fetchone():
             raise ConflictError(
@@ -529,8 +529,7 @@ def set_trustee_role(conn: sqlite3.Connection, actor: str, code: str, role: str)
             )
         if role in OFFICER_ROLES:
             holder = conn.execute(
-                "SELECT code FROM gov_trustees WHERE status = 'serving'"
-                " AND role = ? AND id <> ?",
+                "SELECT code FROM gov_trustees WHERE status = 'serving' AND role = ? AND id <> ?",
                 (role, trustee["id"]),
             ).fetchone()
             if holder is not None:
@@ -1100,7 +1099,7 @@ def approve_minutes(conn: sqlite3.Connection, actor: str, code: str, *, on: str)
         meeting = _meeting_record(conn, code)
         if meeting["status"] != "held":
             raise StateError(
-                f"meeting {meeting['code']} is {meeting['status']}; minutes need a" " held meeting",
+                f"meeting {meeting['code']} is {meeting['status']}; minutes need a held meeting",
                 code="bad_meeting_transition",
             )
         if meeting["minutes_approved_on"]:
@@ -1283,8 +1282,7 @@ def decide_agenda_item(
         item = _agenda_record(conn, code)
         if item["kind"] != "decision":
             raise StateError(
-                f"agenda item {item['code']} is {item['kind']}; only a decision"
-                " item is voted on",
+                f"agenda item {item['code']} is {item['kind']}; only a decision item is voted on",
                 code="not_a_decision",
             )
         if item["status"] != "proposed":
@@ -1295,8 +1293,7 @@ def decide_agenda_item(
         meeting = _meeting_record(conn, str(item["meeting_code"]))
         if meeting["status"] != "held":
             raise StateError(
-                f"meeting {meeting['code']} is {meeting['status']}; decisions need"
-                " a held meeting",
+                f"meeting {meeting['code']} is {meeting['status']}; decisions need a held meeting",
                 code="meeting_not_held",
             )
         if meeting["minutes_approved_on"]:
@@ -1343,8 +1340,7 @@ def decide_agenda_item(
         ballots = votes_for + votes_against + abstentions
         if ballots > len(eligible):
             raise ConflictError(
-                f"{ballots} ballots exceed the {len(eligible)} eligible voters"
-                f" on {item['code']}",
+                f"{ballots} ballots exceed the {len(eligible)} eligible voters on {item['code']}",
                 code="too_many_ballots",
             )
         if votes_for + votes_against == 0:
@@ -1528,7 +1524,7 @@ def list_interests(
         params.append(status)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        "SELECT i.code FROM gov_interests i" f" {where} ORDER BY i.declared_on, i.code",
+        f"SELECT i.code FROM gov_interests i {where} ORDER BY i.declared_on, i.code",
         params,
     ).fetchall()
     return [get_interest(conn, str(row["code"])) for row in rows]

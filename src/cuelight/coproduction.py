@@ -668,7 +668,7 @@ def set_settlement_status(
             )
         if status == "void":
             conn.execute(
-                "UPDATE coproduction_entries SET settlement_id = NULL" " WHERE settlement_id = ?",
+                "UPDATE coproduction_entries SET settlement_id = NULL WHERE settlement_id = ?",
                 (settlement_id,),
             )
             conn.execute("DELETE FROM settlement_lines WHERE settlement_id = ?", (settlement_id,))

@@ -293,7 +293,7 @@ def _volunteer_view(conn: sqlite3.Connection, volunteer_id: int) -> dict[str, An
     view["credited_minutes"] = _credited_minutes(conn, volunteer_id)
     view["credited_hours"] = view["credited_minutes"] // 60
     badges = conn.execute(
-        "SELECT badge FROM volunteer_milestones WHERE volunteer_id = ?" " ORDER BY threshold_hours",
+        "SELECT badge FROM volunteer_milestones WHERE volunteer_id = ? ORDER BY threshold_hours",
         (volunteer_id,),
     ).fetchall()
     view["badges"] = [str(r["badge"]) for r in badges]
@@ -411,13 +411,12 @@ def list_volunteers(
         params.append(_choice(status, STATUSES, "status"))
     if role is not None:
         clauses.append(
-            "EXISTS (SELECT 1 FROM volunteer_roles r WHERE r.volunteer_id = v.id" " AND r.role = ?)"
+            "EXISTS (SELECT 1 FROM volunteer_roles r WHERE r.volunteer_id = v.id AND r.role = ?)"
         )
         params.append(_choice(role, ROLES, "role"))
     if skill is not None:
         clauses.append(
-            "EXISTS (SELECT 1 FROM volunteer_skills s WHERE s.volunteer_id = v.id"
-            " AND s.skill = ?)"
+            "EXISTS (SELECT 1 FROM volunteer_skills s WHERE s.volunteer_id = v.id AND s.skill = ?)"
         )
         params.append(_choice(skill, SKILLS, "skill"))
     return _list(
@@ -1363,7 +1362,7 @@ def record_training(
         ).fetchone()
         if duplicate:
             raise ConflictError(
-                f"{volunteer['code']} already has a {course['code']} completion" f" on {completed}",
+                f"{volunteer['code']} already has a {course['code']} completion on {completed}",
                 code="completion_exists",
             )
         cursor = conn.execute(
@@ -1405,8 +1404,7 @@ def list_training(
         params.append(_choice(kind, TRAINING_KINDS, "kind"))
     return _list(
         conn,
-        "volunteer_training_completions c"
-        " JOIN volunteer_training_courses t ON t.id = c.course_id",
+        "volunteer_training_completions c JOIN volunteer_training_courses t ON t.id = c.course_id",
         clauses,
         params,
         "c.completed_on DESC, c.id DESC",
@@ -1651,7 +1649,7 @@ def add_opportunity_role(
         skill = _choice(required_skill, SKILLS, "required_skill") if required_skill else None
         age = bounded_int(min_age, "min_age", minimum=14, maximum=99)
         if conn.execute(
-            "SELECT id FROM volunteer_opportunity_roles" " WHERE opportunity_id = ? AND role = ?",
+            "SELECT id FROM volunteer_opportunity_roles WHERE opportunity_id = ? AND role = ?",
             (int(opportunity["id"]), chosen_role),
         ).fetchone():
             raise ConflictError(
@@ -1941,7 +1939,7 @@ def _eligibility_reasons(
             reasons.append(
                 (
                     "under_age",
-                    f"volunteer is {age} on the shift date," f" role needs {role_row['min_age']}",
+                    f"volunteer is {age} on the shift date, role needs {role_row['min_age']}",
                 )
             )
     elif int(role_row["min_age"]) > 16:
@@ -1965,7 +1963,7 @@ def _eligibility_reasons(
                 reasons.append(
                     (
                         "rest_breach",
-                        f"less than {volunteer['min_rest_hours']}h rest" f" after {other_code}",
+                        f"less than {volunteer['min_rest_hours']}h rest after {other_code}",
                     )
                 )
                 break
@@ -1973,7 +1971,7 @@ def _eligibility_reasons(
                 reasons.append(
                     (
                         "rest_breach",
-                        f"less than {volunteer['min_rest_hours']}h rest" f" before {other_code}",
+                        f"less than {volunteer['min_rest_hours']}h rest before {other_code}",
                     )
                 )
                 break
@@ -2390,7 +2388,7 @@ def void_strike(
         if int(signup["strikes"]) == 0 or int(signup["strike_voided"]):
             raise StateError(f"sign-up #{signup_id} has no live strikes", code="no_strikes")
         conn.execute(
-            "UPDATE volunteer_signups SET strike_voided = 1, strike_note = ?" " WHERE id = ?",
+            "UPDATE volunteer_signups SET strike_voided = 1, strike_note = ? WHERE id = ?",
             (clean_text(note, "note", max_length=500), signup_id),
         )
         audit.record(
@@ -2506,8 +2504,7 @@ def submit_claim(
         ).fetchone()
         if int(claimed["total"]) + amount > caps[claim_kind]:
             raise ConflictError(
-                f"{claim_kind} claims would exceed the per-shift cap"
-                f" of {caps[claim_kind]} cents",
+                f"{claim_kind} claims would exceed the per-shift cap of {caps[claim_kind]} cents",
                 code="expense_cap_exceeded",
             )
         cursor = conn.execute(

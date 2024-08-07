@@ -1290,8 +1290,7 @@ def decline_award(
             (day.isoformat(), clean_text(note, "note", max_length=500), award["id"]),
         )
         conn.execute(
-            "UPDATE grant_applications SET status = 'shortlisted', decided_on = NULL"
-            " WHERE id = ?",
+            "UPDATE grant_applications SET status = 'shortlisted', decided_on = NULL WHERE id = ?",
             (award["application_id"],),
         )
         audit.record(
@@ -1916,15 +1915,14 @@ def set_tranche_status(
         }
         if status not in allowed.get(str(tranche["status"]), ()):
             raise StateError(
-                f"tranche {tranche['sequence']} is {tranche['status']} and cannot"
-                f" become {status}",
+                f"tranche {tranche['sequence']} is {tranche['status']} and cannot become {status}",
                 code="bad_transition",
             )
         if status in ("withheld", "cancelled") and not note.strip():
             raise ValidationError(f"{status} needs a note", code="note_required")
         day = parse_date(on, "on")
         conn.execute(
-            "UPDATE grant_tranches SET status = ?, status_on = ?, status_note = ?" " WHERE id = ?",
+            "UPDATE grant_tranches SET status = ?, status_on = ?, status_note = ? WHERE id = ?",
             (
                 status,
                 day.isoformat(),
@@ -2568,8 +2566,7 @@ def decide_variation(
                             code="variation_no_tranche",
                         )
                     conn.execute(
-                        "UPDATE grant_tranches SET amount_cents = ?, share_bp = NULL"
-                        " WHERE id = ?",
+                        "UPDATE grant_tranches SET amount_cents = ?, share_bp = NULL WHERE id = ?",
                         (adjusted, last["id"]),
                     )
                 conn.execute(
@@ -2589,8 +2586,7 @@ def decide_variation(
             elif variation["kind"] == "match_rate":
                 new_bp = int(variation["new_match_bp"])
                 conn.execute(
-                    "UPDATE grant_awards SET match_bp = ?, match_required_cents = ?"
-                    " WHERE id = ?",
+                    "UPDATE grant_awards SET match_bp = ?, match_required_cents = ? WHERE id = ?",
                     (
                         new_bp,
                         required_match_for_grant(int(award["awarded_cents"]), new_bp),
@@ -2819,8 +2815,7 @@ def settle_clawback(
             )
         day = _transition_day(clawback["demanded_on"], on)
         conn.execute(
-            "UPDATE grant_clawbacks SET status = ?, settled_on = ?, decision_note = ?"
-            " WHERE id = ?",
+            "UPDATE grant_clawbacks SET status = ?, settled_on = ?, decision_note = ? WHERE id = ?",
             (outcome, day.isoformat(), clean_text(note, "note", max_length=500), clawback["id"]),
         )
         audit.record(
@@ -2874,8 +2869,7 @@ def close_award(
         award = get_award(conn, code)
         if award["status"] not in ("completed", "terminated"):
             raise StateError(
-                f"{award['code']} is {award['status']}; only completed or terminated"
-                " awards close",
+                f"{award['code']} is {award['status']}; only completed or terminated awards close",
                 code="bad_transition",
             )
         day = _transition_day(award["status_on"] or award["awarded_on"], on)

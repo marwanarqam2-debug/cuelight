@@ -451,7 +451,7 @@ def _condition_decide(ctx: Context, args: argparse.Namespace) -> Result:
     )
     return Result(
         condition,
-        f"Condition #{condition['id']} on {condition['award_code']}" f" is {condition['status']}.",
+        f"Condition #{condition['id']} on {condition['award_code']} is {condition['status']}.",
     )
 
 
@@ -501,7 +501,7 @@ def _milestone_decide(ctx: Context, args: argparse.Namespace) -> Result:
     )
     return Result(
         milestone,
-        f"Milestone {milestone['code']} on {milestone['award_code']}" f" is {milestone['status']}.",
+        f"Milestone {milestone['code']} on {milestone['award_code']} is {milestone['status']}.",
     )
 
 
@@ -795,7 +795,7 @@ def _variation_decide(ctx: Context, args: argparse.Namespace) -> Result:
     )
     return Result(
         variation,
-        f"Variation #{variation['id']} on {variation['award_code']}" f" is {variation['status']}.",
+        f"Variation #{variation['id']} on {variation['award_code']} is {variation['status']}.",
     )
 
 

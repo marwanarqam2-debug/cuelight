@@ -420,7 +420,7 @@ def _overdue(ctx: Context, args: argparse.Namespace) -> Result:
     lines.append(f"Assignments: {len(report['overdue_assignments'])}")
     for entry in report["overdue_assignments"]:
         lines.append(
-            f"  {entry['item_code']} to {entry['production_code']}" f" due {entry['due_back_on']}"
+            f"  {entry['item_code']} to {entry['production_code']} due {entry['due_back_on']}"
         )
     lines.append(f"Checkouts: {len(report['overdue_checkouts'])}")
     for entry in report["overdue_checkouts"]:

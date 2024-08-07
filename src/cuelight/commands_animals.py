@@ -395,7 +395,7 @@ def _unplace(ctx: Context, args: argparse.Namespace) -> Result:
     )
     return Result(
         placement,
-        f"{placement['animal_code']} left {placement['housing_code']}" f" on {placement['to_on']}.",
+        f"{placement['animal_code']} left {placement['housing_code']} on {placement['to_on']}.",
     )
 
 
@@ -497,7 +497,7 @@ def _check(ctx: Context, args: argparse.Namespace) -> Result:
         )
         return Result(verdict, text)
     lines = [
-        f"{verdict['animal_code']} may not appear in performance" f" #{verdict['performance_id']}:"
+        f"{verdict['animal_code']} may not appear in performance #{verdict['performance_id']}:"
     ]
     lines += [f"- {reason}" for reason in verdict["reasons"]]
     return Result(verdict, "\n".join(lines), exit_code=1)

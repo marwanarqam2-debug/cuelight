@@ -727,8 +727,7 @@ def activity_gate_failures(
             )
         elif activity["processor_dpa_status"] != "signed":
             failures.append(
-                f"processor {activity['processor_code']} DPA is"
-                f" {activity['processor_dpa_status']}"
+                f"processor {activity['processor_code']} DPA is {activity['processor_dpa_status']}"
             )
         elif str(activity["processor_dpa_expires_on"]) < day:
             failures.append(
@@ -1295,8 +1294,7 @@ def check_suppression(conn: sqlite3.Connection, *, channel: str, value: str) -> 
     chosen_channel = _choice(channel, SUPPRESSION_CHANNELS, "channel")
     normalised = normalise_suppression_value(chosen_channel, value)
     row = conn.execute(
-        "SELECT * FROM suppression_entries"
-        " WHERE channel = ? AND value = ? AND status = 'active'",
+        "SELECT * FROM suppression_entries WHERE channel = ? AND value = ? AND status = 'active'",
         (chosen_channel, normalised),
     ).fetchone()
     return {

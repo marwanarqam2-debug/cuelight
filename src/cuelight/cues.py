@@ -131,12 +131,12 @@ def add_cue_list(
                 code="production_frozen",
             )
         clash = conn.execute(
-            "SELECT id FROM cue_lists WHERE production_id = ? AND department = ?" " AND name = ?",
+            "SELECT id FROM cue_lists WHERE production_id = ? AND department = ? AND name = ?",
             (production["id"], department, clean_name),
         ).fetchone()
         if clash is not None:
             raise ConflictError(
-                f"{department} cue list {clean_name!r} already exists for" f" {production['code']}",
+                f"{department} cue list {clean_name!r} already exists for {production['code']}",
                 code="cue_list_exists",
             )
         cursor = conn.execute(
@@ -266,7 +266,7 @@ def _cue_view(row: sqlite3.Row) -> dict[str, Any]:
 
 def _active_cues(conn: sqlite3.Connection, list_id: int) -> list[dict[str, Any]]:
     rows = conn.execute(
-        "SELECT * FROM cues WHERE cue_list_id = ? AND status = 'active'" " ORDER BY number_tenths",
+        "SELECT * FROM cues WHERE cue_list_id = ? AND status = 'active' ORDER BY number_tenths",
         (list_id,),
     ).fetchall()
     return [_cue_view(row) for row in rows]
@@ -553,8 +553,7 @@ def record_execution(
                 code="performance_not_live",
             )
         cue = conn.execute(
-            "SELECT * FROM cues WHERE cue_list_id = ? AND number_tenths = ?"
-            " AND status = 'active'",
+            "SELECT * FROM cues WHERE cue_list_id = ? AND number_tenths = ? AND status = 'active'",
             (list_id, tenths),
         ).fetchone()
         if cue is None:

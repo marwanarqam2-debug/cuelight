@@ -404,7 +404,7 @@ def add_participant(
                 code="already_participant",
             )
         conn.execute(
-            "INSERT INTO choreo_participants (sequence_id, person_id, role_id)" " VALUES (?, ?, ?)",
+            "INSERT INTO choreo_participants (sequence_id, person_id, role_id) VALUES (?, ?, ?)",
             (int(sequence["id"]), int(person["id"]), role_id),
         )
         audit.record(

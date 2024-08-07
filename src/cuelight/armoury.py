@@ -782,13 +782,11 @@ def report_weapon_lost(
             )
         day = parse_date(on, "on")
         conn.execute(
-            "UPDATE stage_weapons SET status = 'lost', status_on = ?, status_note = ?"
-            " WHERE id = ?",
+            "UPDATE stage_weapons SET status = 'lost', status_on = ?, status_note = ? WHERE id = ?",
             (day.isoformat(), clean_text(note, "note", max_length=500), weapon["id"]),
         )
         conn.execute(
-            "UPDATE weapon_custody SET status = 'lost' WHERE weapon_id = ?"
-            " AND status = 'issued'",
+            "UPDATE weapon_custody SET status = 'lost' WHERE weapon_id = ? AND status = 'issued'",
             (weapon["id"],),
         )
         cursor = conn.execute(
@@ -1447,7 +1445,7 @@ def advance_incident(
         }
         if outcome not in allowed[str(incident["status"])]:
             raise StateError(
-                f"incident #{incident_id} is {incident['status']} and cannot become" f" {outcome}",
+                f"incident #{incident_id} is {incident['status']} and cannot become {outcome}",
                 code="bad_transition",
             )
         day = parse_date(on, "on")
@@ -1599,7 +1597,7 @@ def record_maintenance(
         outcome = _choice(outcome, MAINTENANCE_OUTCOMES, "outcome")
         if outcome == "returned_to_service" and int(weapon["open_incidents"]):
             raise StateError(
-                f"{weapon['code']} has open incidents; close them before it" " returns to service",
+                f"{weapon['code']} has open incidents; close them before it returns to service",
                 code="open_incidents",
             )
         day = parse_date(on, "on")

@@ -263,7 +263,7 @@ def add_relief_production(
         ).fetchone()
         if clash is not None:
             raise ConflictError(
-                f"production {production['code']} already qualifies as" f" {clash['code']}",
+                f"production {production['code']} already qualifies as {clash['code']}",
                 code="production_already_qualifying",
             )
         cursor = conn.execute(
@@ -327,7 +327,7 @@ def list_relief_productions(
     where = "WHERE status = ?" if status else ""
     params = [status] if status else []
     rows = conn.execute(
-        f"SELECT code FROM taxrelief_productions {where}" " ORDER BY period_from_on, code",
+        f"SELECT code FROM taxrelief_productions {where} ORDER BY period_from_on, code",
         params,
     ).fetchall()
     return [get_relief_production(conn, str(row["code"])) for row in rows]
@@ -638,7 +638,7 @@ def list_expenditure(
         params.append(status)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT e.code FROM taxrelief_expenditure e {where}" " ORDER BY e.spent_on, e.code",
+        f"SELECT e.code FROM taxrelief_expenditure e {where} ORDER BY e.spent_on, e.code",
         params,
     ).fetchall()
     return [get_expenditure(conn, str(row["code"])) for row in rows]
@@ -659,7 +659,7 @@ def void_expenditure(
         production = _production_record(conn, str(line["relief_production_code"]))
         _require_unlocked(conn, production)
         conn.execute(
-            "UPDATE taxrelief_expenditure SET status = 'void'," " void_reason = ? WHERE id = ?",
+            "UPDATE taxrelief_expenditure SET status = 'void', void_reason = ? WHERE id = ?",
             (clean_reason, line["id"]),
         )
         audit.record(
@@ -775,8 +775,7 @@ def create_claim(
         if conn.execute("SELECT id FROM taxrelief_claims WHERE code = ?", (claim_code,)).fetchone():
             raise ConflictError(f"claim {claim_code} already exists", code="claim_exists")
         draft = conn.execute(
-            "SELECT code FROM taxrelief_claims"
-            " WHERE relief_production_id = ? AND status = 'draft'",
+            "SELECT code FROM taxrelief_claims WHERE relief_production_id = ? AND status = 'draft'",
             (production["id"],),
         ).fetchone()
         if draft is not None:
@@ -793,7 +792,7 @@ def create_claim(
         ).fetchone()
         if live is not None:
             raise ConflictError(
-                f"claim {live['code']} is {live['status']}; amend it instead" " of drafting afresh",
+                f"claim {live['code']} is {live['status']}; amend it instead of drafting afresh",
                 code="live_claim_exists",
             )
         rejected = conn.execute(
@@ -839,8 +838,7 @@ def amend_claim(
         if conn.execute("SELECT id FROM taxrelief_claims WHERE code = ?", (claim_code,)).fetchone():
             raise ConflictError(f"claim {claim_code} already exists", code="claim_exists")
         draft = conn.execute(
-            "SELECT code FROM taxrelief_claims"
-            " WHERE relief_production_id = ? AND status = 'draft'",
+            "SELECT code FROM taxrelief_claims WHERE relief_production_id = ? AND status = 'draft'",
             (production["id"],),
         ).fetchone()
         if draft is not None:
@@ -952,8 +950,7 @@ def list_claims(
         params.append(status)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT c.code FROM taxrelief_claims c {where}"
-        " ORDER BY c.relief_production_id, c.version",
+        f"SELECT c.code FROM taxrelief_claims c {where} ORDER BY c.relief_production_id, c.version",
         params,
     ).fetchall()
     return [get_claim(conn, str(row["code"])) for row in rows]
@@ -974,7 +971,7 @@ def submit_claim(conn: sqlite3.Connection, actor: str, code: str, *, on: str) ->
             )
         if actor.casefold() == str(claim["created_by"]).casefold():
             raise ConflictError(
-                f"{claim['created_by']} drafted claim {claim['code']}" " and cannot submit it",
+                f"{claim['created_by']} drafted claim {claim['code']} and cannot submit it",
                 code="submitter_is_creator",
             )
         production = _production_record(conn, str(claim["relief_production_code"]))
@@ -1055,12 +1052,12 @@ def decide_claim(
         claim = _claim_record(conn, code)
         if claim["status"] != "submitted":
             raise StateError(
-                f"claim {claim['code']} is {claim['status']}; no claim is awaiting" " a decision",
+                f"claim {claim['code']} is {claim['status']}; no claim is awaiting a decision",
                 code="bad_claim_transition",
             )
         if actor.casefold() == str(claim["submitted_by"]).casefold():
             raise ConflictError(
-                f"{claim['submitted_by']} submitted claim {claim['code']}" " and cannot decide it",
+                f"{claim['submitted_by']} submitted claim {claim['code']} and cannot decide it",
                 code="decider_is_submitter",
             )
         if decided < parse_date(str(claim["submitted_on"]), "submitted_on"):
@@ -1101,7 +1098,7 @@ def pay_claim(
         claim = _claim_record(conn, code)
         if claim["status"] != "accepted":
             raise StateError(
-                f"claim {claim['code']} is {claim['status']}; only an accepted" " claim is paid",
+                f"claim {claim['code']} is {claim['status']}; only an accepted claim is paid",
                 code="bad_claim_transition",
             )
         if amount_cents != int(claim["relief_cents"]):

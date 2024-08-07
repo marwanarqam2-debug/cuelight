@@ -259,7 +259,7 @@ def _refund(ctx: Context, args: argparse.Namespace) -> Result:
     )
     return Result(
         data,
-        f"Refund recorded: refund still due" f" {format_cents(int(data['refund_due_cents']))}.",
+        f"Refund recorded: refund still due {format_cents(int(data['refund_due_cents']))}.",
     )
 
 
@@ -293,7 +293,7 @@ def _settle(ctx: Context, args: argparse.Namespace) -> Result:
     )
     return Result(
         data,
-        f"Contract {data['code']} settled at" f" {format_cents(int(data['amount_due_cents']))}.",
+        f"Contract {data['code']} settled at {format_cents(int(data['amount_due_cents']))}.",
     )
 
 

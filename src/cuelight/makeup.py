@@ -741,8 +741,7 @@ def list_patch_tests(
         params.append(result)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT t.id FROM makeup_ops_patch_tests t {where}"
-        " ORDER BY t.tested_on DESC, t.id DESC",
+        f"SELECT t.id FROM makeup_ops_patch_tests t {where} ORDER BY t.tested_on DESC, t.id DESC",
         params,
     ).fetchall()
     return [_patch_view(conn, int(row["id"])) for row in rows]
@@ -772,8 +771,7 @@ def patch_gate(
     latest = latest_patch_test(conn, int(person["id"]), int(product["id"]), on)
     if latest is None:
         raise StateError(
-            f"{product['code']} needs a patch test and {person['code']}"
-            " has never had one for it",
+            f"{product['code']} needs a patch test and {person['code']} has never had one for it",
             code="patch_test_missing",
         )
     if latest["result"] == "fail":
@@ -784,8 +782,7 @@ def patch_gate(
         )
     if str(latest["expires_on"]) < on.isoformat():
         raise StateError(
-            f"{person['code']}'s patch test for {product['code']} expired"
-            f" {latest['expires_on']}",
+            f"{person['code']}'s patch test for {product['code']} expired {latest['expires_on']}",
             code="patch_test_expired",
         )
 
@@ -1272,8 +1269,7 @@ def return_product(
         product = _product_record(conn, product_code)
         if product["single_use"]:
             raise StateError(
-                f"{product['code']} is single-use; applied quantity cannot be returned"
-                " or reissued",
+                f"{product['code']} is single-use; applied quantity cannot be returned or reissued",
                 code="single_use_no_return",
             )
         on = parse_datetime(str(session["starts_at"])).date()
@@ -1914,8 +1910,7 @@ def stock_report(conn: sqlite3.Connection, *, as_of: str, within_days: int = 30)
     batches = [
         get_batch(conn, str(row["code"]))
         for row in conn.execute(
-            "SELECT code FROM makeup_ops_batches WHERE status = 'active'"
-            " ORDER BY expires_on, code"
+            "SELECT code FROM makeup_ops_batches WHERE status = 'active' ORDER BY expires_on, code"
         ).fetchall()
     ]
     expired = [

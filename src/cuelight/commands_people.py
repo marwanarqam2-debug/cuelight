@@ -295,7 +295,7 @@ def _availability_add(ctx: Context, args: argparse.Namespace) -> Result:
     )
     return Result(
         entry,
-        f"{entry['person_code']} unavailable {entry['starts_on']} " f"to {entry['ends_on']}.",
+        f"{entry['person_code']} unavailable {entry['starts_on']} to {entry['ends_on']}.",
     )
 
 

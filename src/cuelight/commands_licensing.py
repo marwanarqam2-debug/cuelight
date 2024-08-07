@@ -452,8 +452,7 @@ def _gate(ctx: Context, args: argparse.Namespace) -> Result:
     lines = [
         f"{report['venue_code']} on {report['on']}: {verdict}",
         f"Licences in force: {', '.join(report['licences_in_force']) or 'none'}",
-        f"Capacity limit: {report['capacity_limit'] or '-'};"
-        f" seats sold: {report['seats_sold']}",
+        f"Capacity limit: {report['capacity_limit'] or '-'}; seats sold: {report['seats_sold']}",
     ]
     lines += [f"BLOCKER [{item['code']}] {item['message']}" for item in report["blockers"]]
     lines += [f"Warning [{item['code']}] {item['message']}" for item in report["warnings"]]

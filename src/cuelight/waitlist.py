@@ -404,7 +404,7 @@ def join(
             ).fetchone()
             if duplicate is not None:
                 raise ConflictError(
-                    f"{email} already queues for this performance" f" (entry #{duplicate['id']})",
+                    f"{email} already queues for this performance (entry #{duplicate['id']})",
                     code="already_waiting",
                 )
         cursor = conn.execute(
@@ -515,7 +515,7 @@ def _offer_view(conn: sqlite3.Connection, offer_id: int) -> dict[str, Any]:
     result["returns"] = [
         _return_view(conn, int(r["return_id"]))
         for r in conn.execute(
-            "SELECT return_id FROM waitlist_offer_returns" " WHERE offer_id = ? ORDER BY return_id",
+            "SELECT return_id FROM waitlist_offer_returns WHERE offer_id = ? ORDER BY return_id",
             (offer_id,),
         ).fetchall()
     ]
@@ -709,8 +709,7 @@ def _release_offer(
         "column",
     )
     conn.execute(
-        f"UPDATE waitlist_entries SET status = 'waiting',"
-        f" {counter} = {counter} + 1 WHERE id = ?",
+        f"UPDATE waitlist_entries SET status = 'waiting', {counter} = {counter} + 1 WHERE id = ?",
         (int(offer["entry_id"]),),
     )
     audit.record(

@@ -354,7 +354,7 @@ def _coverage(ctx: Context, args: argparse.Namespace) -> Result:
     ]
     for kind in access.PROVISION_KINDS:
         lines.append(
-            f"  {kind}: {report['counts_by_kind'][kind]}" f" ({report['percent_by_kind'][kind]}%)"
+            f"  {kind}: {report['counts_by_kind'][kind]} ({report['percent_by_kind'][kind]}%)"
         )
     shown = [
         {**row, "kinds": ", ".join(row["provision_kinds"]) or "-"} for row in report["performances"]

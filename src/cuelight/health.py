@@ -326,7 +326,7 @@ def list_episodes(
         params.append(int(production["id"]))
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT he.id FROM health_episodes he {where}" " ORDER BY he.started_on DESC, he.id DESC",
+        f"SELECT he.id FROM health_episodes he {where} ORDER BY he.started_on DESC, he.id DESC",
         params,
     ).fetchall()
     return [_episode_view(conn, int(row["id"])) for row in rows]
@@ -413,7 +413,7 @@ def close_episode(conn: sqlite3.Connection, actor: str, episode_id: int) -> dict
         episode = _episode_view(conn, episode_id)
         if episode["status"] != "cleared":
             raise StateError(
-                f"episode #{episode_id} is {episode['status']}; only cleared" " episodes close",
+                f"episode #{episode_id} is {episode['status']}; only cleared episodes close",
                 code="bad_transition",
             )
         if int(episode["booked_count"]) > 0:
@@ -605,7 +605,7 @@ def list_appointments(
         params.append(format_datetime(parse_datetime(until, "until")))
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT ha.id FROM health_appointments ha {where}" " ORDER BY ha.starts_at, ha.id",
+        f"SELECT ha.id FROM health_appointments ha {where} ORDER BY ha.starts_at, ha.id",
         params,
     ).fetchall()
     return [_appointment_view(conn, int(row["id"])) for row in rows]
@@ -633,7 +633,7 @@ def _settle_appointment(
             )
         charge_cents = charge(appointment)
         conn.execute(
-            "UPDATE health_appointments SET status = ?, charge_cents = ?" " WHERE id = ?",
+            "UPDATE health_appointments SET status = ?, charge_cents = ? WHERE id = ?",
             (status, charge_cents, appointment_id),
         )
         audit.record(
@@ -720,7 +720,7 @@ def invoice_appointment(
             )
         invoiced = parse_date(invoiced_on, "invoiced_on")
         conn.execute(
-            "UPDATE health_appointments SET invoiced_on = ?," " invoice_reference = ? WHERE id = ?",
+            "UPDATE health_appointments SET invoiced_on = ?, invoice_reference = ? WHERE id = ?",
             (
                 invoiced.isoformat(),
                 clean_text(reference, "reference", max_length=60),

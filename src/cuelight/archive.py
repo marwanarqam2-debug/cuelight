@@ -502,8 +502,7 @@ def list_items(
         )
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT ai.id FROM archive_items ai {where}"
-        " ORDER BY ai.accession_year, ai.accession_seq",
+        f"SELECT ai.id FROM archive_items ai {where} ORDER BY ai.accession_year, ai.accession_seq",
         params,
     ).fetchall()
     return [_item_view(conn, int(row["id"])) for row in rows]
@@ -743,7 +742,7 @@ def propose_treatment(
         ).fetchone()
         if live:
             raise ConflictError(
-                f"{item['accession_number']} already has a live treatment" f" (#{live['id']})",
+                f"{item['accession_number']} already has a live treatment (#{live['id']})",
                 code="treatment_live",
             )
         cursor = conn.execute(
@@ -793,7 +792,7 @@ def list_treatments(
         params.append(_choice(kind, TREATMENT_KINDS, "kind"))
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT c.id FROM archive_conservation c {where}" " ORDER BY c.proposed_on, c.id",
+        f"SELECT c.id FROM archive_conservation c {where} ORDER BY c.proposed_on, c.id",
         params,
     ).fetchall()
     return [_treatment_view(conn, int(row["id"])) for row in rows]
@@ -810,7 +809,7 @@ def _treatment_transition(
     treatment = _treatment_view(conn, treatment_id)
     if treatment["status"] not in from_status:
         raise StateError(
-            f"treatment #{treatment_id} is {treatment['status']};" f" it cannot {action}",
+            f"treatment #{treatment_id} is {treatment['status']}; it cannot {action}",
             code="bad_transition",
         )
     return treatment
@@ -914,7 +913,7 @@ def complete_treatment(
             ),
         )
         conn.execute(
-            "UPDATE archive_items SET status = 'held', condition_grade = ?" " WHERE id = ?",
+            "UPDATE archive_items SET status = 'held', condition_grade = ? WHERE id = ?",
             (grade, treatment["item_id"]),
         )
         audit.record(
@@ -944,7 +943,7 @@ def cancel_treatment(
             cancelled_on, "cancelled_on", str(treatment["proposed_on"]), "the proposal"
         )
         conn.execute(
-            "UPDATE archive_conservation SET status = 'cancelled'," " closed_on = ? WHERE id = ?",
+            "UPDATE archive_conservation SET status = 'cancelled', closed_on = ? WHERE id = ?",
             (cancelled.isoformat(), treatment_id),
         )
         audit.record(
@@ -1188,7 +1187,7 @@ def reject_loan(conn: sqlite3.Connection, actor: str, loan_id: int, *, note: str
     with mutate(conn):
         _loan_transition(conn, loan_id, from_status=("requested",), action="be rejected")
         conn.execute(
-            "UPDATE archive_loans SET status = 'rejected', decision_note = ?" " WHERE id = ?",
+            "UPDATE archive_loans SET status = 'rejected', decision_note = ? WHERE id = ?",
             (clean_text(note, "note", max_length=500), loan_id),
         )
         audit.record(conn, actor, "archive.loan_reject", "archive_loan", loan_id, {})
@@ -1228,8 +1227,7 @@ def checkout_loan(
             "condition_out",
         )
         conn.execute(
-            "UPDATE archive_loans SET status = 'out', out_on = ?,"
-            " condition_out = ? WHERE id = ?",
+            "UPDATE archive_loans SET status = 'out', out_on = ?, condition_out = ? WHERE id = ?",
             (out.isoformat(), grade, loan_id),
         )
         conn.execute("UPDATE archive_items SET status = 'on_loan' WHERE id = ?", (item["id"],))
@@ -1275,7 +1273,7 @@ def return_loan(
             (returned.isoformat(), grade, notes, loan_id),
         )
         conn.execute(
-            "UPDATE archive_items SET status = 'held', condition_grade = ?" " WHERE id = ?",
+            "UPDATE archive_items SET status = 'held', condition_grade = ? WHERE id = ?",
             (grade, loan["item_id"]),
         )
         audit.record(
@@ -1337,8 +1335,7 @@ def queue_digitisation(
         ).fetchone()
         if live:
             raise ConflictError(
-                f"{item['accession_number']} already has a live digitisation"
-                f" job (#{live['id']})",
+                f"{item['accession_number']} already has a live digitisation job (#{live['id']})",
                 code="digitisation_live",
             )
         cursor = conn.execute(
@@ -1382,8 +1379,7 @@ def list_digitisation(
         params.append(_choice(status, DIGITISATION_STATUSES, "status"))
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT d.id FROM archive_digitisation d {where}"
-        " ORDER BY d.priority, d.queued_on, d.id",
+        f"SELECT d.id FROM archive_digitisation d {where} ORDER BY d.priority, d.queued_on, d.id",
         params,
     ).fetchall()
     return [_job_view(conn, int(row["id"])) for row in rows]
@@ -1490,7 +1486,7 @@ def fail_digitisation(
     with mutate(conn):
         _job_transition(conn, job_id, from_status=("queued", "in_progress"), action="be failed")
         conn.execute(
-            "UPDATE archive_digitisation SET status = 'failed'," " failure_reason = ? WHERE id = ?",
+            "UPDATE archive_digitisation SET status = 'failed', failure_reason = ? WHERE id = ?",
             (clean_text(reason, "reason", max_length=500), job_id),
         )
         audit.record(conn, actor, "archive.digitisation_fail", "archive_digitisation", job_id, {})
@@ -1603,7 +1599,7 @@ def list_access_requests(
         params.append(parse_date(visit_on, "visit_on").isoformat())
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT r.id FROM archive_access_requests r {where}" " ORDER BY r.visit_on, r.id",
+        f"SELECT r.id FROM archive_access_requests r {where} ORDER BY r.visit_on, r.id",
         params,
     ).fetchall()
     return [_access_view(conn, int(row["id"])) for row in rows]
@@ -1711,7 +1707,7 @@ def complete_access(
         )
         status = "completed" if attended else "no_show"
         conn.execute(
-            "UPDATE archive_access_requests SET status = ?, completed_on = ?" " WHERE id = ?",
+            "UPDATE archive_access_requests SET status = ?, completed_on = ? WHERE id = ?",
             (status, completed.isoformat(), request_id),
         )
         audit.record(
@@ -1790,7 +1786,7 @@ def propose_deaccession(
             records.require_identifier(table, _LIVE_CHECK_TABLES, "table")
             placeholders = ", ".join("?" for _ in statuses)
             live = conn.execute(
-                f"SELECT id FROM {table} WHERE item_id = ?" f" AND status IN ({placeholders})",
+                f"SELECT id FROM {table} WHERE item_id = ? AND status IN ({placeholders})",
                 (item["id"], *statuses),
             ).fetchone()
             if live:
@@ -1857,8 +1853,7 @@ def decide_deaccession(
         deaccession = _deaccession_view(conn, deaccession_id)
         if deaccession["status"] != "proposed":
             raise StateError(
-                f"deaccession #{deaccession_id} is {deaccession['status']};"
-                " it cannot be decided",
+                f"deaccession #{deaccession_id} is {deaccession['status']}; it cannot be decided",
                 code="bad_transition",
             )
         if actor.strip().casefold() == str(deaccession["proposed_by"]).strip().casefold():
@@ -2052,7 +2047,7 @@ def overdue_loans_report(conn: sqlite3.Connection, *, on: str) -> list[dict[str,
     """Loans out past their due date on a day, most overdue first."""
     day = parse_date(on, "on").isoformat()
     rows = conn.execute(
-        "SELECT id FROM archive_loans WHERE status = 'out' AND due_on < ?" " ORDER BY due_on, id",
+        "SELECT id FROM archive_loans WHERE status = 'out' AND due_on < ? ORDER BY due_on, id",
         (day,),
     ).fetchall()
     return [_loan_view(conn, int(row["id"]), on=day) for row in rows]
@@ -2112,8 +2107,7 @@ def digitisation_coverage_report(conn: sqlite3.Connection) -> dict[str, Any]:
         total += row["items"]
         digitised += row["digitised"]
     live = conn.execute(
-        "SELECT COUNT(*) AS n FROM archive_digitisation"
-        " WHERE status IN ('queued', 'in_progress')"
+        "SELECT COUNT(*) AS n FROM archive_digitisation WHERE status IN ('queued', 'in_progress')"
     ).fetchone()
     return {
         "items": total,

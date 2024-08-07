@@ -579,7 +579,7 @@ def reject_submission(
     def guard(submission: dict[str, Any]) -> str:
         if submission["status"] not in ("received", "in_reading", "shortlisted"):
             raise StateError(
-                f"submission {submission_id} is {submission['status']}" " and cannot be rejected",
+                f"submission {submission_id} is {submission['status']} and cannot be rejected",
                 code="bad_transition",
             )
         return clean_text(note, "note", max_length=1000, allow_empty=True)
@@ -605,7 +605,7 @@ def withdraw_submission(
     def guard(submission: dict[str, Any]) -> None:
         if submission["status"] not in SUBMISSION_LIVE:
             raise StateError(
-                f"submission {submission_id} is {submission['status']}" " and cannot be withdrawn",
+                f"submission {submission_id} is {submission['status']} and cannot be withdrawn",
                 code="bad_transition",
             )
 
@@ -726,7 +726,7 @@ def add_commission(
         ordered = [dues[kind] for kind in MILESTONE_KINDS]
         if ordered != sorted(ordered):
             raise ValidationError(
-                "milestone deadlines must run signing <= first draft <=" " second draft <= final",
+                "milestone deadlines must run signing <= first draft <= second draft <= final",
                 code="bad_date_range",
             )
         editor_name = clean_text(editor, "editor", max_length=120)
@@ -1131,8 +1131,7 @@ def deliver_draft(
             milestone = _milestone(commission, milestone_kind)
             if milestone["status"] != "pending":
                 raise StateError(
-                    f"milestone {milestone_kind} is {milestone['status']};"
-                    " its draft is already in",
+                    f"milestone {milestone_kind} is {milestone['status']}; its draft is already in",
                     code="bad_transition",
                 )
             deadline = parse_date(str(milestone["due_on"]), "due_on")
@@ -1294,7 +1293,7 @@ def schedule_reading(
         ).fetchone()
         if clash:
             raise ConflictError(
-                f"draft {draft_id} already has a {kind} scheduled on" f" {scheduled.isoformat()}",
+                f"draft {draft_id} already has a {kind} scheduled on {scheduled.isoformat()}",
                 code="reading_exists",
             )
         cursor = conn.execute(
@@ -1377,7 +1376,7 @@ def cancel_reading(
         if reading["status"] != "scheduled":
             raise StateError(f"reading {reading_id} is {reading['status']}", code="bad_transition")
         conn.execute(
-            "UPDATE literary_readings SET status = 'cancelled', cancel_reason = ?" " WHERE id = ?",
+            "UPDATE literary_readings SET status = 'cancelled', cancel_reason = ? WHERE id = ?",
             (clean_text(reason, "reason", max_length=1000), reading_id),
         )
         audit.record(conn, actor, "literary.reading_cancel", "literary_reading", reading_id, {})
@@ -1423,7 +1422,7 @@ def _option_view(conn: sqlite3.Connection, option_id: int) -> dict[str, Any]:
     view = dict(row)
     renewals = rows_list(
         conn.execute(
-            "SELECT * FROM literary_option_renewals WHERE option_id = ?" " ORDER BY renewed_on, id",
+            "SELECT * FROM literary_option_renewals WHERE option_id = ? ORDER BY renewed_on, id",
             (option_id,),
         ).fetchall()
     )

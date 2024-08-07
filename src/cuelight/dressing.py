@@ -817,7 +817,7 @@ def turnover_queue(
         f"""
         SELECT t.id FROM dressing_turnovers t
           JOIN dressing_rooms r ON r.id = t.room_id
-         WHERE {' AND '.join(clauses)}
+         WHERE {" AND ".join(clauses)}
          ORDER BY t.scheduled_on, t.id
         """,
         params,
@@ -955,8 +955,7 @@ def overdue_keys(conn: sqlite3.Connection, *, as_of: str) -> list[dict[str, Any]
     """Keys still out past their due date, most overdue first."""
     day = _day(as_of, "as_of")
     rows = conn.execute(
-        "SELECT id FROM dressing_keys WHERE status = 'issued' AND due_on < ?"
-        " ORDER BY due_on, id",
+        "SELECT id FROM dressing_keys WHERE status = 'issued' AND due_on < ? ORDER BY due_on, id",
         (day,),
     ).fetchall()
     result = []

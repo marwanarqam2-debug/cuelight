@@ -126,7 +126,7 @@ def add_licensor(
         if conn.execute("SELECT id FROM licensors WHERE code = ?", (licensor_code,)).fetchone():
             raise ConflictError(f"licensor {licensor_code} already exists", code="licensor_exists")
         cursor = conn.execute(
-            "INSERT INTO licensors (code, name, kind, email, agent_name)" " VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO licensors (code, name, kind, email, agent_name) VALUES (?, ?, ?, ?, ?)",
             (
                 licensor_code,
                 clean_name,
@@ -327,8 +327,7 @@ def set_licence_status(
         if status not in LICENCE_TRANSITIONS[current]:
             allowed = ", ".join(LICENCE_TRANSITIONS[current]) or "none (terminal)"
             raise StateError(
-                f"licence {licence_id} cannot move from {current} to {status}"
-                f" (allowed: {allowed})",
+                f"licence {licence_id} cannot move from {current} to {status} (allowed: {allowed})",
                 code="licence_transition",
             )
         if status == "active" and int(licence["exclusive"]):
@@ -642,8 +641,7 @@ def record_payment(
             )
         if amount_cents > int(statement["balance_cents"]):
             raise ConflictError(
-                f"payment exceeds the outstanding balance of"
-                f" {statement['balance_cents']} cents",
+                f"payment exceeds the outstanding balance of {statement['balance_cents']} cents",
                 code="royalty_overpayment",
             )
         cursor = conn.execute(

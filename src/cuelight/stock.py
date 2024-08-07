@@ -1082,7 +1082,7 @@ def checkin_item(
                 (format_datetime(returned)[:10], item["id"]),
             )
             conn.execute(
-                "UPDATE stock_items SET status = 'lost', wears_since_laundry = ?" " WHERE id = ?",
+                "UPDATE stock_items SET status = 'lost', wears_since_laundry = ? WHERE id = ?",
                 (wears, item["id"]),
             )
         elif condition == "damaged":

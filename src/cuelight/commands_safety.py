@@ -397,7 +397,7 @@ def _report(ctx: Context, args: argparse.Namespace) -> Result:
     if report["inspections_due_soon"]:
         lines.append(_inspection_table(report["inspections_due_soon"]))
     lines.append(
-        f"Approved assessments past review date:" f" {len(report['assessments_review_overdue'])}"
+        f"Approved assessments past review date: {len(report['assessments_review_overdue'])}"
     )
     if report["assessments_review_overdue"]:
         lines.append(_assessment_table(report["assessments_review_overdue"]))

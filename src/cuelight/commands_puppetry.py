@@ -772,9 +772,7 @@ def _transport_arrive(ctx: Context, args: argparse.Namespace) -> Result:
         f" condition in: {data['condition_in']}."
     )
     if data["damage_code"]:
-        text += (
-            f" Damage report {data['damage_code']} opened;" f" puppet is {data['puppet_status']}."
-        )
+        text += f" Damage report {data['damage_code']} opened; puppet is {data['puppet_status']}."
     return Result(data, text)
 
 

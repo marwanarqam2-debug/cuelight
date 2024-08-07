@@ -173,8 +173,7 @@ def _note_add(ctx: Context, args: argparse.Namespace) -> Result:
     )
     return Result(
         data,
-        f"Note {data['number']} ({data['department']}, {data['severity']})"
-        f" due {data['due_on']}.",
+        f"Note {data['number']} ({data['department']}, {data['severity']}) due {data['due_on']}.",
     )
 
 

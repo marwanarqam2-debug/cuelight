@@ -74,8 +74,7 @@ def _reading_row(row: dict[str, Any]) -> dict[str, Any]:
         shown["temp"] = _shown_x10(row["temp_c_x10"], "C")
     if row.get("temp_min_c_x10") is not None:
         shown["temp"] = (
-            f"{_shown_x10(row['temp_min_c_x10'], 'C')}.."
-            f"{_shown_x10(row['temp_max_c_x10'], 'C')}"
+            f"{_shown_x10(row['temp_min_c_x10'], 'C')}..{_shown_x10(row['temp_max_c_x10'], 'C')}"
         )
     return shown
 
@@ -89,8 +88,7 @@ def _limits_text(limits: dict[str, Any]) -> str:
     shown["max_rain"] = _shown_x10(limits["max_rain_mm_x10"], "mm")
     shown["lightning_radius"] = _shown_x10(limits["lightning_radius_km_x10"], "km")
     shown["temp_range"] = (
-        f"{_shown_x10(limits['min_temp_c_x10'], 'C')}.."
-        f"{_shown_x10(limits['max_temp_c_x10'], 'C')}"
+        f"{_shown_x10(limits['min_temp_c_x10'], 'C')}..{_shown_x10(limits['max_temp_c_x10'], 'C')}"
     )
     amber = int(limits["amber_fraction_bp"])
     shown["amber_at"] = f"{amber // 100}.{amber % 100:02d}% of limit"

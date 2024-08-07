@@ -236,7 +236,7 @@ def _tech_show(ctx: Context, args: argparse.Namespace) -> Result:
     if args.as_of:
         state = "live" if data["licence_live"] else "EXPIRED"
         lines.append(
-            f"Licence {state} as of {args.as_of}" f" ({data['licence_days_left']} day(s) left)."
+            f"Licence {state} as of {args.as_of} ({data['licence_days_left']} day(s) left)."
         )
     return Result(data, "\n".join(lines))
 
@@ -358,7 +358,7 @@ def _magazine_add(ctx: Context, args: argparse.Namespace) -> Result:
     )
     return Result(
         data,
-        f"Magazine {data['code']} at {data['venue_code']} open with" f" capacities {capacities}.",
+        f"Magazine {data['code']} at {data['venue_code']} open with capacities {capacities}.",
     )
 
 
@@ -378,7 +378,7 @@ def _magazine_capacity(ctx: Context, args: argparse.Namespace) -> Result:
     )
     return Result(
         data,
-        f"Magazine {data['code']} now takes {args.capacity_units}" f" {args.hazard_class} unit(s).",
+        f"Magazine {data['code']} now takes {args.capacity_units} {args.hazard_class} unit(s).",
     )
 
 
@@ -574,7 +574,7 @@ def _plan_approve(ctx: Context, args: argparse.Namespace) -> Result:
     data = pyro.approve_plan(ctx.conn, ctx.require_actor(), args.code, on=args.on)
     return Result(
         data,
-        f"Plan {data['code']} approved by {data['approved_by']}" f" ({data['cue_count']} cue(s)).",
+        f"Plan {data['code']} approved by {data['approved_by']} ({data['cue_count']} cue(s)).",
     )
 
 

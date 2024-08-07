@@ -132,7 +132,7 @@ def add_rate(
         ).fetchone()
         if clash is not None:
             raise ConflictError(
-                f"{person['code']} already has a rate covering that window" f" (#{clash['id']})",
+                f"{person['code']} already has a rate covering that window (#{clash['id']})",
                 code="rate_overlap",
             )
         cursor = conn.execute(
@@ -427,7 +427,7 @@ def list_entries(
         params.append(parse_date(until, "until").isoformat())
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT e.id FROM timesheet_entries e {where}" " ORDER BY e.work_date, e.person_id, e.id",
+        f"SELECT e.id FROM timesheet_entries e {where} ORDER BY e.work_date, e.person_id, e.id",
         params,
     ).fetchall()
     return [_entry_view(conn, int(row["id"])) for row in rows]

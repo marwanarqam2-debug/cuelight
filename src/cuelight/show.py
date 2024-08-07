@@ -745,8 +745,7 @@ def list_calls(conn: sqlite3.Connection, performance_id: int) -> list[dict[str, 
     """The call sheet for one performance, earliest call first."""
     boxoffice.get_performance(conn, performance_id)
     rows = conn.execute(
-        "SELECT id FROM performance_calls WHERE performance_id = ?"
-        " ORDER BY call_at, call_kind, id",
+        "SELECT id FROM performance_calls WHERE performance_id = ? ORDER BY call_at, call_kind, id",
         (performance_id,),
     ).fetchall()
     return [_call_view(conn, int(row["id"])) for row in rows]

@@ -368,7 +368,7 @@ def add_request(
         provision = _provision_view(conn, provision_id)
         if provision["status"] not in ("planned", "confirmed"):
             raise StateError(
-                f"provision #{provision_id} is {provision['status']};" " it is not taking requests",
+                f"provision #{provision_id} is {provision['status']}; it is not taking requests",
                 code="provision_state",
             )
         if requested_at is not None and provision["booking_deadline"]:
@@ -533,7 +533,7 @@ def decline_request(
                 code="request_state",
             )
         conn.execute(
-            "UPDATE access_requests SET status = 'declined', decline_reason = ?" " WHERE id = ?",
+            "UPDATE access_requests SET status = 'declined', decline_reason = ? WHERE id = ?",
             (clean_reason, request_id),
         )
         audit.record(
@@ -683,7 +683,7 @@ def set_pool(
                     code="pool_below_allocations",
                 )
             conn.execute(
-                "UPDATE access_equipment_pools SET total_count = ?, notes = ?" " WHERE id = ?",
+                "UPDATE access_equipment_pools SET total_count = ?, notes = ? WHERE id = ?",
                 (
                     total_count,
                     clean_text(notes, "notes", max_length=500, allow_empty=True),
@@ -775,7 +775,7 @@ def allocate_equipment(
         performance = boxoffice.get_performance(conn, int(provision["performance_id"]))
         start, end = _performance_window(performance)
         pool_row = conn.execute(
-            "SELECT id, total_count FROM access_equipment_pools" " WHERE venue_id = ? AND kind = ?",
+            "SELECT id, total_count FROM access_equipment_pools WHERE venue_id = ? AND kind = ?",
             (int(provision["venue_id"]), equipment_kind),
         ).fetchone()
         if pool_row is None:
@@ -834,7 +834,7 @@ def release_equipment(conn: sqlite3.Connection, actor: str, allocation_id: int) 
                 code="allocation_state",
             )
         conn.execute(
-            "UPDATE access_equipment_allocations SET status = 'released'" " WHERE id = ?",
+            "UPDATE access_equipment_allocations SET status = 'released' WHERE id = ?",
             (allocation_id,),
         )
         audit.record(

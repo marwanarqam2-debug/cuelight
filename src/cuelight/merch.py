@@ -254,7 +254,7 @@ def set_product_status(
             raise StateError("a product cannot return to draft", code="no_return_to_draft")
         if status == "discontinued":
             units = conn.execute(
-                "SELECT COALESCE(SUM(units), 0) AS units FROM merch_stock" " WHERE product_id = ?",
+                "SELECT COALESCE(SUM(units), 0) AS units FROM merch_stock WHERE product_id = ?",
                 (product["id"],),
             ).fetchone()["units"]
             if int(units) > 0:
@@ -1278,7 +1278,7 @@ def settle_royalty(
         due = report["due_cents"]
         if amount_cents > due:
             raise ConflictError(
-                f"settlement {amount_cents} exceeds royalty due {due} for" f" {production['code']}",
+                f"settlement {amount_cents} exceeds royalty due {due} for {production['code']}",
                 code="royalty_overpay",
             )
         day = parse_date(settled_on, "settled_on").isoformat()

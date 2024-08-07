@@ -325,7 +325,7 @@ def grant_licence(
         licence = get_licence(conn, code)
         if licence["status"] != "applied":
             raise StateError(
-                f"{licence['code']} is {licence['status']}; only an application" " can be granted",
+                f"{licence['code']} is {licence['status']}; only an application can be granted",
                 code="bad_transition",
             )
         granted = parse_date(granted_on, "granted_on")
@@ -400,8 +400,7 @@ def _set_licence_status(
         if day.isoformat() < licence["applied_on"]:
             raise ValidationError("status date cannot precede the application", code="bad_range")
         conn.execute(
-            "UPDATE licensing_licences SET status = ?, status_on = ?,"
-            " status_note = ? WHERE id = ?",
+            "UPDATE licensing_licences SET status = ?, status_on = ?, status_note = ? WHERE id = ?",
             (
                 status,
                 day.isoformat(),
@@ -456,7 +455,7 @@ def reinstate_licence(
         day = parse_date(on, "on")
         if licence["expires_on"] is not None and day.isoformat() > licence["expires_on"]:
             raise StateError(
-                f"{licence['code']} expired on {licence['expires_on']};" " it cannot be reinstated",
+                f"{licence['code']} expired on {licence['expires_on']}; it cannot be reinstated",
                 code="licence_expired",
             )
 
@@ -651,7 +650,7 @@ def pay_fee(
                 )
             if variation["status"] != "applied":
                 raise StateError(
-                    f"variation #{variation_id} is {variation['status']};" " its fee is settled",
+                    f"variation #{variation_id} is {variation['status']}; its fee is settled",
                     code="bad_transition",
                 )
             due = int(variation["fee_outstanding_cents"])
@@ -779,8 +778,7 @@ def _set_condition(
         condition = _condition_view(conn, condition_id)
         if condition["status"] not in allowed_from:
             raise StateError(
-                f"condition #{condition_id} is {condition['status']};"
-                f" it cannot become {status}",
+                f"condition #{condition_id} is {condition['status']}; it cannot become {status}",
                 code="bad_transition",
             )
         day = parse_date(on, "on")
@@ -915,8 +913,7 @@ def apply_renewal(
         current_expiry = parse_date(str(licence["expires_on"]), "expires_on")
         if starts <= current_expiry:
             raise ConflictError(
-                f"renewal term overlaps the current term, which runs to"
-                f" {licence['expires_on']}",
+                f"renewal term overlaps the current term, which runs to {licence['expires_on']}",
                 code="renewal_overlap",
             )
         if (starts - current_expiry).days > MAX_RENEWAL_GAP_DAYS:
@@ -1054,7 +1051,7 @@ def _close_application(
         if decided.isoformat() < view["applied_on"]:
             raise ValidationError("decision cannot precede the application", code="bad_range")
         conn.execute(
-            f"UPDATE {table} SET status = ?, decided_on = ?, decision_note = ?" " WHERE id = ?",
+            f"UPDATE {table} SET status = ?, decided_on = ?, decision_note = ? WHERE id = ?",
             (
                 status,
                 decided.isoformat(),
@@ -1151,8 +1148,7 @@ def apply_variation(
         licence = get_licence(conn, licence_code)
         if licence["status"] != "active":
             raise StateError(
-                f"{licence['code']} is {licence['status']}; only an active"
-                " licence can be varied",
+                f"{licence['code']} is {licence['status']}; only an active licence can be varied",
                 code="bad_transition",
             )
         applied = parse_date(applied_on, "applied_on")
@@ -1254,7 +1250,7 @@ def approve_variation(
         variation = _variation_view(conn, variation_id)
         if variation["status"] != "applied":
             raise StateError(
-                f"variation #{variation_id} is {variation['status']};" " it cannot be approved",
+                f"variation #{variation_id} is {variation['status']}; it cannot be approved",
                 code="bad_transition",
             )
         licence = _licence_view(conn, int(variation["licence_id"]))
@@ -1284,7 +1280,7 @@ def approve_variation(
         elif variation["kind"] == "holder":
             updates["holder_name"] = variation["proposed_holder"]
         conn.execute(
-            "UPDATE licensing_variations SET status = 'approved', decided_on = ?" " WHERE id = ?",
+            "UPDATE licensing_variations SET status = 'approved', decided_on = ? WHERE id = ?",
             (decided.isoformat(), variation_id),
         )
         if updates:
@@ -1407,7 +1403,7 @@ def _venue_licence(
     licence = get_licence(conn, licence_code)
     if int(licence["venue_id"]) != int(venue["id"]):
         raise ValidationError(
-            f"{licence['code']} belongs to {licence['venue_code']}," f" not {venue['code']}",
+            f"{licence['code']} belongs to {licence['venue_code']}, not {venue['code']}",
             code="licence_venue_mismatch",
         )
     return licence
@@ -1477,7 +1473,7 @@ def close_inspection(
                 code="actions_open",
             )
         total = conn.execute(
-            "SELECT COUNT(*) AS n FROM licensing_inspection_actions" " WHERE inspection_id = ?",
+            "SELECT COUNT(*) AS n FROM licensing_inspection_actions WHERE inspection_id = ?",
             (inspection_id,),
         ).fetchone()
         if inspection["outcome"] in ("major_issues", "prohibition_recommended") and (
@@ -1492,7 +1488,7 @@ def close_inspection(
         if closed.isoformat() < inspection["visited_on"]:
             raise ValidationError("closure cannot precede the visit", code="bad_range")
         conn.execute(
-            "UPDATE licensing_inspections SET status = 'closed', closed_on = ?" " WHERE id = ?",
+            "UPDATE licensing_inspections SET status = 'closed', closed_on = ? WHERE id = ?",
             (closed.isoformat(), inspection_id),
         )
         audit.record(
@@ -1703,7 +1699,7 @@ def list_actions(
         params.append(day.isoformat())
     return _list(
         conn,
-        "licensing_inspection_actions a" " JOIN licensing_inspections i ON i.id = a.inspection_id",
+        "licensing_inspection_actions a JOIN licensing_inspections i ON i.id = a.inspection_id",
         clauses,
         params,
         "a.due_on, a.id",
@@ -2023,12 +2019,12 @@ def gate_report(
         if 0 <= (expires - day).days <= 30:
             warn(
                 "licence_expiring",
-                f"{licence['code']} ({licence['kind']}) expires" f" {licence['expires_on']}",
+                f"{licence['code']} ({licence['kind']}) expires {licence['expires_on']}",
             )
         if int(licence["breached_conditions"]) > 0:
             block(
                 "condition_breached",
-                f"{licence['code']} has {licence['breached_conditions']}" " breached condition(s)",
+                f"{licence['code']} has {licence['breached_conditions']} breached condition(s)",
             )
     overdue_conditions = [
         condition
@@ -2059,8 +2055,7 @@ def gate_report(
         ):
             block(
                 "improvement_overdue",
-                f"improvement notice {notice['reference']} was due"
-                f" {notice['compliance_due_on']}",
+                f"improvement notice {notice['reference']} was due {notice['compliance_due_on']}",
             )
         else:
             warn(
@@ -2072,7 +2067,7 @@ def gate_report(
         conn, venue_code=str(venue["code"]), on=day.isoformat(), overdue_only=True
     ):
         message = (
-            f"{action['severity']} inspection action #{action['id']}" f" was due {action['due_on']}"
+            f"{action['severity']} inspection action #{action['id']} was due {action['due_on']}"
         )
         if action["severity"] in ("high", "critical"):
             block("action_overdue", message)
@@ -2089,7 +2084,7 @@ def gate_report(
     if capacity_limit is not None and crowd > capacity_limit:
         block(
             "capacity_exceeded",
-            f"audience of {crowd} exceeds the licensed capacity" f" of {capacity_limit}",
+            f"audience of {crowd} exceeds the licensed capacity of {capacity_limit}",
         )
     if finish_time is not None:
         finish = _minutes(finish_time, finish_next_day)

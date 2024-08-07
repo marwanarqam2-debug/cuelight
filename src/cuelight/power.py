@@ -2930,18 +2930,14 @@ def _inspection_gate(
         blockers.append(
             {
                 "code": "inspection_expired",
-                "message": (
-                    f"{label}: inspection {latest['code']} expired" f" {latest['expires_on']}"
-                ),
+                "message": (f"{label}: inspection {latest['code']} expired {latest['expires_on']}"),
             }
         )
     elif (parse_date(str(latest["expires_on"])) - day).days <= WARNING_WINDOW_DAYS:
         warnings.append(
             {
                 "code": "inspection_expiring",
-                "message": (
-                    f"{label}: inspection {latest['code']} expires" f" {latest['expires_on']}"
-                ),
+                "message": (f"{label}: inspection {latest['code']} expires {latest['expires_on']}"),
             }
         )
     return summary
@@ -3020,7 +3016,7 @@ def _readiness(
                 {
                     "code": "circuit_overloaded",
                     "message": (
-                        f"{label}: {amps / 100:.2f} A over breaker" f" {circuit['breaker_amps']} A"
+                        f"{label}: {amps / 100:.2f} A over breaker {circuit['breaker_amps']} A"
                     ),
                 }
             )
@@ -3142,8 +3138,7 @@ def _readiness(
                 {
                     "code": "phase_imbalance_over",
                     "message": (
-                        f"board {board['code']}: phase imbalance"
-                        f" {imbalance / 100:.2f}% over 20%"
+                        f"board {board['code']}: phase imbalance {imbalance / 100:.2f}% over 20%"
                     ),
                 }
             )
@@ -3152,8 +3147,7 @@ def _readiness(
                 {
                     "code": "phase_imbalance_near",
                     "message": (
-                        f"board {board['code']}: phase imbalance"
-                        f" {imbalance / 100:.2f}% over 10%"
+                        f"board {board['code']}: phase imbalance {imbalance / 100:.2f}% over 10%"
                     ),
                 }
             )

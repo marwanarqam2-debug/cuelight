@@ -346,8 +346,7 @@ def _validate_pack_assignment(
     ).fetchone()
     if row is not None and exclude_channel_id is None:
         raise ConflictError(
-            f"pack {pack['code']} already serves channel {row['code']}"
-            f" on {row['production_code']}",
+            f"pack {pack['code']} already serves channel {row['code']} on {row['production_code']}",
             code="pack_assigned",
         )
 

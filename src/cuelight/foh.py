@@ -434,7 +434,7 @@ def assign(
             )
         else:
             cursor = conn.execute(
-                "INSERT INTO foh_assignments (shift_id, person_id, note)" " VALUES (?, ?, ?)",
+                "INSERT INTO foh_assignments (shift_id, person_id, note) VALUES (?, ?, ?)",
                 (
                     shift_id,
                     person["id"],

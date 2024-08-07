@@ -191,7 +191,7 @@ def list_plans(conn: sqlite3.Connection, *, status: str | None = None) -> list[d
         clauses = "WHERE pl.status = ?"
         params.append(status)
     rows = conn.execute(
-        "SELECT pl.id FROM subscription_plans pl " f"{clauses} ORDER BY pl.code",
+        f"SELECT pl.id FROM subscription_plans pl {clauses} ORDER BY pl.code",
         params,
     ).fetchall()
     return [_plan_view(conn, int(row["id"])) for row in rows]
@@ -265,7 +265,7 @@ def subscribe(
                 f"subscriber {subscriber_code} already exists", code="subscriber_exists"
             )
         clash = conn.execute(
-            "SELECT id FROM subscribers WHERE plan_id = ? AND email = ?" " AND status = 'active'",
+            "SELECT id FROM subscribers WHERE plan_id = ? AND email = ? AND status = 'active'",
             (plan["id"], clean_mail),
         ).fetchone()
         if clash is not None:
@@ -566,7 +566,7 @@ def list_redemptions(
         params.append(performance_id)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        "SELECT r.id FROM credit_redemptions r " f"{where} ORDER BY r.redeemed_at, r.id",
+        f"SELECT r.id FROM credit_redemptions r {where} ORDER BY r.redeemed_at, r.id",
         params,
     ).fetchall()
     return [_redemption_view(conn, int(row["id"])) for row in rows]

@@ -750,7 +750,7 @@ def _tank_view(conn: sqlite3.Connection, tank: dict[str, Any]) -> dict[str, Any]
     view["maintenance_by_kind_cents"] = by_kind
     view["open_incident_count"] = _open_incident_count(conn, "tank", int(view["id"]))
     row = conn.execute(
-        "SELECT COALESCE(SUM(cost_cents), 0) AS total FROM water_dosing" " WHERE tank_id = ?",
+        "SELECT COALESCE(SUM(cost_cents), 0) AS total FROM water_dosing WHERE tank_id = ?",
         (view["id"],),
     ).fetchone()
     view["dosing_cost_cents"] = int(row["total"])
@@ -899,7 +899,7 @@ def _retire_asset(
             raise StateError(f"{label} {asset['code']} is already retired", code="no_change")
         column = asset_column(_ASSET_COLUMNS, asset_kind)
         out = conn.execute(
-            f"SELECT code FROM water_hires WHERE {column} = ? AND status = 'out'" " ORDER BY code",
+            f"SELECT code FROM water_hires WHERE {column} = ? AND status = 'out' ORDER BY code",
             (asset["id"],),
         ).fetchone()
         if out is not None:
@@ -1077,7 +1077,7 @@ def add_operator(
         ).fetchone()
         if clash is not None:
             raise ConflictError(
-                f"{person['code']} already holds a {role} certification" f" ({clash['code']})",
+                f"{person['code']} already holds a {role} certification ({clash['code']})",
                 code="water_operator_exists",
             )
         cursor = conn.execute(
@@ -1245,7 +1245,7 @@ def _operator_blockers(
         return [
             {
                 "code": "operator_uncertified",
-                "message": f"operator {plan['operator_code']} holds no operator" " certification",
+                "message": f"operator {plan['operator_code']} holds no operator certification",
             }
         ]
     state = certification_state(record, as_of)
@@ -1637,8 +1637,7 @@ def add_rig(
                 )
         if int(pump["tank_id"]) != int(tank["id"]):
             raise ValidationError(
-                f"pump {pump['code']} is plumbed to tank {pump['tank_code']},"
-                f" not {tank['code']}",
+                f"pump {pump['code']} is plumbed to tank {pump['tank_code']}, not {tank['code']}",
                 code="pump_tank_mismatch",
             )
         if max_flow_l_min > int(pump["flow_l_min"]):
@@ -2297,7 +2296,7 @@ def record_usage(
         plan = _plan_record(conn, plan_code)
         if plan["status"] != "approved":
             raise StateError(
-                f"water plan {plan['code']} is {plan['status']};" " usage needs an approved plan",
+                f"water plan {plan['code']} is {plan['status']}; usage needs an approved plan",
                 code="water_plan_not_approved",
             )
         performance = performance_record(conn, performance_id)
@@ -2322,15 +2321,13 @@ def record_usage(
         level = int(tank["level_litres"])
         if litres_used > level:
             raise StateError(
-                f"usage of {litres_used} litres exceeds tank {tank['code']}"
-                f" level {level} litres",
+                f"usage of {litres_used} litres exceeds tank {tank['code']} level {level} litres",
                 code="water_tank_underflow",
             )
         refill_cost = litres_used * int(plan["refill_cost_cents_per_litre"])
         unique_code(conn, "water_usage", usage_code, "water usage", _EXISTS_CODES)
         clash = conn.execute(
-            "SELECT code FROM water_usage WHERE plan_id = ?"
-            " AND performance_id = ? AND tank_id = ?",
+            "SELECT code FROM water_usage WHERE plan_id = ? AND performance_id = ? AND tank_id = ?",
             (plan["id"], performance_id, tank["id"]),
         ).fetchone()
         if clash is not None:
@@ -2888,7 +2885,7 @@ def cancel_maintenance(conn: sqlite3.Connection, actor: str, code: str) -> dict[
         job = _maintenance_record(conn, code)
         if job["status"] not in ("scheduled", "in_progress"):
             raise StateError(
-                f"water maintenance {job['code']} is {job['status']}" " and cannot be cancelled",
+                f"water maintenance {job['code']} is {job['status']} and cannot be cancelled",
                 code="water_maintenance_not_cancellable",
             )
         asset_kind, asset_id, _status = _job_asset(job)
@@ -3049,13 +3046,13 @@ def hire_out(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
         hire = _hire_record(conn, code)
         if hire["status"] != "booked":
             raise StateError(
-                f"water hire {hire['code']} is {hire['status']};" " only a booked hire can go out",
+                f"water hire {hire['code']} is {hire['status']}; only a booked hire can go out",
                 code="water_hire_not_booked",
             )
         asset_kind, _asset_id, asset_status = _job_asset(hire)
         if asset_status != "active":
             raise StateError(
-                f"water {asset_kind} {hire['asset_code']} is {asset_status};" " it cannot go out",
+                f"water {asset_kind} {hire['asset_code']} is {asset_status}; it cannot go out",
                 code=f"water_{asset_kind}_not_active",
             )
         conn.execute("UPDATE water_hires SET status = 'out' WHERE id = ?", (hire["id"],))
@@ -3141,7 +3138,7 @@ def hire_cancel(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, An
         hire = _hire_record(conn, code)
         if hire["status"] != "booked":
             raise StateError(
-                f"water hire {hire['code']} is {hire['status']};" " only a booked hire can cancel",
+                f"water hire {hire['code']} is {hire['status']}; only a booked hire can cancel",
                 code="water_hire_not_booked",
             )
         conn.execute("UPDATE water_hires SET status = 'cancelled' WHERE id = ?", (hire["id"],))

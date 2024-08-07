@@ -40,8 +40,7 @@ def record(
     """
     require_registered_actor(conn, actor)
     conn.execute(
-        "INSERT INTO audit_log (actor, action, entity, entity_id, detail) "
-        "VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO audit_log (actor, action, entity, entity_id, detail) VALUES (?, ?, ?, ?, ?)",
         (actor, action, entity, entity_id, json.dumps(detail or {}, sort_keys=True)),
     )
 

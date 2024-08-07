@@ -607,8 +607,7 @@ def _notice_show(ctx: Context, args: argparse.Namespace) -> Result:
     data = parking.get_notice(ctx.conn, args.code, as_of=args.as_of)
     lines = [
         _notice_table([data]),
-        f"Early payment until {data['early_payment_until']},"
-        f" appeal until {data['appeal_until']}.",
+        f"Early payment until {data['early_payment_until']}, appeal until {data['appeal_until']}.",
     ]
     return Result(data, "\n".join(lines))
 
@@ -643,8 +642,7 @@ def _notice_escalate(ctx: Context, args: argparse.Namespace) -> Result:
     data = parking.escalate_notice(ctx.conn, ctx.require_actor(), args.code, on=args.on)
     return Result(
         data,
-        f"Notice {data['code']} escalated: now due"
-        f" {format_cents(int(data['amount_due_cents']))}.",
+        f"Notice {data['code']} escalated: now due {format_cents(int(data['amount_due_cents']))}.",
     )
 
 

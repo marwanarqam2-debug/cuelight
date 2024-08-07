@@ -336,7 +336,7 @@ def add_licence(
         ).fetchone()
         if clash is not None:
             raise ConflictError(
-                f"{child['code']} already holds active licence {clash['code']}" " over those dates",
+                f"{child['code']} already holds active licence {clash['code']} over those dates",
                 code="licence_overlap",
             )
         cursor = conn.execute(
@@ -577,8 +577,7 @@ def _check_assignment_rules(
         )
     if int(licence["child_id"]) != int(child["id"]):
         raise ConflictError(
-            f"licence {licence['code']} belongs to {licence['child_code']},"
-            f" not {child['code']}",
+            f"licence {licence['code']} belongs to {licence['child_code']}, not {child['code']}",
             code="licence_child_mismatch",
         )
     if not str(licence["valid_from_on"]) <= day.isoformat() <= str(licence["valid_to_on"]):
@@ -619,7 +618,7 @@ def _check_assignment_rules(
             other["ends_at"]
         ):
             raise ConflictError(
-                f"{child['code']} is already assigned on {other['code']}" f" at that time",
+                f"{child['code']} is already assigned on {other['code']} at that time",
                 code="assignment_overlap",
             )
     same_day = [item for item in live if str(item["starts_at"])[:10] == day.isoformat()]
@@ -827,7 +826,7 @@ def cancel_assignment(
                 code="bad_assignment_transition",
             )
         conn.execute(
-            "UPDATE child_assignments SET status = 'cancelled'," " cancel_reason = ? WHERE id = ?",
+            "UPDATE child_assignments SET status = 'cancelled', cancel_reason = ? WHERE id = ?",
             (clean_reason, assignment["id"]),
         )
         audit.record(
@@ -854,7 +853,7 @@ def sign_in(conn: sqlite3.Connection, actor: str, code: str, *, at: str) -> dict
             )
         if assignment["signed_in_at"]:
             raise StateError(
-                f"{assignment['child_code']} already signed in at" f" {assignment['signed_in_at']}",
+                f"{assignment['child_code']} already signed in at {assignment['signed_in_at']}",
                 code="already_signed_in",
             )
         starts = parse_datetime(str(assignment["starts_at"]), "starts_at")
@@ -901,7 +900,7 @@ def sign_out(conn: sqlite3.Connection, actor: str, code: str, *, at: str) -> dic
                 code="bad_sign_out_time",
             )
         conn.execute(
-            "UPDATE child_assignments SET status = 'completed'," " signed_out_at = ? WHERE id = ?",
+            "UPDATE child_assignments SET status = 'completed', signed_out_at = ? WHERE id = ?",
             (format_datetime(moment), assignment["id"]),
         )
         audit.record(

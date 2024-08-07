@@ -286,7 +286,7 @@ def _space_fee(ctx: Context, args: argparse.Namespace) -> Result:
         parse_cents(args.hire_fee, "hire fee"),
     )
     return Result(
-        data, f"Space {data['code']} hire fee now" f" {format_cents(int(data['hire_fee_cents']))}."
+        data, f"Space {data['code']} hire fee now {format_cents(int(data['hire_fee_cents']))}."
     )
 
 
@@ -563,8 +563,7 @@ def _addon_remove(ctx: Context, args: argparse.Namespace) -> Result:
     )
     return Result(
         data,
-        f"Add-on removed from {data['code']}; total now"
-        f" {format_cents(int(data['total_cents']))}.",
+        f"Add-on removed from {data['code']}; total now {format_cents(int(data['total_cents']))}.",
     )
 
 
@@ -582,8 +581,7 @@ def _requirement_set(ctx: Context, args: argparse.Namespace) -> Result:
     )
     return Result(
         data,
-        f"Requirement recorded on {data['code']}: {args.kind} {args.label}"
-        f" x{args.guest_count}.",
+        f"Requirement recorded on {data['code']}: {args.kind} {args.label} x{args.guest_count}.",
     )
 
 

@@ -280,8 +280,7 @@ def assign_piece(
             )
         if int(piece["uses_count"]) >= int(piece["lifespan_uses"]):
             raise StateError(
-                f"piece {piece['code']} has reached its lifespan of"
-                f" {piece['lifespan_uses']} uses",
+                f"piece {piece['code']} has reached its lifespan of {piece['lifespan_uses']} uses",
                 code="piece_worn_out",
             )
         if person["status"] != "active":
@@ -305,8 +304,7 @@ def assign_piece(
         ).fetchone()
         if worn:
             raise ConflictError(
-                f"{person['code']} already wears a piece in {production['code']}"
-                " over those dates",
+                f"{person['code']} already wears a piece in {production['code']} over those dates",
                 code="person_already_wigged",
             )
         cursor = conn.execute(
@@ -951,8 +949,7 @@ def schedule_care(
             raise StateError(f"piece {piece['code']} is retired", code="piece_retired")
         due = parse_date(due_on, "due_on").isoformat()
         open_job = conn.execute(
-            "SELECT id FROM wig_care_jobs WHERE piece_id = ? AND kind = ?"
-            " AND status = 'scheduled'",
+            "SELECT id FROM wig_care_jobs WHERE piece_id = ? AND kind = ? AND status = 'scheduled'",
             (piece["id"], kind),
         ).fetchone()
         if open_job:
@@ -1142,7 +1139,7 @@ def money_report(conn: sqlite3.Connection) -> dict[str, Any]:
         " WHERE status = 'returned'"
     ).fetchone()["total"]
     care = conn.execute(
-        "SELECT COALESCE(SUM(cost_cents), 0) AS total FROM wig_care_jobs" " WHERE status = 'done'"
+        "SELECT COALESCE(SUM(cost_cents), 0) AS total FROM wig_care_jobs WHERE status = 'done'"
     ).fetchone()["total"]
     movements = conn.execute(
         "SELECT kind, COALESCE(SUM(value_cents), 0) AS total, COALESCE(SUM(units), 0)"
@@ -1153,7 +1150,7 @@ def money_report(conn: sqlite3.Connection) -> dict[str, Any]:
         for r in movements
     }
     shelf = conn.execute(
-        "SELECT COALESCE(SUM(quantity_units * unit_cost_cents), 0) AS total" " FROM makeup_stock"
+        "SELECT COALESCE(SUM(quantity_units * unit_cost_cents), 0) AS total FROM makeup_stock"
     ).fetchone()["total"]
     return {
         "pieces": int(piece_row["pieces"]),

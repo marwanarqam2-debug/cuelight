@@ -460,7 +460,7 @@ def get_sponsor(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
     view["committed_cents"] = int(view["committed_cents"])
     view["pipeline_cents"] = int(view["pipeline_cents"])
     codes = conn.execute(
-        "SELECT code FROM sponsorship_agreements WHERE sponsor_id = ?" " ORDER BY term_start, code",
+        "SELECT code FROM sponsorship_agreements WHERE sponsor_id = ? ORDER BY term_start, code",
         (view["id"],),
     ).fetchall()
     view["agreement_list"] = [
@@ -552,7 +552,7 @@ def update_sponsor_contact(
     with mutate(conn):
         sponsor = _sponsor_row(conn, code)
         conn.execute(
-            "UPDATE sponsors SET contact_name = ?, contact_email = ?, sector = ?" " WHERE id = ?",
+            "UPDATE sponsors SET contact_name = ?, contact_email = ?, sector = ? WHERE id = ?",
             (
                 clean_text(contact_name, "contact_name"),
                 clean_email(contact_email, "contact_email") if contact_email else "",
@@ -886,7 +886,7 @@ def get_agreement(
     agreement_id = int(view["id"])
     view["benefits"] = rows_list(
         conn.execute(
-            "SELECT * FROM sponsorship_benefits WHERE agreement_id = ?" " ORDER BY due_on, id",
+            "SELECT * FROM sponsorship_benefits WHERE agreement_id = ? ORDER BY due_on, id",
             (agreement_id,),
         ).fetchall()
     )
@@ -1060,7 +1060,7 @@ def set_agreement_value(
         scheduled = _scheduled_cents(conn, int(agreement["id"]))
         if cash_cents < scheduled:
             raise ConflictError(
-                "cash would drop below instalments already scheduled;" " remove instalments first",
+                "cash would drop below instalments already scheduled; remove instalments first",
                 code="cash_below_schedule",
             )
         conn.execute(
@@ -1106,8 +1106,7 @@ def propose_agreement(
                 code="package_not_on_sale",
             )
         conn.execute(
-            "UPDATE sponsorship_agreements SET status = 'proposed', proposed_on = ?"
-            " WHERE id = ?",
+            "UPDATE sponsorship_agreements SET status = 'proposed', proposed_on = ? WHERE id = ?",
             (day.isoformat(), agreement["id"]),
         )
         audit.record(
@@ -1179,7 +1178,7 @@ def sign_agreement(
             )
         _check_inventory_cap(conn, agreement)
         conn.execute(
-            "UPDATE sponsorship_agreements SET status = 'signed', signed_on = ?" " WHERE id = ?",
+            "UPDATE sponsorship_agreements SET status = 'signed', signed_on = ? WHERE id = ?",
             (day.isoformat(), agreement["id"]),
         )
         snapshotted = _snapshot_benefits(conn, agreement)
@@ -1249,7 +1248,7 @@ def activate_agreement(
                 code="schedule_incomplete",
             )
         conn.execute(
-            "UPDATE sponsorship_agreements SET status = 'active', activated_on = ?" " WHERE id = ?",
+            "UPDATE sponsorship_agreements SET status = 'active', activated_on = ? WHERE id = ?",
             (day.isoformat(), agreement["id"]),
         )
         audit.record(
@@ -1291,8 +1290,7 @@ def complete_agreement(
             conn, int(agreement["id"]), on=day, reason="agreement completed"
         )
         conn.execute(
-            "UPDATE sponsorship_agreements SET status = 'completed', completed_on = ?"
-            " WHERE id = ?",
+            "UPDATE sponsorship_agreements SET status = 'completed', completed_on = ? WHERE id = ?",
             (day.isoformat(), agreement["id"]),
         )
         audit.record(
@@ -1948,8 +1946,7 @@ def record_payment(
         ).fetchone()
         if duplicate is not None:
             raise ConflictError(
-                f"reference {reference_label} is already ledgered on"
-                f" agreement {agreement['code']}",
+                f"reference {reference_label} is already ledgered on agreement {agreement['code']}",
                 code="payment_reference_exists",
             )
         cursor = conn.execute(

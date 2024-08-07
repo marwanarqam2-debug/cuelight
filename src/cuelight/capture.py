@@ -631,7 +631,7 @@ def list_sales(conn: sqlite3.Connection, release_id: int) -> list[dict[str, Any]
     """A release's daily sales rows."""
     _release_view(conn, release_id)
     rows = conn.execute(
-        "SELECT * FROM streaming_sales WHERE release_id = ?" " ORDER BY occurred_on, id",
+        "SELECT * FROM streaming_sales WHERE release_id = ? ORDER BY occurred_on, id",
         (release_id,),
     ).fetchall()
     return rows_list(rows)

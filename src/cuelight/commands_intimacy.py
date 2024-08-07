@@ -750,8 +750,7 @@ def _checkin_add(ctx: Context, args: argparse.Namespace) -> Result:
     )
     return Result(
         data,
-        f"Check-in {data['code']}: {data['person_code']} {data['status']}"
-        f" on {data['scene_code']}.",
+        f"Check-in {data['code']}: {data['person_code']} {data['status']} on {data['scene_code']}.",
     )
 
 

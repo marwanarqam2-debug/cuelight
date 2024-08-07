@@ -586,7 +586,7 @@ def _kill_fee_pay(ctx: Context, args: argparse.Namespace) -> Result:
     )
     return Result(
         data,
-        f"Kill fee of {format_cents(int(data['kill_fee_cents']))}" f" paid for {data['code']}.",
+        f"Kill fee of {format_cents(int(data['kill_fee_cents']))} paid for {data['code']}.",
     )
 
 

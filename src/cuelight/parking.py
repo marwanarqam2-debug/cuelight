@@ -340,7 +340,7 @@ def create_lot(
         lot_id = int(cursor.lastrowid or 0)
         for bay in BAY_TYPES:
             conn.execute(
-                "INSERT INTO parking_capacities (lot_id, bay_type, capacity)" " VALUES (?, ?, ?)",
+                "INSERT INTO parking_capacities (lot_id, bay_type, capacity) VALUES (?, ?, ?)",
                 (lot_id, bay, capacities.get(bay, 0)),
             )
         audit.record(
@@ -441,12 +441,11 @@ def set_capacity(
         open_now = _open_counts(conn, int(lot["id"]))[bay_type]
         if capacity < open_now:
             raise ConflictError(
-                f"{open_now} {bay_type} session(s) are open; capacity cannot"
-                f" fall to {capacity}",
+                f"{open_now} {bay_type} session(s) are open; capacity cannot fall to {capacity}",
                 code="capacity_below_occupancy",
             )
         conn.execute(
-            "UPDATE parking_capacities SET capacity = ?" " WHERE lot_id = ? AND bay_type = ?",
+            "UPDATE parking_capacities SET capacity = ? WHERE lot_id = ? AND bay_type = ?",
             (capacity, lot["id"], bay_type),
         )
         audit.record(
@@ -601,7 +600,7 @@ def list_permits(
         params.append(clean_plate(plate))
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT code FROM parking_permits {where}" " ORDER BY valid_until_on, code",
+        f"SELECT code FROM parking_permits {where} ORDER BY valid_until_on, code",
         params,
     ).fetchall()
     return [get_permit(conn, str(row["code"])) for row in rows]
@@ -726,8 +725,7 @@ def enter_session(
             permit = _permit_record(conn, permit_code)
             if int(permit["lot_id"]) != int(lot["id"]):
                 raise ConflictError(
-                    f"permit {permit['code']} belongs to {permit['lot_code']},"
-                    f" not {lot['code']}",
+                    f"permit {permit['code']} belongs to {permit['lot_code']}, not {lot['code']}",
                     code="permit_wrong_lot",
                 )
             if permit["plate"] != clean:
@@ -763,7 +761,7 @@ def enter_session(
             )
         if permit is not None and bay_type not in PERMIT_BAYS[str(permit["kind"])]:
             raise ConflictError(
-                f"a {permit['kind']} permit does not entitle plate {clean}" f" to a {bay_type} bay",
+                f"a {permit['kind']} permit does not entitle plate {clean} to a {bay_type} bay",
                 code="permit_bay_not_entitled",
             )
         capacities = _capacities(conn, int(lot["id"]))
@@ -776,8 +774,7 @@ def enter_session(
         ).fetchone():
             raise ConflictError(f"session {session_code} already exists", code="session_exists")
         inside = conn.execute(
-            "SELECT code FROM parking_sessions WHERE lot_id = ? AND plate = ?"
-            " AND status = 'open'",
+            "SELECT code FROM parking_sessions WHERE lot_id = ? AND plate = ? AND status = 'open'",
             (lot["id"], clean),
         ).fetchone()
         if inside is not None:
@@ -788,7 +785,7 @@ def enter_session(
         open_now = _open_counts(conn, int(lot["id"]))[bay_type]
         if open_now >= capacities[bay_type]:
             raise ConflictError(
-                f"all {capacities[bay_type]} {bay_type} bay(s) in {lot['code']}" " are occupied",
+                f"all {capacities[bay_type]} {bay_type} bay(s) in {lot['code']} are occupied",
                 code="bay_type_full",
             )
         cursor = conn.execute(
@@ -915,7 +912,7 @@ def exit_session(
         ).fetchone()
         if unfinished is not None:
             raise StateError(
-                f"EV charge {unfinished['code']} is unfinished; finish it" " before the car leaves",
+                f"EV charge {unfinished['code']} is unfinished; finish it before the car leaves",
                 code="ev_charge_unfinished",
             )
         payment_status = "paid" if quote["charge_cents"] == 0 else "unpaid"
@@ -968,8 +965,7 @@ def pay_session(
         session = _session_record(conn, code)
         if session["status"] != "closed":
             raise StateError(
-                f"session {session['code']} is {session['status']}; only a closed"
-                " session is paid",
+                f"session {session['code']} is {session['status']}; only a closed session is paid",
                 code="session_not_closed",
             )
         if session["payment_status"] != "unpaid":
@@ -1055,7 +1051,7 @@ def void_session(conn: sqlite3.Connection, actor: str, code: str, *, reason: str
                 f"EV charge {live_ev['code']} is unfinished", code="ev_charge_unfinished"
             )
         conn.execute(
-            "UPDATE parking_sessions SET status = 'void', payment_reference = ?" " WHERE id = ?",
+            "UPDATE parking_sessions SET status = 'void', payment_reference = ? WHERE id = ?",
             (f"void: {clean_reason}", session["id"]),
         )
         audit.record(
@@ -1092,7 +1088,7 @@ def start_ev_charge(
             )
         if session["bay_type"] != "ev":
             raise ConflictError(
-                f"session {session['code']} is in a {session['bay_type']} bay," " not an EV bay",
+                f"session {session['code']} is in a {session['bay_type']} bay, not an EV bay",
                 code="not_an_ev_bay",
             )
         started = parse_datetime(started_at, "started_at")
@@ -1215,8 +1211,7 @@ def finish_ev_charge(
         charge = _ev_record(conn, code)
         if charge["status"] != "completed":
             raise StateError(
-                f"EV charge {charge['code']} is {charge['status']}; complete it"
-                " before unplugging",
+                f"EV charge {charge['code']} is {charge['status']}; complete it before unplugging",
                 code="bad_ev_transition",
             )
         ended = parse_datetime(ended_at, "ended_at")
@@ -1545,11 +1540,11 @@ def escalate_notice(conn: sqlite3.Connection, actor: str, code: str, *, on: str)
             deadline = issued + timedelta(days=APPEAL_DAYS)
         if escalated <= deadline:
             raise ConflictError(
-                f"notice {notice['code']} cannot escalate until after" f" {deadline.isoformat()}",
+                f"notice {notice['code']} cannot escalate until after {deadline.isoformat()}",
                 code="escalation_too_early",
             )
         conn.execute(
-            "UPDATE parking_notices SET status = 'escalated', escalated_on = ?" " WHERE id = ?",
+            "UPDATE parking_notices SET status = 'escalated', escalated_on = ? WHERE id = ?",
             (escalated.isoformat(), notice["id"]),
         )
         audit.record(

@@ -308,7 +308,7 @@ def _check_signing_rules(conn: sqlite3.Connection, contract: dict[str, Any]) -> 
                 code="exclusive_clash",
             )
     blocked = conn.execute(
-        "SELECT * FROM unavailability WHERE person_id = ?" " AND starts_on <= ? AND ends_on >= ?",
+        "SELECT * FROM unavailability WHERE person_id = ? AND starts_on <= ? AND ends_on >= ?",
         (contract["person_id"], contract["ends_on"], contract["starts_on"]),
     ).fetchall()
     if blocked:
@@ -461,13 +461,12 @@ def offer_casting(
         for existing in live:
             if existing["kind"] == kind:
                 raise ConflictError(
-                    f"{person['code']} already has a live {kind} casting for " f"{role['code']}",
+                    f"{person['code']} already has a live {kind} casting for {role['code']}",
                     code="casting_exists",
                 )
             if {existing["kind"], kind} == {"principal", "understudy"}:
                 raise ConflictError(
-                    f"{person['code']} cannot be both principal and understudy "
-                    f"of {role['code']}",
+                    f"{person['code']} cannot be both principal and understudy of {role['code']}",
                     code="casting_self_understudy",
                 )
         cursor = conn.execute(
@@ -551,7 +550,7 @@ def set_casting_status(
                 ).fetchone()
                 if double is not None:
                     raise ConflictError(
-                        f"person already principals {double['code']} in this " "production",
+                        f"person already principals {double['code']} in this production",
                         code="double_principal",
                     )
         conn.execute("UPDATE casting SET status = ? WHERE id = ?", (status, casting_id))

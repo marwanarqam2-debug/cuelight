@@ -292,7 +292,7 @@ def _category_rate(ctx: Context, args: argparse.Namespace) -> Result:
     )
     return Result(
         data,
-        f"Category {data['code']} now qualifies at" f" {format_bp(int(data['qualifying_bp']))}.",
+        f"Category {data['code']} now qualifies at {format_bp(int(data['qualifying_bp']))}.",
     )
 
 
@@ -457,7 +457,7 @@ def _claim_refresh(ctx: Context, args: argparse.Namespace) -> Result:
     data = taxrelief.refresh_claim(ctx.conn, ctx.require_actor(), args.code)
     return Result(
         data,
-        f"Claim {data['code']} refreshed: relief" f" {format_cents(int(data['relief_cents']))}.",
+        f"Claim {data['code']} refreshed: relief {format_cents(int(data['relief_cents']))}.",
     )
 
 

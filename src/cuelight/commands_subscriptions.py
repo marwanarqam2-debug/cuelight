@@ -248,7 +248,7 @@ def _cancel(ctx: Context, args: argparse.Namespace) -> Result:
     )
     return Result(
         redemption,
-        f"Redemption {redemption['id']} cancelled;" f" {redemption['seats']} credit(s) returned.",
+        f"Redemption {redemption['id']} cancelled; {redemption['seats']} credit(s) returned.",
     )
 
 

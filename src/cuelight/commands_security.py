@@ -259,7 +259,7 @@ def _staff_show(ctx: Context, args: argparse.Namespace) -> Result:
     if args.as_of:
         state = "live" if data["licence_live"] else "EXPIRED"
         lines.append(
-            f"Licence {state} as of {args.as_of}" f" ({data['licence_days_left']} day(s) left)."
+            f"Licence {state} as of {args.as_of} ({data['licence_days_left']} day(s) left)."
         )
     return Result(data, "\n".join(lines))
 
@@ -580,13 +580,12 @@ def _ban_check(ctx: Context, args: argparse.Namespace) -> Result:
             for ban in data["bans"]
         )
         text = (
-            f"{data['patron_name']} IS BANNED from {data['venue_code']}"
-            f" on {data['on']}: {details}."
+            f"{data['patron_name']} IS BANNED from {data['venue_code']} on {data['on']}: {details}."
         )
         return Result(data, text, exit_code=1)
     return Result(
         data,
-        f"{data['patron_name']} is not banned from {data['venue_code']}" f" on {data['on']}.",
+        f"{data['patron_name']} is not banned from {data['venue_code']} on {data['on']}.",
     )
 
 

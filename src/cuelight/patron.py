@@ -130,8 +130,7 @@ def _event(
     conn: sqlite3.Connection, case_id: int, kind: str, body: str, at: datetime, author: str
 ) -> None:
     conn.execute(
-        "INSERT INTO patron_case_events (case_id, kind, body, at, author)"
-        " VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO patron_case_events (case_id, kind, body, at, author) VALUES (?, ?, ?, ?, ?)",
         (case_id, kind, body, format_datetime(at), author),
     )
 
@@ -326,7 +325,7 @@ def _transition(
         guarded = guard(case) if guard is not None else None
         if case["status"] not in from_statuses:
             raise StateError(
-                f"case {case['reference']} is {case['status']};" f" it cannot become {to_status}",
+                f"case {case['reference']} is {case['status']}; it cannot become {to_status}",
                 code="bad_transition",
             )
         moment = _moment(at)

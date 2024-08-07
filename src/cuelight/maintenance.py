@@ -420,7 +420,7 @@ def _record_service(
             days=int(asset["service_interval_days"])
         )
         conn.execute(
-            "UPDATE maintenance_assets SET last_serviced_on = ?," " next_due_on = ? WHERE id = ?",
+            "UPDATE maintenance_assets SET last_serviced_on = ?, next_due_on = ? WHERE id = ?",
             (serviced_on, next_due.isoformat(), int(asset["id"])),
         )
     return {
@@ -837,8 +837,7 @@ def compliance_report(conn: sqlite3.Connection, *, as_of: str) -> dict[str, Any]
     """Service compliance across active assets as of a date."""
     day = parse_date(as_of, "as_of")
     rows = conn.execute(
-        "SELECT category, criticality, next_due_on FROM maintenance_assets"
-        " WHERE status = 'active'"
+        "SELECT category, criticality, next_due_on FROM maintenance_assets WHERE status = 'active'"
     ).fetchall()
     total = len(rows)
     overdue = [r for r in rows if r["next_due_on"] and str(r["next_due_on"]) < day.isoformat()]

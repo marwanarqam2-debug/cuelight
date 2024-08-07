@@ -879,13 +879,12 @@ def _retire_asset(
                 code="flying_asset_on_hire",
             )
         job = conn.execute(
-            f"SELECT code FROM flying_maintenance WHERE {column} = ?" " AND status = 'in_progress'",
+            f"SELECT code FROM flying_maintenance WHERE {column} = ? AND status = 'in_progress'",
             (asset["id"],),
         ).fetchone()
         if job is not None:
             raise StateError(
-                f"flying {asset_kind} {asset['code']} has maintenance"
-                f" {job['code']} in progress",
+                f"flying {asset_kind} {asset['code']} has maintenance {job['code']} in progress",
                 code="flying_asset_in_maintenance",
             )
         conn.execute(f"UPDATE {table} SET status = 'retired' WHERE id = ?", (asset["id"],))
@@ -1114,7 +1113,7 @@ def release_hardware(
         hardware = _hardware_record(conn, code)
         if hardware["status"] != "quarantined":
             raise StateError(
-                f"flying hardware {hardware['code']} is {hardware['status']}," " not quarantined",
+                f"flying hardware {hardware['code']} is {hardware['status']}, not quarantined",
                 code="flying_hardware_not_quarantined",
             )
         open_count = _open_incident_count(conn, "hardware", int(hardware["id"]))
@@ -1184,7 +1183,7 @@ def add_operator(
         ).fetchone()
         if clash is not None:
             raise ConflictError(
-                f"{person['code']} already holds a {role} certification" f" ({clash['code']})",
+                f"{person['code']} already holds a {role} certification ({clash['code']})",
                 code="flying_operator_exists",
             )
         cursor = conn.execute(
@@ -1736,7 +1735,7 @@ def _latest_signoffs(
     """Latest sign-off per stage; a later failure revokes a pass."""
     latest: dict[str, dict[str, Any] | None] = {stage: None for stage in SIGNOFF_STAGES}
     rows = conn.execute(
-        "SELECT * FROM flying_signoffs WHERE performer_id = ?" " ORDER BY signed_on, id",
+        "SELECT * FROM flying_signoffs WHERE performer_id = ? ORDER BY signed_on, id",
         (performer_id,),
     ).fetchall()
     for row in rows:
@@ -2193,13 +2192,12 @@ def add_cue(
             )
             if overlaps and int(other["performer_id"]) == int(performer["id"]):
                 raise ConflictError(
-                    f"{person['code']} already flies cue {other['sequence']}" " at that time",
+                    f"{person['code']} already flies cue {other['sequence']} at that time",
                     code="flying_cue_performer_overlap",
                 )
             if overlaps and int(other["system_id"]) == int(system["id"]):
                 raise ConflictError(
-                    f"system {system['code']} already flies cue"
-                    f" {other['sequence']} at that time",
+                    f"system {system['code']} already flies cue {other['sequence']} at that time",
                     code="flying_cue_system_overlap",
                 )
         cursor = conn.execute(
@@ -2320,7 +2318,7 @@ def rig_cue_hardware(
                 code="flying_hardware_already_rigged",
             )
         cursor = conn.execute(
-            "INSERT INTO flying_cue_hardware (cue_id, hardware_id, role)" " VALUES (?, ?, ?)",
+            "INSERT INTO flying_cue_hardware (cue_id, hardware_id, role) VALUES (?, ?, ?)",
             (cue["id"], hardware["id"], role),
         )
         audit.record(
@@ -2383,7 +2381,7 @@ def add_signoff(
         )
     if stage == "full" and height_m_x10 <= LOW_SIGNOFF_MAX_HEIGHT_M_X10:
         raise ValidationError(
-            f"a full sign-off is flown above" f" {LOW_SIGNOFF_MAX_HEIGHT_M_X10 / 10:.1f} m",
+            f"a full sign-off is flown above {LOW_SIGNOFF_MAX_HEIGHT_M_X10 / 10:.1f} m",
             code="flying_signoff_height",
         )
     with mutate(conn):
@@ -2600,7 +2598,7 @@ def list_checks(
         params.append(result)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        "SELECT k.code FROM flying_checks k" f" {where} ORDER BY k.checked_at, k.id",
+        f"SELECT k.code FROM flying_checks k {where} ORDER BY k.checked_at, k.id",
         params,
     ).fetchall()
     return [_check_record(conn, str(row["code"])) for row in rows]
@@ -2678,7 +2676,7 @@ def record_flights(
         plot = _plot_record(conn, plot_code)
         if plot["status"] != "approved":
             raise StateError(
-                f"flying plot {plot['code']} is {plot['status']};" " only an approved plot flies",
+                f"flying plot {plot['code']} is {plot['status']}; only an approved plot flies",
                 code="flying_plot_not_approved",
             )
         performance = performance_record(conn, performance_id)
@@ -2950,7 +2948,7 @@ def list_incidents(
         params.append(severity)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        "SELECT i.code FROM flying_incidents i" f" {where} ORDER BY i.id",
+        f"SELECT i.code FROM flying_incidents i {where} ORDER BY i.id",
         params,
     ).fetchall()
     return [_incident_record(conn, str(row["code"])) for row in rows]
@@ -3004,7 +3002,7 @@ def resolve_incident(
             )
         if resolver.casefold() == str(incident["reported_by"]).casefold():
             raise StateError(
-                f"{resolver} reported {incident['code']}; resolution needs" " a second person",
+                f"{resolver} reported {incident['code']}; resolution needs a second person",
                 code="resolver_is_reporter",
             )
         conn.execute(
@@ -3119,7 +3117,7 @@ def list_maintenance(
         params.append(status)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        "SELECT m.code FROM flying_maintenance m" f" {where} ORDER BY m.scheduled_on, m.id",
+        f"SELECT m.code FROM flying_maintenance m {where} ORDER BY m.scheduled_on, m.id",
         params,
     ).fetchall()
     return [_maintenance_record(conn, str(row["code"])) for row in rows]
@@ -3219,8 +3217,7 @@ def complete_maintenance(
             )
         if completed < parse_date(str(job["scheduled_on"])):
             raise ValidationError(
-                f"completed_on {completed.isoformat()} predates scheduled_on"
-                f" {job['scheduled_on']}",
+                f"completed_on {completed.isoformat()} predates scheduled_on {job['scheduled_on']}",
                 code="flying_maintenance_backdated",
             )
         if next_inspection is not None and job["kind"] != "inspection":
@@ -3359,7 +3356,7 @@ def add_hire(
         ).fetchone()
         if clash is not None:
             raise ConflictError(
-                f"{asset['code']} is already hired as {clash['code']}" " over those dates",
+                f"{asset['code']} is already hired as {clash['code']} over those dates",
                 code="flying_hire_overlap",
             )
         cursor = conn.execute(
@@ -3415,7 +3412,7 @@ def list_hires(
         params.append(status)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        "SELECT y.code FROM flying_hires y" f" {where} ORDER BY y.starts_on, y.id",
+        f"SELECT y.code FROM flying_hires y {where} ORDER BY y.starts_on, y.id",
         params,
     ).fetchall()
     return [_hire_record(conn, str(row["code"])) for row in rows]
@@ -3489,7 +3486,7 @@ def hire_return(
             reported_by=actor,
             severity="medium",
             description=(
-                f"{asset['code']} returned damaged from hire" f" {hire['code']} ({hire['hirer']})"
+                f"{asset['code']} returned damaged from hire {hire['code']} ({hire['hirer']})"
             ),
             notes="",
         )

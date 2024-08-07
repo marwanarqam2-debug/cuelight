@@ -439,7 +439,7 @@ def _opportunity_role_add(ctx: Context, args: argparse.Namespace) -> Result:
     )
     return Result(
         role,
-        f"Role {role['role']} x{role['capacity']} added to" f" {role['opportunity_code']}.",
+        f"Role {role['role']} x{role['capacity']} added to {role['opportunity_code']}.",
     )
 
 

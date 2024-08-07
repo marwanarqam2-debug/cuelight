@@ -157,8 +157,7 @@ def add_budget(
         if conn.execute("SELECT id FROM budgets WHERE code = ?", (budget_code,)).fetchone():
             raise ConflictError(f"budget {budget_code} already exists", code="budget_exists")
         cursor = conn.execute(
-            "INSERT INTO budgets (code, production_id, name, contingency_bp)"
-            " VALUES (?, ?, ?, ?)",
+            "INSERT INTO budgets (code, production_id, name, contingency_bp) VALUES (?, ?, ?, ?)",
             (
                 budget_code,
                 production["id"],
@@ -488,7 +487,7 @@ def _invoice_view(
         )
         result["payments"] = rows_list(
             conn.execute(
-                "SELECT * FROM invoice_payments WHERE invoice_id = ?" " ORDER BY paid_on, id",
+                "SELECT * FROM invoice_payments WHERE invoice_id = ? ORDER BY paid_on, id",
                 (invoice_id,),
             ).fetchall()
         )
@@ -509,13 +508,13 @@ def _recompute_totals(conn: sqlite3.Connection, invoice_id: int) -> None:
     invoice = _invoice_view(conn, invoice_id)
     subtotal = int(
         conn.execute(
-            "SELECT COALESCE(SUM(amount_cents), 0) AS n FROM invoice_lines" " WHERE invoice_id = ?",
+            "SELECT COALESCE(SUM(amount_cents), 0) AS n FROM invoice_lines WHERE invoice_id = ?",
             (invoice_id,),
         ).fetchone()["n"]
     )
     tax = apply_bp(subtotal, int(invoice["tax_bp"]))
     conn.execute(
-        "UPDATE invoices SET subtotal_cents = ?, tax_cents = ?, total_cents = ?" " WHERE id = ?",
+        "UPDATE invoices SET subtotal_cents = ?, tax_cents = ?, total_cents = ? WHERE id = ?",
         (subtotal, tax, subtotal + tax, invoice_id),
     )
 
@@ -548,7 +547,7 @@ def add_invoice(
             budget = get_budget(conn, budget_code)
             if budget["status"] in ("locked", "closed"):
                 raise StateError(
-                    f"budget {budget['code']} is {budget['status']};" " it takes no new invoices",
+                    f"budget {budget['code']} is {budget['status']}; it takes no new invoices",
                     code="budget_locked",
                 )
             production_id = int(budget["production_id"])
@@ -687,7 +686,7 @@ def issue_invoice(
         for line in invoice["lines"]:
             if line["budget_line_id"] is not None and not int(line["actual_posted"]):
                 conn.execute(
-                    "UPDATE budget_lines SET actual_cents = actual_cents + ?" " WHERE id = ?",
+                    "UPDATE budget_lines SET actual_cents = actual_cents + ? WHERE id = ?",
                     (line["amount_cents"], line["budget_line_id"]),
                 )
                 conn.execute(
@@ -695,7 +694,7 @@ def issue_invoice(
                     (line["id"],),
                 )
         conn.execute(
-            "UPDATE invoices SET status = 'issued', issued_on = ?, due_on = ?" " WHERE id = ?",
+            "UPDATE invoices SET status = 'issued', issued_on = ?, due_on = ? WHERE id = ?",
             (issued.isoformat(), due.isoformat(), invoice["id"]),
         )
         audit.record(
@@ -793,7 +792,7 @@ def void_invoice(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, A
         for line in invoice["lines"]:
             if line["budget_line_id"] is not None and int(line["actual_posted"]):
                 conn.execute(
-                    "UPDATE budget_lines SET actual_cents = actual_cents - ?" " WHERE id = ?",
+                    "UPDATE budget_lines SET actual_cents = actual_cents - ? WHERE id = ?",
                     (line["amount_cents"], line["budget_line_id"]),
                 )
                 conn.execute(

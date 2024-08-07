@@ -483,7 +483,7 @@ def set_seat_status(
             licensed = int(stage["licensed_capacity"])
             if licensed and stage_seat_count(conn, int(stage["id"])) + 1 > licensed:
                 raise ConflictError(
-                    f"returning seat {label} would exceed the licensed capacity " f"of {licensed}",
+                    f"returning seat {label} would exceed the licensed capacity of {licensed}",
                     code="over_licensed_capacity",
                 )
         conn.execute("UPDATE seats SET status = ? WHERE id = ?", (status, seat["id"]))

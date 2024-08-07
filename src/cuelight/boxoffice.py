@@ -446,7 +446,7 @@ def reschedule_performance(
         )
         if new_status == "postponed":
             sold = conn.execute(
-                "SELECT COUNT(*) AS n FROM tickets WHERE performance_id = ?" " AND status = 'sold'",
+                "SELECT COUNT(*) AS n FROM tickets WHERE performance_id = ? AND status = 'sold'",
                 (performance_id,),
             ).fetchone()["n"]
             new_status = "on_sale" if sold else "scheduled"

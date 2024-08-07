@@ -198,8 +198,7 @@ def _company_add(ctx: Context, args: argparse.Namespace) -> Result:
     )
     return Result(
         data,
-        f"Contractor {data['code']} ({data['name']}, {data['trade']})"
-        f" approved onto the site list.",
+        f"Contractor {data['code']} ({data['name']}, {data['trade']}) approved onto the site list.",
     )
 
 
@@ -375,7 +374,7 @@ def _worker_card(ctx: Context, args: argparse.Namespace) -> Result:
     )
     return Result(
         data,
-        f"Worker {data['code']} card {data['card_number']}" f" valid to {data['card_expires_on']}.",
+        f"Worker {data['code']} card {data['card_number']} valid to {data['card_expires_on']}.",
     )
 
 

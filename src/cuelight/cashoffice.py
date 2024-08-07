@@ -485,7 +485,7 @@ def count_session(
         conn.execute("DELETE FROM till_counts WHERE session_id = ?", (session["id"],))
         for tender in TENDERS:
             conn.execute(
-                "INSERT INTO till_counts (session_id, tender, counted_cents)" " VALUES (?, ?, ?)",
+                "INSERT INTO till_counts (session_id, tender, counted_cents) VALUES (?, ?, ?)",
                 (session["id"], tender, counted_cents.get(tender, 0)),
             )
         conn.execute(
@@ -561,7 +561,7 @@ def sign_off_session(
         variance = view["variance"]
         if variance and variance["over_threshold"] and not view["variance_explanation"]:
             raise StateError(
-                "an over-threshold variance needs a written explanation" " before sign-off",
+                "an over-threshold variance needs a written explanation before sign-off",
                 code="variance_unexplained",
             )
         if moment < parse_datetime(str(view["counted_at"]), "counted_at"):
@@ -591,7 +591,7 @@ def close_session(
         view = get_session(conn, session_code)
         if view["status"] != "counted":
             raise StateError(
-                f"till session {view['code']} is {view['status']};" " count it before closing",
+                f"till session {view['code']} is {view['status']}; count it before closing",
                 code="bad_till_transition",
             )
         if closed < parse_datetime(str(view["counted_at"]), "counted_at"):
@@ -606,7 +606,7 @@ def close_session(
                 )
             if not view["signer_name"]:
                 raise StateError(
-                    "an over-threshold variance needs a second-person sign-off" " before closing",
+                    "an over-threshold variance needs a second-person sign-off before closing",
                     code="signoff_required",
                 )
         conn.execute(
@@ -691,13 +691,12 @@ def create_banking_batch(
         for view in views:
             if int(view["venue_id"]) != int(venue["id"]):
                 raise ValidationError(
-                    f"session {view['code']} is at {view['venue_code']}," f" not {venue['code']}",
+                    f"session {view['code']} is at {view['venue_code']}, not {venue['code']}",
                     code="session_venue_mismatch",
                 )
             if view["status"] != "closed":
                 raise StateError(
-                    f"till session {view['code']} is {view['status']};"
-                    " only closed sessions bank",
+                    f"till session {view['code']} is {view['status']}; only closed sessions bank",
                     code="session_not_closed",
                 )
             if view["banking_batch_code"]:
@@ -708,7 +707,7 @@ def create_banking_batch(
                 )
             if not view["bankable_cash_cents"]:
                 raise ConflictError(
-                    f"till session {view['code']} has no bankable cash" " above its retained float",
+                    f"till session {view['code']} has no bankable cash above its retained float",
                     code="nothing_to_bank",
                 )
             if deposit < parse_date(str(view["business_on"]), "business_on"):
@@ -943,7 +942,7 @@ def list_settlements(
         params.append(clean_text(provider, "provider", max_length=64))
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT code FROM card_settlements {where}" " ORDER BY period_from_on, provider, code",
+        f"SELECT code FROM card_settlements {where} ORDER BY period_from_on, provider, code",
         params,
     ).fetchall()
     return [get_settlement(conn, str(row["code"])) for row in rows]
@@ -1014,7 +1013,7 @@ def void_settlement(
             (settlement["id"],),
         ).rowcount
         conn.execute(
-            "UPDATE card_settlements SET status = 'void', void_reason = ?" " WHERE id = ?",
+            "UPDATE card_settlements SET status = 'void', void_reason = ? WHERE id = ?",
             (clean_reason, settlement["id"]),
         )
         audit.record(
@@ -1123,7 +1122,7 @@ def list_chargebacks(
         params.append(_settlement_record(conn, settlement_code)["id"])
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT c.code FROM card_chargebacks c {where}" " ORDER BY c.received_on, c.code",
+        f"SELECT c.code FROM card_chargebacks c {where} ORDER BY c.received_on, c.code",
         params,
     ).fetchall()
     return [get_chargeback(conn, str(row["code"])) for row in rows]
@@ -1139,12 +1138,11 @@ def void_chargeback(
         chargeback = _chargeback_record(conn, code)
         if chargeback["status"] != "pending":
             raise StateError(
-                f"chargeback {chargeback['code']} is {chargeback['status']}"
-                " and cannot be voided",
+                f"chargeback {chargeback['code']} is {chargeback['status']} and cannot be voided",
                 code="bad_chargeback_transition",
             )
         conn.execute(
-            "UPDATE card_chargebacks SET status = 'void', void_reason = ?" " WHERE id = ?",
+            "UPDATE card_chargebacks SET status = 'void', void_reason = ? WHERE id = ?",
             (clean_reason, chargeback["id"]),
         )
         audit.record(

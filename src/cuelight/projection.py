@@ -1661,7 +1661,7 @@ def readiness(
             blockers.append(f"{cue['code']}: asset {asset['code']} rights do not cover {show_day}")
         if asset["status"] == "superseded":
             blockers.append(
-                f"{cue['code']}: plotted against superseded {asset['code']}" f" v{asset['version']}"
+                f"{cue['code']}: plotted against superseded {asset['code']} v{asset['version']}"
             )
     return {
         "production_code": production["code"],

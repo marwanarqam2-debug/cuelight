@@ -265,8 +265,7 @@ def add_circuit(
         ).fetchone():
             raise ConflictError(f"circuit {circuit_code} already exists", code="circuit_exists")
         cursor = conn.execute(
-            "INSERT INTO dimmer_circuits (stage_id, code, amp_rating, voltage)"
-            " VALUES (?, ?, ?, ?)",
+            "INSERT INTO dimmer_circuits (stage_id, code, amp_rating, voltage) VALUES (?, ?, ?, ?)",
             (stage["id"], circuit_code, amp_rating, voltage),
         )
         audit.record(
@@ -419,7 +418,7 @@ def rig_fixture(
         ).fetchone()
         if position_row["capacity"] and int(hung["n"]) >= int(position_row["capacity"]):
             raise ConflictError(
-                f"position {position_row['code']} is at capacity" f" {position_row['capacity']}",
+                f"position {position_row['code']} is at capacity {position_row['capacity']}",
                 code="position_full",
             )
         if position_row["max_load_grams"] and (

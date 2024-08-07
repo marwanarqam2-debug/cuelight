@@ -462,8 +462,7 @@ def _package_headline(ctx: Context, args: argparse.Namespace) -> Result:
     )
     return Result(
         data,
-        f"Package {data['code']} headline now"
-        f" {format_cents(int(data['headline_value_cents']))}.",
+        f"Package {data['code']} headline now {format_cents(int(data['headline_value_cents']))}.",
     )
 
 
@@ -729,8 +728,7 @@ def _benefit_deliver(ctx: Context, args: argparse.Namespace) -> Result:
     state = "fully delivered" if data["benefit_complete"] else "partly delivered"
     return Result(
         data,
-        f"Benefit {args.benefit_id} {state}; fulfilment"
-        f" {format_bp(int(data['fulfilment_bp']))}.",
+        f"Benefit {args.benefit_id} {state}; fulfilment {format_bp(int(data['fulfilment_bp']))}.",
     )
 
 

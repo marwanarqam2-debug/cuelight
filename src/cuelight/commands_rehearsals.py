@@ -275,8 +275,7 @@ def _rehearsal_attendance(ctx: Context, args: argparse.Namespace) -> Result:
     )
     return Result(
         call,
-        f"{call['person_code']} marked {call['attendance']}"
-        f" for rehearsal #{call['rehearsal_id']}.",
+        f"{call['person_code']} marked {call['attendance']} for rehearsal #{call['rehearsal_id']}.",
     )
 
 

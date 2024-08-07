@@ -285,7 +285,7 @@ def _trustee_add(ctx: Context, args: argparse.Namespace) -> Result:
     )
     return Result(
         data,
-        f"Trustee {data['code']} appointed as {data['role']}," f" term to {data['term_ends_on']}.",
+        f"Trustee {data['code']} appointed as {data['role']}, term to {data['term_ends_on']}.",
     )
 
 
@@ -605,8 +605,7 @@ def _interest_add(ctx: Context, args: argparse.Namespace) -> Result:
     )
     return Result(
         data,
-        f"Interest {data['code']} declared by {data['trustee_code']}"
-        f" in {data['organisation']}.",
+        f"Interest {data['code']} declared by {data['trustee_code']} in {data['organisation']}.",
     )
 
 

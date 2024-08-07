@@ -360,9 +360,7 @@ def _report(ctx: Context, args: argparse.Namespace) -> Result:
             f"{name} {bucket['count']} (oldest {bucket['oldest_days']}d)"
             for name, bucket in report["by_priority"].items()
         )
-        text += (
-            f"\n{report['open']} open, estimated" f" {format_cents(int(report['estimated_cents']))}"
-        )
+        text += f"\n{report['open']} open, estimated {format_cents(int(report['estimated_cents']))}"
         if priorities:
             text += f"\nBy priority: {priorities}"
         return Result(report, text)

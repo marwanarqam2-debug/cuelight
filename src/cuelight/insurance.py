@@ -255,7 +255,7 @@ def _schedule(
         due = _add_months(starts, index)
         if due > ends:
             raise ValidationError(
-                "the instalment schedule runs past the policy end;" " use fewer instalments",
+                "the instalment schedule runs past the policy end; use fewer instalments",
                 code="bad_schedule",
             )
         conn.execute(
@@ -477,7 +477,7 @@ def _check_no_overlap(conn: sqlite3.Connection, policy: dict[str, Any]) -> None:
     starts = parse_date(str(policy["starts_on"]), "starts_on")
     ends = parse_date(str(policy["ends_on"]), "ends_on")
     rows = conn.execute(
-        "SELECT id FROM insurance_policies WHERE kind = ? AND id <> ?" " AND bound_on IS NOT NULL",
+        "SELECT id FROM insurance_policies WHERE kind = ? AND id <> ? AND bound_on IS NOT NULL",
         (policy["kind"], policy["id"]),
     ).fetchall()
     for row in rows:
@@ -605,7 +605,7 @@ def _instalment_rows(conn: sqlite3.Connection, policy_id: int) -> list[dict[str,
     pool = max(int(policy["premium_net_paid_cents"]), 0)
     rows = rows_list(
         conn.execute(
-            "SELECT * FROM insurance_instalments WHERE policy_id = ?" " ORDER BY due_on, sequence",
+            "SELECT * FROM insurance_instalments WHERE policy_id = ? ORDER BY due_on, sequence",
             (policy_id,),
         ).fetchall()
     )
@@ -757,7 +757,7 @@ def list_premium_payments(conn: sqlite3.Connection, code: str) -> list[dict[str,
     policy = get_policy(conn, code)
     rows = rows_list(
         conn.execute(
-            "SELECT * FROM insurance_premium_payments WHERE policy_id = ?" " ORDER BY paid_on, id",
+            "SELECT * FROM insurance_premium_payments WHERE policy_id = ? ORDER BY paid_on, id",
             (policy["id"],),
         ).fetchall()
     )
@@ -809,7 +809,7 @@ def endorse_policy(
         policy = get_policy(conn, code)
         if policy["status"] != "active":
             raise StateError(
-                f"{policy['code']} is {policy['status']}; only a live policy" " can be endorsed",
+                f"{policy['code']} is {policy['status']}; only a live policy can be endorsed",
                 code="bad_transition",
             )
         effective = parse_date(effective_on, "effective_on")
@@ -911,7 +911,7 @@ def endorse_policy(
                 cut = min(credit, reducible)
                 if cut:
                     conn.execute(
-                        "UPDATE insurance_instalments SET amount_cents = ?" " WHERE id = ?",
+                        "UPDATE insurance_instalments SET amount_cents = ? WHERE id = ?",
                         (int(row["amount_cents"]) - cut, row["id"]),
                     )
                     credit -= cut
@@ -992,7 +992,7 @@ def cancel_policy(
         kind = _choice(kind, CANCELLATION_KINDS, "kind")
         if policy["status"] != "active":
             raise StateError(
-                f"{policy['code']} is {policy['status']}; only a live policy" " can be cancelled",
+                f"{policy['code']} is {policy['status']}; only a live policy can be cancelled",
                 code="bad_transition",
             )
         day = parse_date(on, "on")
@@ -1109,7 +1109,7 @@ def expire_policy(conn: sqlite3.Connection, actor: str, code: str, *, on: str) -
                 code="bad_range",
             )
         conn.execute(
-            "UPDATE insurance_policies SET status = 'expired', status_on = ?" " WHERE id = ?",
+            "UPDATE insurance_policies SET status = 'expired', status_on = ? WHERE id = ?",
             (day.isoformat(), policy["id"]),
         )
         audit.record(
@@ -1156,7 +1156,7 @@ def renew_policy(
     starts = parse_date(starts_on, "starts_on")
     if starts.isoformat() <= policy["ends_on"]:
         raise ValidationError(
-            f"the renewal must start after {policy['code']} ends" f" ({policy['ends_on']})",
+            f"the renewal must start after {policy['code']} ends ({policy['ends_on']})",
             code="bad_range",
         )
     return _create_policy(
@@ -1286,7 +1286,7 @@ def notify_claim(
             venue = venues.get_venue(conn, venue_code)
             if policy["venue_id"] is not None and int(venue["id"]) != int(policy["venue_id"]):
                 raise ValidationError(
-                    f"{policy['code']} covers {policy['venue_code']}," f" not {venue['code']}",
+                    f"{policy['code']} covers {policy['venue_code']}, not {venue['code']}",
                     code="venue_mismatch",
                 )
             claim_venue_id: int | None = int(venue["id"])
@@ -1297,7 +1297,7 @@ def notify_claim(
         reason = clean_text(late_reason, "late_reason", max_length=500, allow_empty=True)
         if late and not reason:
             raise ValidationError(
-                f"notification was due by {deadline.isoformat()};" " a late_reason is required",
+                f"notification was due by {deadline.isoformat()}; a late_reason is required",
                 code="late_notification",
             )
         estimated = bounded_cents(estimated_cents, "estimated_cents", maximum=MAX_MONEY_CENTS)
@@ -1491,7 +1491,7 @@ def settle_claim(
     def guard(claim: dict[str, Any]) -> None:
         if claim["status"] != "reserved":
             raise StateError(
-                f"{claim['code']} is {claim['status']}; only a reserved claim" " can settle",
+                f"{claim['code']} is {claim['status']}; only a reserved claim can settle",
                 code="bad_transition",
             )
         if int(claim["reserve_cents"]) > 0:
@@ -1525,7 +1525,7 @@ def reopen_claim(
     def guard(claim: dict[str, Any]) -> None:
         if claim["status"] not in ("settled", "denied", "withdrawn"):
             raise StateError(
-                f"{claim['code']} is {claim['status']}; only a closed claim" " can reopen",
+                f"{claim['code']} is {claim['status']}; only a closed claim can reopen",
                 code="bad_transition",
             )
         day = _claim_day(claim, on)
@@ -1534,7 +1534,7 @@ def reopen_claim(
             raise ValidationError("reopening cannot precede closure", code="bad_range")
         if (day - closed).days > REOPEN_WINDOW_DAYS:
             raise StateError(
-                f"{claim['code']} closed on {claim['closed_on']}; the reopen" " window has passed",
+                f"{claim['code']} closed on {claim['closed_on']}; the reopen window has passed",
                 code="reopen_window_passed",
             )
 
@@ -1573,7 +1573,7 @@ def set_reserve(
         claim = get_claim(conn, code)
         if claim["status"] not in ("investigating", "reserved", "reopened"):
             raise StateError(
-                f"{claim['code']} is {claim['status']}; investigate it before" " reserving",
+                f"{claim['code']} is {claim['status']}; investigate it before reserving",
                 code="bad_transition",
             )
         day = _claim_day(claim, on)
@@ -1627,7 +1627,7 @@ def list_reserve_movements(conn: sqlite3.Connection, code: str) -> list[dict[str
     claim = get_claim(conn, code)
     rows = rows_list(
         conn.execute(
-            "SELECT * FROM insurance_claim_reserves WHERE claim_id = ?" " ORDER BY moved_on, id",
+            "SELECT * FROM insurance_claim_reserves WHERE claim_id = ? ORDER BY moved_on, id",
             (claim["id"],),
         ).fetchall()
     )
@@ -1685,7 +1685,7 @@ def _claim_payment(
             cap = int(claim["paid_cents"]) - int(claim["recovery_cents"])
             if amount > cap:
                 raise ValidationError(
-                    f"recovery exceeds the {cap} cents paid out and not yet" " recovered",
+                    f"recovery exceeds the {cap} cents paid out and not yet recovered",
                     code="over_recovery",
                 )
         cursor = conn.execute(
@@ -1821,7 +1821,7 @@ def list_claim_payments(conn: sqlite3.Connection, code: str) -> list[dict[str, A
     claim = get_claim(conn, code)
     rows = rows_list(
         conn.execute(
-            "SELECT * FROM insurance_claim_payments WHERE claim_id = ?" " ORDER BY paid_on, id",
+            "SELECT * FROM insurance_claim_payments WHERE claim_id = ? ORDER BY paid_on, id",
             (claim["id"],),
         ).fetchall()
     )
@@ -1890,7 +1890,7 @@ def cover_gate(
         if candidates:
             block(
                 "cover_not_in_force",
-                f"no {kind} policy covers {venue['code']}" f" on {day.isoformat()}",
+                f"no {kind} policy covers {venue['code']} on {day.isoformat()}",
             )
         else:
             block(
@@ -1927,7 +1927,7 @@ def cover_gate(
         if int(covering["open_claims"]) > 0:
             warn(
                 "open_claims",
-                f"{covering['code']} carries {covering['open_claims']}" " open claim(s)",
+                f"{covering['code']} carries {covering['open_claims']} open claim(s)",
             )
     return {
         "venue_code": venue["code"],

@@ -181,8 +181,7 @@ def set_trip_status(
             )
             if unaccounted:
                 raise StateError(
-                    f"{unaccounted} passenger(s) still only booked;"
-                    " check them in or mark no-show",
+                    f"{unaccounted} passenger(s) still only booked; check them in or mark no-show",
                     code="passengers_unaccounted",
                 )
         conn.execute("UPDATE trips SET status = ? WHERE id = ?", (status, trip["id"]))
@@ -316,7 +315,7 @@ def add_passenger(
         ).fetchone()
         if clash is not None:
             raise ConflictError(
-                f"{person['code']} is already travelling on leg {clash['code']}" " at that time",
+                f"{person['code']} is already travelling on leg {clash['code']} at that time",
                 code="passenger_clash",
             )
         cursor = conn.execute(
@@ -357,7 +356,7 @@ def set_passenger_status(
         leg = _leg_row(conn, int(trip["id"]), leg_code)
         person = people.get_person(conn, person_code)
         row = conn.execute(
-            "SELECT * FROM leg_passengers WHERE leg_id = ? AND person_id = ?" " ORDER BY id DESC",
+            "SELECT * FROM leg_passengers WHERE leg_id = ? AND person_id = ? ORDER BY id DESC",
             (leg["id"], person["id"]),
         ).fetchone()
         if row is None:
@@ -578,8 +577,7 @@ def assign_room(
                     code="person_double_roomed",
                 )
         cursor = conn.execute(
-            "INSERT INTO room_assignments (room_id, person_id, from_on, to_on)"
-            " VALUES (?, ?, ?, ?)",
+            "INSERT INTO room_assignments (room_id, person_id, from_on, to_on) VALUES (?, ?, ?, ?)",
             (room["id"], person["id"], start.isoformat(), end.isoformat()),
         )
         audit.record(

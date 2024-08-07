@@ -527,8 +527,7 @@ def _reading_add(ctx: Context, args: argparse.Namespace) -> Result:
     )
     return Result(
         data,
-        f"Reading {data['code']} scheduled {data['scheduled_at']}"
-        f" for {data['commission_code']}.",
+        f"Reading {data['code']} scheduled {data['scheduled_at']} for {data['commission_code']}.",
     )
 
 

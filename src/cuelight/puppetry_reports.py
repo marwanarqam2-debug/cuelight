@@ -103,8 +103,7 @@ def digest(conn: sqlite3.Connection, *, as_of: str) -> dict[str, Any]:
         if row["status"] == "in_repair":
             repair_value += int(row["value_cents"])
     spend_row = conn.execute(
-        "SELECT COALESCE(SUM(cost_cents), 0) AS total FROM puppet_maintenance"
-        " WHERE status = 'done'"
+        "SELECT COALESCE(SUM(cost_cents), 0) AS total FROM puppet_maintenance WHERE status = 'done'"
     ).fetchone()
     by_kind = {kind: 0 for kind in _owner.MAINTENANCE_KINDS}
     for row in conn.execute(

@@ -813,11 +813,10 @@ def _hire_return(ctx: Context, args: argparse.Namespace) -> Result:
         ctx.conn, ctx.require_actor(), args.code, condition_in=args.condition_in
     )
     text = (
-        f"Hire {data['code']} returned; {data['unit_code']}"
-        f" condition in: {data['condition_in']}."
+        f"Hire {data['code']} returned; {data['unit_code']} condition in: {data['condition_in']}."
     )
     if data["incident_code"]:
-        text += f" Incident {data['incident_code']} opened;" f" unit is {data['unit_status']}."
+        text += f" Incident {data['incident_code']} opened; unit is {data['unit_status']}."
     return Result(data, text)
 
 

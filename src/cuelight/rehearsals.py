@@ -995,7 +995,7 @@ def agenda(
           JOIN productions pr ON pr.id = h.production_id
           LEFT JOIN stages st ON st.id = h.stage_id
           LEFT JOIN rehearsal_rooms rm ON rm.id = h.room_id
-         WHERE {' AND '.join(clauses)}
+         WHERE {" AND ".join(clauses)}
          ORDER BY c.call_at, p.name
         """,
         params,

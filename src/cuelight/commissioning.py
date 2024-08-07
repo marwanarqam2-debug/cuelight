@@ -635,8 +635,7 @@ def create_commission(
             (artist["id"], commissioner["id"], work_title),
         ).fetchone():
             raise ConflictError(
-                f"{commissioner['code']} already commissions {work_title!r}"
-                f" from {artist['code']}",
+                f"{commissioner['code']} already commissions {work_title!r} from {artist['code']}",
                 code="commission_work_exists",
             )
         if venue_id is not None and starts is not None and ends is not None:
@@ -730,7 +729,7 @@ def list_commissions(
         params.append(form)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT cm.code FROM commissions cm {where}" " ORDER BY cm.proposed_on, cm.code",
+        f"SELECT cm.code FROM commissions cm {where} ORDER BY cm.proposed_on, cm.code",
         params,
     ).fetchall()
     return [get_commission(conn, str(row["code"])) for row in rows]
@@ -766,8 +765,7 @@ def update_commission_terms(
             scheduled = _commission_totals(conn, int(commission["id"]))["scheduled_cents"]
             if fee_cents < scheduled:
                 raise ConflictError(
-                    f"fee cannot drop below the {scheduled} cents already"
-                    " scheduled in milestones",
+                    f"fee cannot drop below the {scheduled} cents already scheduled in milestones",
                     code="fee_below_scheduled",
                 )
             updates["fee_cents"] = fee_cents
@@ -905,7 +903,7 @@ def transition_commission(
         current = str(commission["status"])
         if status not in COMMISSION_TRANSITIONS[current]:
             raise StateError(
-                f"commission {commission['code']} is {current};" f" it cannot move to {status}",
+                f"commission {commission['code']} is {current}; it cannot move to {status}",
                 code="bad_commission_transition",
             )
         when = parse_date(on, "on")
@@ -949,8 +947,7 @@ def transition_commission(
                     code="no_approved_milestone",
                 )
             last = conn.execute(
-                "SELECT MAX(decided_on) AS last FROM commission_milestones"
-                " WHERE commission_id = ?",
+                "SELECT MAX(decided_on) AS last FROM commission_milestones WHERE commission_id = ?",
                 (commission["id"],),
             ).fetchone()
             if last["last"] is not None and when < parse_date(str(last["last"]), "decided_on"):
@@ -1086,8 +1083,7 @@ def add_milestone(
         commission = _commission_record(conn, commission_code)
         if commission["status"] not in ("proposed", "contracted"):
             raise StateError(
-                f"commission {commission['code']} is {commission['status']};"
-                " milestones are frozen",
+                f"commission {commission['code']} is {commission['status']}; milestones are frozen",
                 code="milestones_frozen",
             )
         if conn.execute(
@@ -1097,13 +1093,13 @@ def add_milestone(
                 f"milestone {milestone_code} already exists", code="milestone_exists"
             )
         neighbours = conn.execute(
-            "SELECT seq, due_on FROM commission_milestones" " WHERE commission_id = ? ORDER BY seq",
+            "SELECT seq, due_on FROM commission_milestones WHERE commission_id = ? ORDER BY seq",
             (commission["id"],),
         ).fetchall()
         for row in neighbours:
             if int(row["seq"]) == seq:
                 raise ConflictError(
-                    f"commission {commission['code']} already has milestone" f" sequence {seq}",
+                    f"commission {commission['code']} already has milestone sequence {seq}",
                     code="milestone_seq_exists",
                 )
             if int(row["seq"]) < seq and str(row["due_on"]) > due.isoformat():
@@ -1348,7 +1344,7 @@ def record_payment(
                 code="payment_exceeds_milestone",
             )
         if conn.execute(
-            "SELECT id FROM commission_payments WHERE commission_id = ?" " AND reference = ?",
+            "SELECT id FROM commission_payments WHERE commission_id = ? AND reference = ?",
             (milestone["commission_id"], payment_reference),
         ).fetchone():
             raise ConflictError(
@@ -1545,7 +1541,7 @@ def list_readings(
         params.append(status)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT r.code FROM commission_readings r {where}" " ORDER BY r.scheduled_at, r.code",
+        f"SELECT r.code FROM commission_readings r {where} ORDER BY r.scheduled_at, r.code",
         params,
     ).fetchall()
     return [get_reading(conn, str(row["code"])) for row in rows]
@@ -1566,8 +1562,7 @@ def reschedule_reading(
         reading = _reading_record(conn, code)
         if reading["status"] != "scheduled":
             raise StateError(
-                f"reading {reading['code']} is {reading['status']}; only scheduled"
-                " readings move",
+                f"reading {reading['code']} is {reading['status']}; only scheduled readings move",
                 code="reading_not_scheduled",
             )
         starts = parse_datetime(scheduled_at, "scheduled_at")
@@ -1661,13 +1656,11 @@ def cancel_reading(
         reading = _reading_record(conn, code)
         if reading["status"] != "scheduled":
             raise StateError(
-                f"reading {reading['code']} is {reading['status']}; only scheduled"
-                " readings cancel",
+                f"reading {reading['code']} is {reading['status']}; only scheduled readings cancel",
                 code="reading_not_scheduled",
             )
         conn.execute(
-            "UPDATE commission_readings SET status = 'cancelled',"
-            " cancel_reason = ? WHERE id = ?",
+            "UPDATE commission_readings SET status = 'cancelled', cancel_reason = ? WHERE id = ?",
             (clean_text(reason, "reason", max_length=500), reading["id"]),
         )
         audit.record(
@@ -1691,7 +1684,7 @@ def pipeline(conn: sqlite3.Connection) -> dict[str, Any]:
         " FROM commissions GROUP BY status"
     ).fetchall()
     by_form = conn.execute(
-        "SELECT form, COUNT(*) AS n FROM commissions" " WHERE status <> 'cancelled' GROUP BY form"
+        "SELECT form, COUNT(*) AS n FROM commissions WHERE status <> 'cancelled' GROUP BY form"
     ).fetchall()
     decided = conn.execute(
         "SELECT COALESCE(SUM(status = 'premiered'), 0) AS premiered,"

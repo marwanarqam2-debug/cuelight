@@ -471,15 +471,14 @@ def assign_cover(
         if kind == "emergency":
             if not casting_rows:
                 raise StateError(
-                    f"{person['code']} is not confirmed cast on"
-                    f" {performance['production_code']}",
+                    f"{person['code']} is not confirmed cast on {performance['production_code']}",
                     code="not_in_company",
                 )
         else:
             match = [row for row in cover_casting if row["kind"] == kind]
             if not match:
                 raise StateError(
-                    f"{person['code']} is not a confirmed {kind} for" f" {absence['role_code']}",
+                    f"{person['code']} is not a confirmed {kind} for {absence['role_code']}",
                     code="not_cast_as_cover",
                 )
             casting_id = int(match[0]["id"])
@@ -527,8 +526,7 @@ def assign_cover(
                 code="already_covering",
             )
         unavailable = conn.execute(
-            "SELECT id FROM unavailability WHERE person_id = ?"
-            " AND starts_on <= ? AND ends_on >= ?",
+            "SELECT id FROM unavailability WHERE person_id = ? AND starts_on <= ? AND ends_on >= ?",
             (int(person["id"]), curtain_date.isoformat(), curtain_date.isoformat()),
         ).fetchone()
         if unavailable is not None:
@@ -550,8 +548,7 @@ def assign_cover(
         ).fetchone()
         if contract is None:
             raise StateError(
-                f"{person['code']} has no signed cast contract covering"
-                f" {curtain_date.isoformat()}",
+                f"{person['code']} has no signed cast contract covering {curtain_date.isoformat()}",
                 code="no_signed_contract",
             )
         cap = int(terms["max_covers_per_week"])
@@ -647,8 +644,7 @@ def set_assignment_status(
                 raise StateError("the curtain has not gone up yet", code="not_started")
         if status == "confirmed":
             conn.execute(
-                "UPDATE cover_assignments SET status = 'confirmed',"
-                " confirmed_at = ? WHERE id = ?",
+                "UPDATE cover_assignments SET status = 'confirmed', confirmed_at = ? WHERE id = ?",
                 (format_datetime(moment), assignment_id),
             )
             conn.execute(
@@ -661,13 +657,12 @@ def set_assignment_status(
                 (status, assignment_id),
             )
             conn.execute(
-                "UPDATE cover_absences SET status = 'reported'"
-                " WHERE id = ? AND status = 'covered'",
+                "UPDATE cover_absences SET status = 'reported' WHERE id = ? AND status = 'covered'",
                 (int(assignment["absence_id"]),),
             )
         else:  # performed
             conn.execute(
-                "UPDATE cover_assignments SET status = 'performed'" " WHERE id = ?",
+                "UPDATE cover_assignments SET status = 'performed' WHERE id = ?",
                 (assignment_id,),
             )
         audit.record(
@@ -689,12 +684,12 @@ def pay_cover(
         assignment = _assignment_view(conn, assignment_id)
         if assignment["status"] != "performed":
             raise StateError(
-                f"assignment is {assignment['status']}; only a performed" " cover earns the fee",
+                f"assignment is {assignment['status']}; only a performed cover earns the fee",
                 code="not_performed",
             )
         if assignment["paid_on"] is not None:
             raise StateError(
-                f"assignment #{assignment_id} was already paid on" f" {assignment['paid_on']}",
+                f"assignment #{assignment_id} was already paid on {assignment['paid_on']}",
                 code="already_paid",
             )
         day = parse_date(paid_on, "paid_on")
@@ -704,7 +699,7 @@ def pay_cover(
                 "paid_on is before the performance", code="paid_before_performance"
             )
         conn.execute(
-            "UPDATE cover_assignments SET paid_on = ?, paid_by = ?" " WHERE id = ?",
+            "UPDATE cover_assignments SET paid_on = ?, paid_by = ? WHERE id = ?",
             (day.isoformat(), actor, assignment_id),
         )
         audit.record(

@@ -816,7 +816,7 @@ def record_review(
             low, high = VERDICT_BANDS[verdict]
             if not low <= rating_half <= high:
                 raise ValidationError(
-                    f"a {verdict} verdict is {low / 2}-{high / 2} stars," f" not {rating_half / 2}",
+                    f"a {verdict} verdict is {low / 2}-{high / 2} stars, not {rating_half / 2}",
                     code="verdict_rating_mismatch",
                 )
         published = _moment(published_at, "published_at")

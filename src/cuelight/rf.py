@@ -253,8 +253,7 @@ def add_licence(
         ).fetchone()
         if clash is not None:
             raise ConflictError(
-                f"{clean_authority} licence {clean_number} is already recorded"
-                f" as {clash['code']}",
+                f"{clean_authority} licence {clean_number} is already recorded as {clash['code']}",
                 code="rf_licence_number_exists",
             )
         cursor = conn.execute(
@@ -339,8 +338,7 @@ def set_licence_status(
         licence = _licence_record(conn, code)
         if status not in LICENCE_TRANSITIONS[str(licence["status"])]:
             raise StateError(
-                f"RF licence {licence['code']} is {licence['status']}"
-                f" and cannot become {status}",
+                f"RF licence {licence['code']} is {licence['status']} and cannot become {status}",
                 code="bad_rf_licence_transition",
             )
         conn.execute("UPDATE rf_licences SET status = ? WHERE id = ?", (status, licence["id"]))
@@ -407,8 +405,7 @@ def add_channel(
                 code="frequency_spacing",
             )
         cursor = conn.execute(
-            "INSERT INTO rf_channels (code, licence_id, frequency_khz, label)"
-            " VALUES (?, ?, ?, ?)",
+            "INSERT INTO rf_channels (code, licence_id, frequency_khz, label) VALUES (?, ?, ?, ?)",
             (
                 channel_code,
                 licence["id"],
@@ -479,8 +476,7 @@ def set_channel_status(
         channel = _channel_record(conn, code)
         if status not in CHANNEL_TRANSITIONS[str(channel["status"])]:
             raise StateError(
-                f"RF channel {channel['code']} is {channel['status']}"
-                f" and cannot become {status}",
+                f"RF channel {channel['code']} is {channel['status']} and cannot become {status}",
                 code="bad_rf_channel_transition",
             )
         if status == "active" and channel["licence_status"] != "active":
@@ -611,7 +607,7 @@ def set_device_status(
         device = _device_record(conn, code)
         if status not in DEVICE_TRANSITIONS[str(device["status"])]:
             raise StateError(
-                f"RF device {device['code']} is {device['status']}" f" and cannot become {status}",
+                f"RF device {device['code']} is {device['status']} and cannot become {status}",
                 code="bad_rf_device_transition",
             )
         if status == "retired":
@@ -683,12 +679,12 @@ def _check_assignment_rules(
     for item in overlapping:
         if int(item["device_id"]) == int(device["id"]):
             raise ConflictError(
-                f"device {device['code']} is already assigned on" f" {item['code']} at that time",
+                f"device {device['code']} is already assigned on {item['code']} at that time",
                 code="rf_device_overlap",
             )
         if int(item["channel_id"]) == int(channel["id"]):
             raise ConflictError(
-                f"channel {channel['code']} is already assigned on" f" {item['code']} at that time",
+                f"channel {channel['code']} is already assigned on {item['code']} at that time",
                 code="rf_channel_overlap",
             )
         if (
@@ -870,7 +866,7 @@ def cancel_assignment(
                 code="bad_rf_assignment_transition",
             )
         conn.execute(
-            "UPDATE rf_assignments SET status = 'cancelled'," " cancel_reason = ? WHERE id = ?",
+            "UPDATE rf_assignments SET status = 'cancelled', cancel_reason = ? WHERE id = ?",
             (clean_reason, assignment["id"]),
         )
         audit.record(

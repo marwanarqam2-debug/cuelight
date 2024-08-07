@@ -174,7 +174,7 @@ def _leg_add(ctx: Context, args: argparse.Namespace) -> Result:
     )
     return Result(
         data,
-        f"Leg {data['code']}: {data['from_place']} -> {data['to_place']}" f" {data['departs_at']}.",
+        f"Leg {data['code']}: {data['from_place']} -> {data['to_place']} {data['departs_at']}.",
     )
 
 
@@ -231,8 +231,7 @@ def _lodging_add(ctx: Context, args: argparse.Namespace) -> Result:
     )
     return Result(
         data,
-        f"Lodging {data['code']} at {data['hotel']}"
-        f" {data['checkin_on']} -> {data['checkout_on']}.",
+        f"Lodging {data['code']} at {data['hotel']} {data['checkin_on']} -> {data['checkout_on']}.",
     )
 
 
@@ -269,7 +268,7 @@ def _assign(ctx: Context, args: argparse.Namespace) -> Result:
     )
     return Result(
         data,
-        f"{data['person_code']} in room {data['room_code']}" f" for {data['nights']} night(s).",
+        f"{data['person_code']} in room {data['room_code']} for {data['nights']} night(s).",
     )
 
 

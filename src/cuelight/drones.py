@@ -941,7 +941,7 @@ def _battery_view(conn: sqlite3.Connection, battery: dict[str, Any]) -> dict[str
         and int(view["charge_pct"]) >= MIN_TAKEOFF_CHARGE_PCT
     )
     row = conn.execute(
-        "SELECT COUNT(*) AS n FROM drone_sorties WHERE battery_id = ?" " AND status = 'planned'",
+        "SELECT COUNT(*) AS n FROM drone_sorties WHERE battery_id = ? AND status = 'planned'",
         (view["id"],),
     ).fetchone()
     view["planned_sortie_count"] = int(row["n"])
@@ -1164,8 +1164,7 @@ def _pic_blockers(
             {
                 "code": f"pic_{state}",
                 "message": (
-                    f"PIC {pilot['person_code']} licence is {state}"
-                    f" (expires {pilot['expires_on']})"
+                    f"PIC {pilot['person_code']} licence is {state} (expires {pilot['expires_on']})"
                 ),
             }
         ]
@@ -1877,7 +1876,7 @@ def _complete_sortie_in_txn(
     )
     if show["pic_person_id"] is not None:
         conn.execute(
-            "UPDATE drone_pilots SET flight_minutes = flight_minutes + ?" " WHERE person_id = ?",
+            "UPDATE drone_pilots SET flight_minutes = flight_minutes + ? WHERE person_id = ?",
             (actual_minutes, show["pic_person_id"]),
         )
     battery_row = conn.execute(

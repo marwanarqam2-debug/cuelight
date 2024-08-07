@@ -231,8 +231,7 @@ def _scene_add(ctx: Context, args: argparse.Namespace) -> Result:
     )
     return Result(
         scene,
-        f"Scene {scene['act_number']}.{scene['scene_number']} added "
-        f"to {scene['production_code']}.",
+        f"Scene {scene['act_number']}.{scene['scene_number']} added to {scene['production_code']}.",
     )
 
 

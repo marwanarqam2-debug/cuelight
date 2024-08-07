@@ -311,8 +311,7 @@ def _sheet_add(ctx: Context, args: argparse.Namespace) -> Result:
     )
     return Result(
         data,
-        f"Call sheet {data['code']} drafted for {data['production_code']}"
-        f" on {data['sheet_date']}.",
+        f"Call sheet {data['code']} drafted for {data['production_code']} on {data['sheet_date']}.",
     )
 
 

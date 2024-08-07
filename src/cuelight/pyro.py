@@ -273,7 +273,7 @@ def list_technicians(
         params.append(status)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT code FROM pyrotechnicians {where}" " ORDER BY licence_expires_on, name, code",
+        f"SELECT code FROM pyrotechnicians {where} ORDER BY licence_expires_on, name, code",
         params,
     ).fetchall()
     return [get_technician(conn, str(row["code"]), as_of=as_of) for row in rows]
@@ -819,7 +819,7 @@ def list_lots(
         params.append(status)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT l.code FROM pyro_stock_lots l {where}" " ORDER BY l.expires_on, l.code",
+        f"SELECT l.code FROM pyro_stock_lots l {where} ORDER BY l.expires_on, l.code",
         params,
     ).fetchall()
     return [get_lot(conn, str(row["code"]), as_of=as_of) for row in rows]
@@ -960,8 +960,7 @@ def dispose_lot(
             )
         elif int(fresh["quantity_quarantined"]) == 0 and fresh["status"] == "quarantined":
             conn.execute(
-                "UPDATE pyro_stock_lots SET status = 'active',"
-                " quarantine_reason = '' WHERE id = ?",
+                "UPDATE pyro_stock_lots SET status = 'active', quarantine_reason = '' WHERE id = ?",
                 (lot["id"],),
             )
         _event(
@@ -1158,7 +1157,7 @@ def _validate_cue(
     available = int(lot["quantity_on_hand"]) - promised - own_plan_reserved
     if quantity > available:
         raise ConflictError(
-            f"lot {lot['code']} has {max(available, 0)} unpromised unit(s)," f" not {quantity}",
+            f"lot {lot['code']} has {max(available, 0)} unpromised unit(s), not {quantity}",
             code="insufficient_stock",
         )
 
@@ -1336,7 +1335,7 @@ def cancel_plan(conn: sqlite3.Connection, actor: str, code: str, *, reason: str)
         if plan["status"] not in ("draft", "approved"):
             raise StateError(f"plan {plan['code']} is {plan['status']}", code="bad_plan_transition")
         conn.execute(
-            "UPDATE pyro_firing_plans SET status = 'cancelled'," " cancel_reason = ? WHERE id = ?",
+            "UPDATE pyro_firing_plans SET status = 'cancelled', cancel_reason = ? WHERE id = ?",
             (clean_reason, plan["id"]),
         )
         audit.record(
@@ -1377,7 +1376,7 @@ def fire_plan(
         night = parse_datetime(str(plan["performance_starts_at"]), "starts_at")
         if moment.date() != night.date():
             raise ValidationError(
-                f"plan {plan['code']} fires on the performance date" f" {night.date().isoformat()}",
+                f"plan {plan['code']} fires on the performance date {night.date().isoformat()}",
                 code="bad_firing_date",
             )
         _check_technician_for(
@@ -1459,8 +1458,7 @@ def fire_plan(
             )
         for lot_id, spent in per_lot_spent.items():
             conn.execute(
-                "UPDATE pyro_stock_lots SET quantity_on_hand ="
-                " quantity_on_hand - ? WHERE id = ?",
+                "UPDATE pyro_stock_lots SET quantity_on_hand = quantity_on_hand - ? WHERE id = ?",
                 (spent, lot_id),
             )
             fresh = conn.execute(
@@ -1496,7 +1494,7 @@ def fire_plan(
                     (lot_id,),
                 )
         conn.execute(
-            "UPDATE pyro_firing_plans SET status = 'fired', fired_at = ?" " WHERE id = ?",
+            "UPDATE pyro_firing_plans SET status = 'fired', fired_at = ? WHERE id = ?",
             (format_datetime(moment), plan["id"]),
         )
         audit.record(

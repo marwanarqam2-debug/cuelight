@@ -356,8 +356,7 @@ def add_inspection(
         latest = _latest_inspection(conn, int(axis["id"]))
         if latest is not None and inspected.isoformat() < str(latest["inspected_on"]):
             raise ValidationError(
-                f"inspections are recorded in date order; the latest is"
-                f" {latest['inspected_on']}",
+                f"inspections are recorded in date order; the latest is {latest['inspected_on']}",
                 code="out_of_order",
             )
         expires: date | None = None
@@ -588,7 +587,7 @@ def list_certifications(
         params.append(people.get_person(conn, person_code)["id"])
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        "SELECT ac.id FROM automation_certifications ac" f" {where} ORDER BY ac.expires_on, ac.id",
+        f"SELECT ac.id FROM automation_certifications ac {where} ORDER BY ac.expires_on, ac.id",
         params,
     ).fetchall()
     return [_certification_view(conn, int(row["id"])) for row in rows]
@@ -670,7 +669,7 @@ def add_move(
             axis["stage_id"]
         ):
             raise ConflictError(
-                f"{axis['code']} is fixed to another stage than" f" {production['code']} plays on",
+                f"{axis['code']} is fixed to another stage than {production['code']} plays on",
                 code="stage_mismatch",
             )
         cue = bounded_int(cue_seconds, "cue_seconds", minimum=0, maximum=86_400)
@@ -693,7 +692,7 @@ def add_move(
         load = bounded_int(load_grams, "load_grams", minimum=0, maximum=100_000_000)
         if load > int(axis["load_capacity_grams"]):
             raise ValidationError(
-                f"load {load}g exceeds {axis['code']} capacity" f" {axis['load_capacity_grams']}g",
+                f"load {load}g exceeds {axis['code']} capacity {axis['load_capacity_grams']}g",
                 code="overloaded",
             )
         distance = abs(to_position - from_position)
@@ -782,7 +781,7 @@ def list_moves(
         params.append(_choice(status, MOVE_STATUSES, "status"))
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT am.id FROM automation_moves am {where}" " ORDER BY am.cue_seconds, am.id",
+        f"SELECT am.id FROM automation_moves am {where} ORDER BY am.cue_seconds, am.id",
         params,
     ).fetchall()
     return [_move_view(conn, int(row["id"])) for row in rows]
@@ -816,13 +815,12 @@ def set_move_status(
         if status == "approved":
             if move["operator_id"] is None:
                 raise StateError(
-                    f"move #{move_id} has no operator assigned; it cannot" " be approved",
+                    f"move #{move_id} has no operator assigned; it cannot be approved",
                     code="operator_missing",
                 )
             if move["axis_status"] != "active":
                 raise StateError(
-                    f"{move['axis_code']} is {move['axis_status']}; its"
-                    " moves cannot be approved",
+                    f"{move['axis_code']} is {move['axis_status']}; its moves cannot be approved",
                     code="axis_not_active",
                 )
         conn.execute("UPDATE automation_moves SET status = ? WHERE id = ?", (status, move_id))
@@ -994,11 +992,11 @@ def log_execution(
             actual = int(move["duration_seconds"])
         executed = parse_datetime(executed_at, "executed_at")
         if conn.execute(
-            "SELECT id FROM automation_executions" " WHERE move_id = ? AND performance_id = ?",
+            "SELECT id FROM automation_executions WHERE move_id = ? AND performance_id = ?",
             (move_id, performance_id),
         ).fetchone():
             raise ConflictError(
-                f"move #{move_id} is already logged for performance" f" #{performance_id}",
+                f"move #{move_id} is already logged for performance #{performance_id}",
                 code="execution_exists",
             )
         cursor = conn.execute(
@@ -1019,7 +1017,7 @@ def log_execution(
         execution_id = int(cursor.lastrowid or 0)
         if outcome == "faulted":
             conn.execute(
-                "UPDATE automation_axes SET status = 'maintenance'" " WHERE id = ?",
+                "UPDATE automation_axes SET status = 'maintenance' WHERE id = ?",
                 (move["axis_id"],),
             )
         audit.record(
@@ -1054,7 +1052,7 @@ def list_executions(
         params.append(_choice(outcome, EXECUTION_OUTCOMES, "outcome"))
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT ae.id FROM automation_executions ae {where}" " ORDER BY ae.executed_at, ae.id",
+        f"SELECT ae.id FROM automation_executions ae {where} ORDER BY ae.executed_at, ae.id",
         params,
     ).fetchall()
     return [_execution_view(conn, int(row["id"])) for row in rows]

@@ -486,6 +486,6 @@ def _cost(ctx: Context, args: argparse.Namespace) -> Result:
         f"FOH payroll {format_cents(int(report['foh_payroll_cents']))}"
         f" ({report['foh_completed_shifts']} shift(s),"
         f" {report['foh_worked_minutes']} minute(s))",
-        f"Outstanding (invoices + royalties):" f" {format_cents(int(report['outstanding_cents']))}",
+        f"Outstanding (invoices + royalties): {format_cents(int(report['outstanding_cents']))}",
     ]
     return Result(report, "\n".join(lines))

@@ -452,7 +452,7 @@ def set_source_status(
         if status == "retired" and not note.strip():
             raise ValidationError("retiring a source needs a note", code="note_required")
         conn.execute(
-            "UPDATE weather_sources SET status = ?, status_on = ?, status_note = ?" " WHERE id = ?",
+            "UPDATE weather_sources SET status = ?, status_on = ?, status_note = ? WHERE id = ?",
             (
                 status,
                 stamp,
@@ -1391,8 +1391,7 @@ def _assess(conn: sqlite3.Connection, performance: dict[str, Any], at: datetime)
             _reason(
                 "red",
                 "active_hold",
-                f"weather hold #{hold['id']} ({hold['kind']}) is active since"
-                f" {hold['started_at']}",
+                f"weather hold #{hold['id']} ({hold['kind']}) is active since {hold['started_at']}",
             )
         )
         if hold["kind"] == "lightning":
@@ -1549,7 +1548,7 @@ def refund_exposure(conn: sqlite3.Connection, performance_id: int) -> dict[str, 
         (performance_id,),
     ).fetchone()["n"]
     already = conn.execute(
-        "SELECT COALESCE(SUM(refunded_cents), 0) AS n FROM tickets" " WHERE performance_id = ?",
+        "SELECT COALESCE(SUM(refunded_cents), 0) AS n FROM tickets WHERE performance_id = ?",
         (performance_id,),
     ).fetchone()["n"]
     paid = int(sold["paid_cents"])
@@ -2032,14 +2031,13 @@ def decide(
                 )
             if assessment["level"] == "red" and not override_by.strip():
                 raise StateError(
-                    "a red assessment cannot proceed without a named override" " and a reason",
+                    "a red assessment cannot proceed without a named override and a reason",
                     code="override_required",
                 )
         if decision == "delay":
             new_starts = starts + timedelta(minutes=delay_minutes)
             duplicate = conn.execute(
-                "SELECT id FROM performances WHERE production_id = ?"
-                " AND starts_at = ? AND id != ?",
+                "SELECT id FROM performances WHERE production_id = ? AND starts_at = ? AND id != ?",
                 (
                     performance["production_id"],
                     format_datetime(new_starts),
@@ -2244,8 +2242,7 @@ def generate_proposals(
             if len(chosen) >= max_results:
                 break
             duplicate = conn.execute(
-                "SELECT id FROM performances WHERE production_id = ? AND starts_at = ?"
-                " AND id != ?",
+                "SELECT id FROM performances WHERE production_id = ? AND starts_at = ? AND id != ?",
                 (performance["production_id"], format_datetime(candidate), performance_id),
             ).fetchone()
             if duplicate is not None:

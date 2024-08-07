@@ -617,7 +617,7 @@ def add_worker(
             )
         if clean_card:
             clash = conn.execute(
-                "SELECT code FROM contractor_workers WHERE card_number = ?" " AND status <> 'left'",
+                "SELECT code FROM contractor_workers WHERE card_number = ? AND status <> 'left'",
                 (clean_card,),
             ).fetchone()
             if clash is not None:
@@ -743,8 +743,7 @@ def record_induction(
         if worker["status"] == "left":
             raise StateError(f"worker {worker['code']} has left", code="contractor_worker_left")
         conn.execute(
-            "UPDATE contractor_workers SET induction_on = ?, induction_expires_on = ?"
-            " WHERE id = ?",
+            "UPDATE contractor_workers SET induction_on = ?, induction_expires_on = ? WHERE id = ?",
             (start.isoformat(), expiry.isoformat(), worker["id"]),
         )
         audit.record(
@@ -815,7 +814,7 @@ def _check_documents_cover(
         document = documents.get(kind)
         if document is None:
             raise StateError(
-                f"company {company['code']} holds no current {kind};" " the permit cannot issue",
+                f"company {company['code']} holds no current {kind}; the permit cannot issue",
                 code="contractor_document_missing",
             )
         if not (
@@ -869,7 +868,7 @@ def _check_worker_eligible(
         )
     if permit_kind in CARD_PERMIT_KINDS and not worker["card_number"]:
         raise StateError(
-            f"{permit_kind} work demands a competency card;" f" worker {worker['code']} holds none",
+            f"{permit_kind} work demands a competency card; worker {worker['code']} holds none",
             code="contractor_card_required",
         )
     if worker["card_number"] and ends.date().isoformat() > str(worker["card_expires_on"]):
@@ -1428,7 +1427,7 @@ def cancel_permit(
                     code="contractor_permit_workers_on_site",
                 )
         conn.execute(
-            "UPDATE contractor_permits SET status = 'cancelled', cancel_reason = ?" " WHERE id = ?",
+            "UPDATE contractor_permits SET status = 'cancelled', cancel_reason = ? WHERE id = ?",
             (clean_reason, permit["id"]),
         )
         audit.record(

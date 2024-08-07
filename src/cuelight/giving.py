@@ -712,7 +712,7 @@ def _sponsorship_view(conn: sqlite3.Connection, sponsorship_id: int) -> dict[str
     result = require_not_none(result, "result")
     result["balance_cents"] = int(result["amount_cents"]) - int(result["paid_cents"])
     payments = conn.execute(
-        "SELECT * FROM sponsorship_payments WHERE sponsorship_id = ?" " ORDER BY paid_on, id",
+        "SELECT * FROM sponsorship_payments WHERE sponsorship_id = ? ORDER BY paid_on, id",
         (sponsorship_id,),
     ).fetchall()
     result["payments"] = rows_list(payments)
@@ -784,8 +784,7 @@ def set_sponsorship_status(
         }
         if status not in allowed[str(sponsorship["status"])]:
             raise StateError(
-                f"sponsorship #{sponsorship_id} is {sponsorship['status']};"
-                f" cannot become {status}",
+                f"sponsorship #{sponsorship_id} is {sponsorship['status']}; cannot become {status}",
                 code="bad_transition",
             )
         if status == "fulfilled" and int(sponsorship["balance_cents"]) > 0:

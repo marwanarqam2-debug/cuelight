@@ -356,7 +356,7 @@ def accrue(
         day = parse_date(charged_on, "charged_on")
         created: list[dict[str, Any]] = []
         rental = conn.execute(
-            "SELECT id FROM music_hire_charges WHERE agreement_id = ?" " AND kind = 'parts_rental'",
+            "SELECT id FROM music_hire_charges WHERE agreement_id = ? AND kind = 'parts_rental'",
             (int(agreement["id"]),),
         ).fetchone()
         if rental is None and int(agreement["parts_rental_cents"]) > 0:
@@ -595,13 +595,13 @@ def statement(conn: sqlite3.Connection, production_code: str, code: str) -> dict
     agreement = get_agreement(conn, production_code, code)
     charges = rows_list(
         conn.execute(
-            "SELECT * FROM music_hire_charges WHERE agreement_id = ?" " ORDER BY charged_on, id",
+            "SELECT * FROM music_hire_charges WHERE agreement_id = ? ORDER BY charged_on, id",
             (int(agreement["id"]),),
         ).fetchall()
     )
     payments = rows_list(
         conn.execute(
-            "SELECT * FROM music_hire_payments WHERE agreement_id = ?" " ORDER BY paid_on, id",
+            "SELECT * FROM music_hire_payments WHERE agreement_id = ? ORDER BY paid_on, id",
             (int(agreement["id"]),),
         ).fetchall()
     )
@@ -642,7 +642,7 @@ def overdue_report(
               JOIN music_parts mp ON mp.id = hp.part_id
               JOIN music_part_issues i ON i.part_id = mp.id AND i.status = 'out'
               JOIN people p ON p.id = i.person_id
-             WHERE {' AND '.join(clauses)}
+             WHERE {" AND ".join(clauses)}
              ORDER BY i.due_on, i.id
             """,
             params,

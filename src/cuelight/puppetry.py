@@ -306,7 +306,7 @@ def _certified_hands(conn: sqlite3.Connection, puppet_id: int) -> tuple[int, int
 
 def _controls_by_status(conn: sqlite3.Connection, puppet_id: int, status: str) -> list[str]:
     rows = conn.execute(
-        "SELECT name FROM puppet_controls WHERE puppet_id = ? AND status = ?" " ORDER BY name",
+        "SELECT name FROM puppet_controls WHERE puppet_id = ? AND status = ? ORDER BY name",
         (puppet_id, status),
     ).fetchall()
     return [str(row["name"]) for row in rows]
@@ -349,9 +349,7 @@ def ready_blockers(
         blockers.append(
             {
                 "code": "operators_short",
-                "message": (
-                    f"{hands} certified lead/assistant operator(s)," f" {required} required"
-                ),
+                "message": (f"{hands} certified lead/assistant operator(s), {required} required"),
             }
         )
     if leads < 1:
@@ -638,7 +636,7 @@ def add_operator(
         _refuse_retired(puppet, "operators")
         person = active_person(conn, person_code, "operator")
         clash = conn.execute(
-            "SELECT id FROM puppet_operators WHERE puppet_id = ?" " AND person_id = ? AND role = ?",
+            "SELECT id FROM puppet_operators WHERE puppet_id = ? AND person_id = ? AND role = ?",
             (puppet["id"], person["id"], role),
         ).fetchone()
         if clash is not None:
@@ -807,7 +805,7 @@ def add_control(
         puppet = _puppet_record(conn, puppet_code)
         _refuse_retired(puppet, "controls")
         clash = conn.execute(
-            "SELECT name FROM puppet_controls WHERE puppet_id = ?" " AND lower(name) = lower(?)",
+            "SELECT name FROM puppet_controls WHERE puppet_id = ? AND lower(name) = lower(?)",
             (puppet["id"], clean_name),
         ).fetchone()
         if clash is not None:
@@ -1179,8 +1177,7 @@ def confirm_assignment(
         puppet = _puppet_by_id(conn, int(assignment["puppet_id"]))
         if puppet["status"] != "ready":
             raise StateError(
-                f"puppet {puppet['code']} is {puppet['status']};"
-                " only a ready puppet is confirmed",
+                f"puppet {puppet['code']} is {puppet['status']}; only a ready puppet is confirmed",
                 code="puppet_not_ready",
             )
         lead_id = assignment["lead_operator_person_id"]
@@ -1198,7 +1195,7 @@ def confirm_assignment(
             raise StateError("the named lead operator is inactive", code="person_inactive")
         if not _certified_lead(conn, int(puppet["id"]), int(lead_id)):
             raise StateError(
-                f"{lead_row['code']} is not a certified lead operator" f" of {puppet['code']}",
+                f"{lead_row['code']} is not a certified lead operator of {puppet['code']}",
                 code="lead_not_certified",
             )
         broken = _controls_by_status(conn, int(puppet["id"]), "broken")
@@ -1218,8 +1215,7 @@ def confirm_assignment(
         due = inspection_due_on(puppet)
         if due is None or starts.date() > due:
             raise StateError(
-                f"puppet {puppet['code']} inspection is not current on"
-                f" {starts.date().isoformat()}",
+                f"puppet {puppet['code']} inspection is not current on {starts.date().isoformat()}",
                 code="inspection_overdue",
             )
         transport = _transport_overlap(conn, int(puppet["id"]), starts, ends)
@@ -1382,7 +1378,7 @@ def list_maintenance(
         params.append(kind)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        "SELECT m.code FROM puppet_maintenance m" f" {where} ORDER BY m.scheduled_on, m.code",
+        f"SELECT m.code FROM puppet_maintenance m {where} ORDER BY m.scheduled_on, m.code",
         params,
     ).fetchall()
     return [get_maintenance(conn, str(row["code"])) for row in rows]
@@ -1404,7 +1400,7 @@ def start_maintenance(
         puppet = _puppet_by_id(conn, int(job["puppet_id"]))
         _refuse_retired(puppet, "maintenance")
         conn.execute(
-            "UPDATE puppet_maintenance SET status = 'in_progress'," " started_on = ? WHERE id = ?",
+            "UPDATE puppet_maintenance SET status = 'in_progress', started_on = ? WHERE id = ?",
             (started.isoformat(), job["id"]),
         )
         moved = False
@@ -1755,7 +1751,7 @@ def write_off_damage(
         damage = _damage_record(conn, code)
         if damage["status"] not in OPEN_DAMAGE_STATUSES:
             raise StateError(
-                f"damage {damage['code']} is {damage['status']}" " and cannot be written off",
+                f"damage {damage['code']} is {damage['status']} and cannot be written off",
                 code="bad_damage_transition",
             )
         actual = (
@@ -1895,7 +1891,7 @@ def list_rehearsals(
         params.append(clean_text(room, "room", max_length=120))
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT r.code FROM puppet_rehearsals r {where}" " ORDER BY r.starts_at, r.code",
+        f"SELECT r.code FROM puppet_rehearsals r {where} ORDER BY r.starts_at, r.code",
         params,
     ).fetchall()
     return [get_rehearsal(conn, str(row["code"])) for row in rows]
@@ -1932,7 +1928,7 @@ def add_rehearsal_attendee(
                 code="attendee_not_operator",
             )
         clash = conn.execute(
-            "SELECT id FROM puppet_rehearsal_attendees" " WHERE rehearsal_id = ? AND person_id = ?",
+            "SELECT id FROM puppet_rehearsal_attendees WHERE rehearsal_id = ? AND person_id = ?",
             (rehearsal["id"], person["id"]),
         ).fetchone()
         if clash is not None:
@@ -1999,12 +1995,11 @@ def cancel_rehearsal(
         rehearsal = _rehearsal_record(conn, code)
         if rehearsal["status"] != "scheduled":
             raise StateError(
-                f"rehearsal {rehearsal['code']} is {rehearsal['status']}"
-                " and cannot be cancelled",
+                f"rehearsal {rehearsal['code']} is {rehearsal['status']} and cannot be cancelled",
                 code="bad_rehearsal_transition",
             )
         conn.execute(
-            "UPDATE puppet_rehearsals SET status = 'cancelled'," " cancel_reason = ? WHERE id = ?",
+            "UPDATE puppet_rehearsals SET status = 'cancelled', cancel_reason = ? WHERE id = ?",
             (clean_reason, rehearsal["id"]),
         )
         audit.record(
@@ -2128,7 +2123,7 @@ def list_transports(
         params.append(status)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT t.code FROM puppet_transport t {where}" " ORDER BY t.departs_at, t.code",
+        f"SELECT t.code FROM puppet_transport t {where} ORDER BY t.departs_at, t.code",
         params,
     ).fetchall()
     return [get_transport(conn, str(row["code"])) for row in rows]
@@ -2146,7 +2141,7 @@ def depart_transport(conn: sqlite3.Connection, actor: str, code: str) -> dict[st
         transport = _transport_record(conn, code)
         if transport["status"] != "planned":
             raise StateError(
-                f"transport {transport['code']} is {transport['status']}" " and cannot depart",
+                f"transport {transport['code']} is {transport['status']} and cannot depart",
                 code="bad_transport_transition",
             )
         departs = parse_datetime(str(transport["departs_at"]))
@@ -2195,7 +2190,7 @@ def arrive_transport(
         transport = _transport_record(conn, code)
         if transport["status"] != "in_transit":
             raise StateError(
-                f"transport {transport['code']} is {transport['status']}" " and cannot arrive",
+                f"transport {transport['code']} is {transport['status']} and cannot arrive",
                 code="bad_transport_transition",
             )
         puppet = _puppet_by_id(conn, int(transport["puppet_id"]))
@@ -2205,7 +2200,7 @@ def arrive_transport(
         )
         damage_code: str | None = None
         conn.execute(
-            "UPDATE puppet_transport SET status = 'arrived', condition_in = ?" " WHERE id = ?",
+            "UPDATE puppet_transport SET status = 'arrived', condition_in = ? WHERE id = ?",
             (condition_in, transport["id"]),
         )
         if damaged_in_transit:
@@ -2276,8 +2271,7 @@ def cancel_transport(conn: sqlite3.Connection, actor: str, code: str) -> dict[st
         transport = _transport_record(conn, code)
         if transport["status"] != "planned":
             raise StateError(
-                f"transport {transport['code']} is {transport['status']}"
-                " and cannot be cancelled",
+                f"transport {transport['code']} is {transport['status']} and cannot be cancelled",
                 code="bad_transport_transition",
             )
         conn.execute(

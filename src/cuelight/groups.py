@@ -591,8 +591,7 @@ def set_final_count(
         ).fetchone()
         if allocation is None:
             raise NotFoundError(
-                f"performance #{performance_id} has no allocation on"
-                f" contract {contract['code']}",
+                f"performance #{performance_id} has no allocation on contract {contract['code']}",
                 code="allocation_not_found",
             )
         if seats > int(allocation["seats_allocated"]):

@@ -858,8 +858,7 @@ def ranking(
             str(mark["criterion"]): round(float(mark["mean_x2"]) / 2, 2) for mark in marks
         }
         judges = conn.execute(
-            "SELECT COUNT(DISTINCT panellist) AS n FROM audition_scores"
-            " WHERE application_id = ?",
+            "SELECT COUNT(DISTINCT panellist) AS n FROM audition_scores WHERE application_id = ?",
             (int(row["id"]),),
         ).fetchone()
         application["panellists"] = int(judges["n"])
@@ -889,8 +888,7 @@ def invite_callback(conn: sqlite3.Connection, actor: str, application_id: int) -
                 code="not_seen",
             )
         conn.execute(
-            "UPDATE audition_applications SET status = 'callback', stage = 'callback'"
-            " WHERE id = ?",
+            "UPDATE audition_applications SET status = 'callback', stage = 'callback' WHERE id = ?",
             (application_id,),
         )
         audit.record(conn, actor, "audition.callback", "audition_application", application_id, {})

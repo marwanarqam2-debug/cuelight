@@ -323,7 +323,7 @@ def get_programme(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
     """One programme with application tallies by state."""
     programme = _programme_record(conn, code)
     states = conn.execute(
-        "SELECT state, COUNT(*) AS n FROM residencies" " WHERE programme_id = ? GROUP BY state",
+        "SELECT state, COUNT(*) AS n FROM residencies WHERE programme_id = ? GROUP BY state",
         (programme["id"],),
     ).fetchall()
     programme["residencies_by_state"] = {str(row["state"]): int(row["n"]) for row in states}
@@ -350,7 +350,7 @@ def list_programmes(
         params.append(venues.get_venue(conn, venue_code)["id"])
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT p.code FROM residency_programmes p {where}" " ORDER BY p.starts_on, p.code",
+        f"SELECT p.code FROM residency_programmes p {where} ORDER BY p.starts_on, p.code",
         params,
     ).fetchall()
     return [get_programme(conn, str(row["code"])) for row in rows]
@@ -674,7 +674,7 @@ def apply_residency(
             (programme["id"], email, title),
         ).fetchone():
             raise ConflictError(
-                f"{email} already has a live application for {title!r}" f" in {programme['code']}",
+                f"{email} already has a live application for {title!r} in {programme['code']}",
                 code="application_exists",
             )
         cursor = conn.execute(
@@ -764,7 +764,7 @@ def list_residencies(
         params.append(people.get_person(conn, mentor_code)["id"])
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT r.code FROM residencies r {where}" " ORDER BY r.starts_on, r.applied_on, r.code",
+        f"SELECT r.code FROM residencies r {where} ORDER BY r.starts_on, r.applied_on, r.code",
         params,
     ).fetchall()
     return [get_residency(conn, str(row["code"])) for row in rows]
@@ -1101,7 +1101,7 @@ def record_spend(
             (residency["id"], spend_reference),
         ).fetchone():
             raise ConflictError(
-                f"spend reference {spend_reference!r} already exists" f" on {residency['code']}",
+                f"spend reference {spend_reference!r} already exists on {residency['code']}",
                 code="spend_reference_exists",
             )
         cursor = conn.execute(
@@ -1219,7 +1219,7 @@ def add_event(
         stay_end = parse_date(str(residency["ends_on"]), "ends_on")
         if not stay_start <= starts.date() <= stay_end + timedelta(days=14):
             raise ValidationError(
-                "an outcome event must fall inside the stay or the" " fortnight after it",
+                "an outcome event must fall inside the stay or the fortnight after it",
                 code="event_outside_stay",
             )
         space_id: int | None = (
@@ -1293,7 +1293,7 @@ def list_events(
         params.append(status)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT e.code FROM residency_events e {where}" " ORDER BY e.scheduled_at, e.code",
+        f"SELECT e.code FROM residency_events e {where} ORDER BY e.scheduled_at, e.code",
         params,
     ).fetchall()
     return [get_event(conn, str(row["code"])) for row in rows]
@@ -1314,7 +1314,7 @@ def complete_event(
         event = _event_record(conn, code)
         if event["status"] != "scheduled":
             raise StateError(
-                f"event {event['code']} is {event['status']}; only scheduled" " events complete",
+                f"event {event['code']} is {event['status']}; only scheduled events complete",
                 code="event_not_scheduled",
             )
         capacity = int(event["audience_capacity"])
@@ -1346,11 +1346,11 @@ def cancel_event(conn: sqlite3.Connection, actor: str, code: str, *, reason: str
         event = _event_record(conn, code)
         if event["status"] != "scheduled":
             raise StateError(
-                f"event {event['code']} is {event['status']}; only scheduled" " events cancel",
+                f"event {event['code']} is {event['status']}; only scheduled events cancel",
                 code="event_not_scheduled",
             )
         conn.execute(
-            "UPDATE residency_events SET status = 'cancelled'," " cancel_reason = ? WHERE id = ?",
+            "UPDATE residency_events SET status = 'cancelled', cancel_reason = ? WHERE id = ?",
             (clean_text(reason, "reason", max_length=500), event["id"]),
         )
         audit.record(

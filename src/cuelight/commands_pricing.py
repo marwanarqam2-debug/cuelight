@@ -67,8 +67,7 @@ def _rule_table(rows: list[dict[str, Any]]) -> str:
     for row in rows:
         item = dict(row)
         item["band"] = (
-            f"{format_bp(int(row['min_occupancy_bp']))}"
-            f"..{format_bp(int(row['max_occupancy_bp']))}"
+            f"{format_bp(int(row['min_occupancy_bp']))}..{format_bp(int(row['max_occupancy_bp']))}"
             if row["max_occupancy_bp"] is not None
             else f"{format_bp(int(row['min_occupancy_bp']))}+"
         )

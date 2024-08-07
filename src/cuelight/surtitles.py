@@ -119,8 +119,7 @@ def _script_row(conn: sqlite3.Connection, production_code: str, code: str) -> di
 def _revision_counts(conn: sqlite3.Connection, script_id: int) -> dict[str, int]:
     counts = {status: 0 for status in REVISION_STATUSES}
     for row in conn.execute(
-        "SELECT status, COUNT(*) AS n FROM surtitle_revisions WHERE script_id = ?"
-        " GROUP BY status",
+        "SELECT status, COUNT(*) AS n FROM surtitle_revisions WHERE script_id = ? GROUP BY status",
         (script_id,),
     ).fetchall():
         counts[row["status"]] = int(row["n"])
@@ -132,8 +131,7 @@ def _script_view(conn: sqlite3.Connection, script: dict[str, Any]) -> dict[str, 
     view = dict(script)
     view["revisions"] = _revision_counts(conn, int(script["id"]))
     locked = conn.execute(
-        "SELECT revision_number FROM surtitle_revisions"
-        " WHERE script_id = ? AND status = 'locked'",
+        "SELECT revision_number FROM surtitle_revisions WHERE script_id = ? AND status = 'locked'",
         (script["id"],),
     ).fetchone()
     view["locked_revision"] = int(locked["revision_number"]) if locked else None
@@ -332,8 +330,7 @@ def add_revision(
             ).fetchone()["n"]
         )
         cursor = conn.execute(
-            "INSERT INTO surtitle_revisions (script_id, revision_number, notes)"
-            " VALUES (?, ?, ?)",
+            "INSERT INTO surtitle_revisions (script_id, revision_number, notes) VALUES (?, ?, ?)",
             (script["id"], number, clean_text(notes, "notes", max_length=500, allow_empty=True)),
         )
         revision_id = int(cursor.lastrowid or 0)
@@ -443,8 +440,7 @@ def set_revision_status(
                     "a revision with no cues cannot go to review", code="revision_empty"
                 )
             conn.execute(
-                "UPDATE surtitle_revisions SET status = 'in_review', submitted_on = ?"
-                " WHERE id = ?",
+                "UPDATE surtitle_revisions SET status = 'in_review', submitted_on = ? WHERE id = ?",
                 (when.isoformat(), revision["id"]),
             )
         elif status == "approved":
@@ -460,7 +456,7 @@ def set_revision_status(
                 (revision["script_id"],),
             )
             conn.execute(
-                "UPDATE surtitle_revisions SET status = 'locked', locked_on = ?" " WHERE id = ?",
+                "UPDATE surtitle_revisions SET status = 'locked', locked_on = ? WHERE id = ?",
                 (when.isoformat(), revision["id"]),
             )
         else:  # back to draft for rework
@@ -557,8 +553,7 @@ def add_cue(
         ).fetchone()
         if clash:
             raise ConflictError(
-                f"cue {sequence} at {offset_seconds}s is out of order with"
-                f" cue {clash['sequence']}",
+                f"cue {sequence} at {offset_seconds}s is out of order with cue {clash['sequence']}",
                 code="cue_out_of_order",
             )
         cursor = conn.execute(
@@ -767,8 +762,7 @@ def deliver_translation(
             )
         when = parse_date(delivered_on, "delivered_on")
         conn.execute(
-            "UPDATE surtitle_translations SET status = 'delivered', delivered_on = ?"
-            " WHERE id = ?",
+            "UPDATE surtitle_translations SET status = 'delivered', delivered_on = ? WHERE id = ?",
             (when.isoformat(), translation_id),
         )
         audit.record(
@@ -802,8 +796,7 @@ def accept_translation(
                 "the translator cannot accept their own delivery", code="separation_of_duties"
             )
         conn.execute(
-            "UPDATE surtitle_translations SET status = 'accepted', accepted_by_id = ?"
-            " WHERE id = ?",
+            "UPDATE surtitle_translations SET status = 'accepted', accepted_by_id = ? WHERE id = ?",
             (person["id"], translation_id),
         )
         audit.record(
@@ -1217,8 +1210,7 @@ def cancel_assignment(
                 f"assignment {assignment_id} is {assignment['status']}", code="bad_transition"
             )
         conn.execute(
-            "UPDATE surtitle_assignments SET status = 'cancelled', cancel_reason = ?"
-            " WHERE id = ?",
+            "UPDATE surtitle_assignments SET status = 'cancelled', cancel_reason = ? WHERE id = ?",
             (clean_text(reason, "reason", max_length=300), assignment_id),
         )
         audit.record(
@@ -1416,7 +1408,7 @@ def finish_run(
         if status == "abandoned" and not finish_note:
             raise ValidationError("abandoning a run needs a note", code="finish_note_required")
         conn.execute(
-            "UPDATE surtitle_runs SET status = ?, ended_at = ?, finish_note = ?" " WHERE id = ?",
+            "UPDATE surtitle_runs SET status = ?, ended_at = ?, finish_note = ? WHERE id = ?",
             (status, format_datetime(when), finish_note, run_id),
         )
         if status == "completed":
@@ -1469,7 +1461,7 @@ def readiness_report(conn: sqlite3.Connection, *, as_of: str, days: int = 14) ->
         performance_ready = True
         for script in scripts:
             locked = conn.execute(
-                "SELECT id FROM surtitle_revisions WHERE script_id = ?" " AND status = 'locked'",
+                "SELECT id FROM surtitle_revisions WHERE script_id = ? AND status = 'locked'",
                 (script["id"],),
             ).fetchone()
             assignment = conn.execute(

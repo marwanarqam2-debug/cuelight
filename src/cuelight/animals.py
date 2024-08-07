@@ -363,7 +363,7 @@ def _handler_reasons(handler: dict[str, Any], category: str, on: date) -> list[s
         )
     if handler["scope"] not in ("all", category):
         reasons.append(
-            f"handler {handler['code']}'s licence scope is {handler['scope']}," f" not {category}"
+            f"handler {handler['code']}'s licence scope is {handler['scope']}, not {category}"
         )
     return reasons
 
@@ -393,7 +393,7 @@ def _housing_view(conn: sqlite3.Connection, housing_id: int) -> dict[str, Any]:
     if view is None:
         raise NotFoundError(f"housing #{housing_id} does not exist", code="housing_not_found")
     occupants = conn.execute(
-        "SELECT COUNT(*) AS n FROM animal_placements" " WHERE housing_id = ? AND to_on IS NULL",
+        "SELECT COUNT(*) AS n FROM animal_placements WHERE housing_id = ? AND to_on IS NULL",
         (housing_id,),
     ).fetchone()
     view["occupants"] = int(occupants["n"])
@@ -602,7 +602,7 @@ def _housing_reasons(housing: dict[str, Any], animal: dict[str, Any]) -> list[st
     categories = _allowed_categories(str(housing["allowed_categories"]))
     if categories != ["all"] and animal["category"] not in categories:
         reasons.append(
-            f"housing {housing['code']} takes {', '.join(categories)}," f" not {animal['category']}"
+            f"housing {housing['code']} takes {', '.join(categories)}, not {animal['category']}"
         )
     max_weight = int(housing["max_weight_grams"])
     if max_weight and int(animal["weight_grams"]) > max_weight:
@@ -700,8 +700,7 @@ def register_animal(
         handler = get_handler(conn, handler_code) if handler_code else None
         if handler is not None and handler["scope"] not in ("all", category):
             raise StateError(
-                f"handler {handler['code']}'s licence scope is {handler['scope']},"
-                f" not {category}",
+                f"handler {handler['code']}'s licence scope is {handler['scope']}, not {category}",
                 code="handler_not_licensed",
             )
         born = parse_date(born_on, "born_on") if born_on else None
@@ -782,8 +781,7 @@ def list_animals(
         params.append(_choice(category, CATEGORIES, "category"))
     if housing_code is not None:
         clauses.append(
-            "id IN (SELECT animal_id FROM animal_placements"
-            " WHERE housing_id = ? AND to_on IS NULL)"
+            "id IN (SELECT animal_id FROM animal_placements WHERE housing_id = ? AND to_on IS NULL)"
         )
         params.append(get_housing(conn, housing_code)["id"])
     return _list(conn, "stage_animals", clauses, params, "code", lambda i: _animal_view(conn, i))
@@ -978,8 +976,7 @@ def _place(
     note: str,
 ) -> int:
     cursor = conn.execute(
-        "INSERT INTO animal_placements (animal_id, housing_id, from_on, note)"
-        " VALUES (?, ?, ?, ?)",
+        "INSERT INTO animal_placements (animal_id, housing_id, from_on, note) VALUES (?, ?, ?, ?)",
         (
             animal["id"],
             housing["id"],
@@ -1523,7 +1520,7 @@ def _rest_reasons(animal: dict[str, Any], worked: set[date], new_day: date) -> l
         length = (run_end - run_start).days + 1
         if length > max_run and run_start <= new_day <= run_end:
             reasons.append(
-                f"{animal['code']} would work {length} consecutive days" f" (limit {max_run})"
+                f"{animal['code']} would work {length} consecutive days (limit {max_run})"
             )
         if index and min_rest:
             prev_start, prev_end = runs[index - 1]
@@ -1590,7 +1587,7 @@ def appearance_reasons(
             )
         if int(animal["max_age_years"]) and age >= int(animal["max_age_years"]) * 12:
             reasons.append(
-                f"{animal['code']} reaches its {animal['max_age_years']}-year" " working-age limit"
+                f"{animal['code']} reaches its {animal['max_age_years']}-year working-age limit"
             )
     placement = _placement_on(conn, int(animal["id"]), day)
     if placement is None:
@@ -1623,7 +1620,7 @@ def appearance_reasons(
             same_day += 1
         if starts < other_end and other_start < ends:
             reasons.append(
-                f"overlaps appearance #{_appearance_id} at" f" {format_datetime(other_start)}"
+                f"overlaps appearance #{_appearance_id} at {format_datetime(other_start)}"
             )
     if same_day >= int(animal["max_appearances_per_day"]):
         reasons.append(
@@ -2318,8 +2315,7 @@ def schedule_transport(
         ):
             if depart < end and start < arrive:
                 raise StateError(
-                    f"transport overlaps appearance #{appearance_id} at"
-                    f" {format_datetime(start)}",
+                    f"transport overlaps appearance #{appearance_id} at {format_datetime(start)}",
                     code="transport_conflict",
                 )
         for other in conn.execute(
@@ -2384,8 +2380,7 @@ def depart_transport(
             )
         moment = parse_datetime(at, "at")
         conn.execute(
-            "UPDATE animal_transports SET status = 'in_transit', actual_depart_at = ?"
-            " WHERE id = ?",
+            "UPDATE animal_transports SET status = 'in_transit', actual_depart_at = ? WHERE id = ?",
             (format_datetime(moment), transport_id),
         )
         audit.record(
@@ -2441,12 +2436,12 @@ def arrive_transport(
         )
         if destination is None:
             conn.execute(
-                "UPDATE animal_placements SET to_on = ?" " WHERE animal_id = ? AND to_on IS NULL",
+                "UPDATE animal_placements SET to_on = ? WHERE animal_id = ? AND to_on IS NULL",
                 (arrival_day.isoformat(), animal["id"]),
             )
         elif animal["housing_code"] != destination["code"]:
             conn.execute(
-                "UPDATE animal_placements SET to_on = ?" " WHERE animal_id = ? AND to_on IS NULL",
+                "UPDATE animal_placements SET to_on = ? WHERE animal_id = ? AND to_on IS NULL",
                 ((arrival_day - timedelta(days=1)).isoformat(), animal["id"]),
             )
             _place(conn, animal, destination, arrival_day, f"Transport #{transport_id}")

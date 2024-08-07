@@ -807,7 +807,7 @@ def withdraw_certificate(
             (day.isoformat(), clean_text(note, "note", max_length=500), certificate["id"]),
         )
         conn.execute(
-            "UPDATE immigration_applications SET certificate_id = NULL" " WHERE certificate_id = ?",
+            "UPDATE immigration_applications SET certificate_id = NULL WHERE certificate_id = ?",
             (certificate["id"],),
         )
         audit.record(
@@ -964,8 +964,7 @@ def withdraw_dependant(
             )
         day = parse_date(on, "on")
         conn.execute(
-            "UPDATE immigration_dependants SET status = 'withdrawn', decided_on = ?"
-            " WHERE id = ?",
+            "UPDATE immigration_dependants SET status = 'withdrawn', decided_on = ? WHERE id = ?",
             (day.isoformat(), dependant_id),
         )
         audit.record(
@@ -1209,8 +1208,7 @@ def record_biometrics(
         application = get_application(conn, code)
         if application["status"] != "submitted":
             raise StateError(
-                f"{application['code']} is {application['status']}; biometrics follow"
-                " submission",
+                f"{application['code']} is {application['status']}; biometrics follow submission",
                 code="bad_transition",
             )
         day = _transition_day(application["submitted_on"], on)

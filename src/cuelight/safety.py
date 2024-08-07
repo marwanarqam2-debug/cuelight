@@ -708,7 +708,7 @@ def list_actions(
         params.append(int(people.get_person(conn, assignee_code)["id"]))
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT ca.id FROM corrective_actions ca {where}" " ORDER BY ca.due_on, ca.id",
+        f"SELECT ca.id FROM corrective_actions ca {where} ORDER BY ca.due_on, ca.id",
         params,
     ).fetchall()
     moment = parse_date(as_of, "as_of") if as_of else None
@@ -738,8 +738,7 @@ def _action_transition(
             updates = guard(action)
         if action["status"] not in allowed_from:
             raise StateError(
-                f"corrective action #{action_id} is {action['status']};"
-                f" it cannot become {target}",
+                f"corrective action #{action_id} is {action['status']}; it cannot become {target}",
                 code="action_state",
             )
         assignments = (
@@ -974,7 +973,7 @@ def list_inspections(
         params.append(result)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT i.id FROM safety_inspections i {where}" " ORDER BY i.performed_on DESC, i.id DESC",
+        f"SELECT i.id FROM safety_inspections i {where} ORDER BY i.performed_on DESC, i.id DESC",
         params,
     ).fetchall()
     return [_inspection_view(conn, int(row["id"])) for row in rows]

@@ -231,7 +231,7 @@ def set_policy_status(
                     code="separation_of_duties",
                 )
             conn.execute(
-                "UPDATE pricing_policies SET status = 'approved'," " approved_by = ? WHERE id = ?",
+                "UPDATE pricing_policies SET status = 'approved', approved_by = ? WHERE id = ?",
                 (actor, int(policy["id"])),
             )
         elif status == "active":
@@ -375,12 +375,12 @@ def add_rule(
             raise ValidationError("adjustment must not be zero", code="zero_adjustment")
         if adjustment_bp > int(policy["max_uplift_bp"]):
             raise ValidationError(
-                f"adjustment exceeds the policy max uplift" f" ({policy['max_uplift_bp']}bp)",
+                f"adjustment exceeds the policy max uplift ({policy['max_uplift_bp']}bp)",
                 code="adjustment_over_guardrail",
             )
         if adjustment_bp < -int(policy["max_discount_bp"]):
             raise ValidationError(
-                f"adjustment exceeds the policy max discount" f" ({policy['max_discount_bp']}bp)",
+                f"adjustment exceeds the policy max discount ({policy['max_discount_bp']}bp)",
                 code="adjustment_over_guardrail",
             )
         bounded_int(priority, "priority", minimum=-1_000, maximum=1_000)
@@ -423,8 +423,7 @@ def add_rule(
         ).fetchone()
         if clash is not None:
             raise ConflictError(
-                f"rule #{clash['id']} already covers that occupancy at"
-                " the same priority and scope",
+                f"rule #{clash['id']} already covers that occupancy at the same priority and scope",
                 code="ambiguous_rule",
             )
         cursor = conn.execute(
@@ -688,7 +687,7 @@ def _apply_one(
     )
     if priced["rule_id"] is None:
         raise StateError(
-            f"no rule matches occupancy {priced['occupancy_bp']}bp for" f" {ticket_class_code}",
+            f"no rule matches occupancy {priced['occupancy_bp']}bp for {ticket_class_code}",
             code="no_matching_rule",
         )
     ticket_class = _ticket_class(

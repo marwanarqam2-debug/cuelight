@@ -386,7 +386,7 @@ def _budget(ctx: Context, args: argparse.Namespace) -> Result:
     )
     return Result(
         data,
-        f"Residency {data['code']} budget is now" f" {format_cents(int(data['budget_cents']))}.",
+        f"Residency {data['code']} budget is now {format_cents(int(data['budget_cents']))}.",
     )
 
 

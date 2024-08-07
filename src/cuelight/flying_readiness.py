@@ -127,8 +127,7 @@ def readiness(conn: sqlite3.Connection, code: str, *, as_of: str) -> dict[str, A
                 {
                     "code": "fit_check_failed",
                     "message": (
-                        f"{label}: latest harness fit check"
-                        f" {performer['fit_checked_on']} failed"
+                        f"{label}: latest harness fit check {performer['fit_checked_on']} failed"
                     ),
                 }
             )
@@ -147,7 +146,7 @@ def readiness(conn: sqlite3.Connection, code: str, *, as_of: str) -> dict[str, A
                 {
                     "code": "fit_check_expiring",
                     "message": (
-                        f"{label}: harness fit check runs out" f" {performer['fit_expires_on']}"
+                        f"{label}: harness fit check runs out {performer['fit_expires_on']}"
                     ),
                 }
             )
@@ -271,8 +270,7 @@ def readiness(conn: sqlite3.Connection, code: str, *, as_of: str) -> dict[str, A
                 {
                     "code": "system_inspection_overdue",
                     "message": (
-                        f"system {system['code']} inspection was due"
-                        f" {system['inspection_due_on']}"
+                        f"system {system['code']} inspection was due {system['inspection_due_on']}"
                     ),
                 }
             )
@@ -281,7 +279,7 @@ def readiness(conn: sqlite3.Connection, code: str, *, as_of: str) -> dict[str, A
                 {
                     "code": "system_inspection_due_soon",
                     "message": (
-                        f"system {system['code']} inspection due" f" {system['inspection_due_on']}"
+                        f"system {system['code']} inspection due {system['inspection_due_on']}"
                     ),
                 }
             )
@@ -306,9 +304,7 @@ def readiness(conn: sqlite3.Connection, code: str, *, as_of: str) -> dict[str, A
             blockers.append(
                 {
                     "code": "hardware_not_active",
-                    "message": (
-                        f"{hardware['kind']} {hardware['code']}" f" is {hardware['status']}"
-                    ),
+                    "message": (f"{hardware['kind']} {hardware['code']} is {hardware['status']}"),
                 }
             )
         if hardware["age_expired"]:
@@ -316,8 +312,7 @@ def readiness(conn: sqlite3.Connection, code: str, *, as_of: str) -> dict[str, A
                 {
                     "code": "hardware_retired_by_age",
                     "message": (
-                        f"{hardware['kind']} {hardware['code']} aged out"
-                        f" {hardware['retires_on']}"
+                        f"{hardware['kind']} {hardware['code']} aged out {hardware['retires_on']}"
                     ),
                 }
             )
