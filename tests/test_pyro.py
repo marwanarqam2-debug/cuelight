@@ -286,7 +286,7 @@ def test_lot_receipt_capacity_and_dates(house: sqlite3.Connection) -> None:
     with pytest.raises(ConflictError, match="room for 30"):
         lot(house, "lot2", quantity=31)
     # The magazine takes no 1.1G at all.
-    with pytest.raises(ConflictError, match="takes no 1.1G"):
+    with pytest.raises(ConflictError, match=r"takes no 1.1G"):
         lot(house, "lot2", quantity=1, effect_code="MINE")
     with pytest.raises(ValidationError, match="expire after"):
         lot(house, "lot2", quantity=1, received="2026-09-01", expires="2026-09-01")
@@ -404,7 +404,7 @@ def test_cue_gates_distance_licence_stock(house: sqlite3.Connection) -> None:
     with pytest.raises(ConflictError, match="too close"):
         cue(house, label="Q2", distance_cm=399)
     # An operator licence does not cover 1.3G.
-    with pytest.raises(ConflictError, match="may not fire 1.3G"):
+    with pytest.raises(ConflictError, match=r"may not fire 1.3G"):
         cue(house, label="Q2", effect_code="MINE", lot_code="LOTMINE", distance_cm=1000)
     # The lot must hold the named effect.
     with pytest.raises(ValidationError, match="holds FLASH"):

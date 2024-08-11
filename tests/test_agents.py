@@ -312,7 +312,7 @@ def test_runoff_commission_after_termination(house: sqlite3.Connection) -> None:
     assert late["runoff"] is True
     assert late["commission_cents"] == 100_000
     # Booked after termination: no commission here.
-    with pytest.raises(ConflictError, match="booked after|terminated"):
+    with pytest.raises(ConflictError, match=r"booked after|terminated"):
         engagement(
             house,
             "eng3",

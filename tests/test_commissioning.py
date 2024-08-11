@@ -205,7 +205,7 @@ def test_party_status_rules(house: sqlite3.Connection) -> None:
     assert blocked["status"] == "blocked"
     with pytest.raises(StateError, match="already blocked"):
         commissioning.set_artist_status(house, ACTOR, "BETA-CO", "blocked", reason="again")
-    with pytest.raises(StateError, match="not active|is blocked"):
+    with pytest.raises(StateError, match=r"not active|is blocked"):
         propose(house, "COM-B", artist="BETA-CO", title="Blocked Work")
     commissioning.set_artist_status(house, ACTOR, "BETA-CO", "active")
     contracted(house)

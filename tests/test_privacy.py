@@ -604,7 +604,7 @@ def test_request_identity_gate_and_fulfilment(house: sqlite3.Connection) -> None
         house, ACTOR, "REQ1", on="2026-04-03", method="passport at box office"
     )
     assert verified["status"] == "verifying"
-    with pytest.raises(StateError, match="already verified|was verified"):
+    with pytest.raises(StateError, match=r"already verified|was verified"):
         privacy.verify_request_identity(house, ACTOR, "REQ1", on="2026-04-04", method="again")
     with pytest.raises(StateError, match="start it"):
         privacy.fulfil_request(house, ACTOR, "REQ1", on="2026-04-04", response_summary="sent")
@@ -646,7 +646,7 @@ def test_erasure_blocked_by_retention_obligation(house: sqlite3.Connection) -> N
     started_request(
         house, kind="erasure", hold_reason="open subscription contract until 2027-01-31"
     )
-    with pytest.raises(StateError, match="retention|blocked"):
+    with pytest.raises(StateError, match=r"retention|blocked"):
         privacy.fulfil_request(house, ACTOR, "REQ1", on="2026-04-20", response_summary="erased")
     refused = privacy.refuse_request(
         house,
@@ -921,7 +921,7 @@ def test_breach_72h_clock_and_lateness(house: sqlite3.Connection) -> None:
     )
     assert notified["regulator_late"] is True
     assert notified["regulator_notified_after_minutes"] == 73 * 60
-    with pytest.raises(StateError, match="already|was notified|notified at"):
+    with pytest.raises(StateError, match=r"already|was notified|notified at"):
         privacy.notify_regulator(house, ACTOR, "BR1", at="2026-05-04T11:00")
     breach(house, code="br2", discovered_at="2026-05-01T09:30", risk="medium")
     in_time = privacy.notify_regulator(house, ACTOR, "BR2", at="2026-05-04T09:30")
