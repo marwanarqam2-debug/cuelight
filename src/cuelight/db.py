@@ -7530,6 +7530,159 @@ MIGRATIONS: list[tuple[int, str]] = [
         CREATE INDEX idx_wig_care_piece ON wig_care_jobs (piece_id, status, due_on);
         """,
     ),
+    (
+        64,
+        """
+        CREATE TABLE merch_products (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            category TEXT NOT NULL
+                CHECK (category IN ('programme', 'apparel', 'poster', 'recording',
+                                    'book', 'souvenir', 'other')),
+            production_id INTEGER REFERENCES productions (id),
+            family_code TEXT NOT NULL DEFAULT '',
+            variant TEXT NOT NULL DEFAULT '',
+            price_cents INTEGER NOT NULL CHECK (price_cents >= 0),
+            cost_cents INTEGER NOT NULL DEFAULT 0 CHECK (cost_cents >= 0),
+            royalty_bp INTEGER NOT NULL DEFAULT 0
+                CHECK (royalty_bp BETWEEN 0 AND 10000),
+            tax_bp INTEGER NOT NULL DEFAULT 0 CHECK (tax_bp BETWEEN 0 AND 10000),
+            reorder_level INTEGER NOT NULL DEFAULT 0 CHECK (reorder_level >= 0),
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'on_sale', 'withdrawn', 'discontinued'))
+        );
+        CREATE INDEX idx_merch_products_status ON merch_products (status, category);
+
+        CREATE TABLE merch_stalls (
+            id INTEGER PRIMARY KEY,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            code TEXT NOT NULL,
+            name TEXT NOT NULL,
+            float_cents INTEGER NOT NULL DEFAULT 0 CHECK (float_cents >= 0),
+            status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
+            UNIQUE (venue_id, code)
+        );
+
+        CREATE TABLE merch_stock (
+            stall_id INTEGER NOT NULL REFERENCES merch_stalls (id),
+            product_id INTEGER NOT NULL REFERENCES merch_products (id),
+            units INTEGER NOT NULL DEFAULT 0 CHECK (units >= 0),
+            PRIMARY KEY (stall_id, product_id)
+        );
+
+        CREATE TABLE merch_sales (
+            id INTEGER PRIMARY KEY,
+            stall_id INTEGER NOT NULL REFERENCES merch_stalls (id),
+            performance_id INTEGER REFERENCES performances (id),
+            sold_at TEXT NOT NULL,
+            seller TEXT NOT NULL,
+            payment_method TEXT NOT NULL
+                CHECK (payment_method IN ('cash', 'card', 'comp')),
+            total_cents INTEGER NOT NULL CHECK (total_cents >= 0),
+            tendered_cents INTEGER NOT NULL DEFAULT 0 CHECK (tendered_cents >= 0),
+            change_cents INTEGER NOT NULL DEFAULT 0 CHECK (change_cents >= 0),
+            comp_reason TEXT NOT NULL DEFAULT '',
+            comp_authoriser TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'completed'
+                CHECK (status IN ('completed', 'part_refunded', 'refunded', 'void')),
+            void_reason TEXT NOT NULL DEFAULT '',
+            void_authoriser TEXT NOT NULL DEFAULT '',
+            CHECK (payment_method <> 'comp' OR comp_authoriser <> ''),
+            CHECK (status <> 'void' OR void_authoriser <> '')
+        );
+        CREATE INDEX idx_merch_sales_stall ON merch_sales (stall_id, sold_at);
+
+        CREATE TABLE merch_sale_lines (
+            id INTEGER PRIMARY KEY,
+            sale_id INTEGER NOT NULL REFERENCES merch_sales (id),
+            product_id INTEGER NOT NULL REFERENCES merch_products (id),
+            units INTEGER NOT NULL CHECK (units >= 1),
+            refunded_units INTEGER NOT NULL DEFAULT 0 CHECK (refunded_units >= 0),
+            price_cents INTEGER NOT NULL CHECK (price_cents >= 0),
+            cost_cents INTEGER NOT NULL DEFAULT 0 CHECK (cost_cents >= 0),
+            discount_bp INTEGER NOT NULL DEFAULT 0
+                CHECK (discount_bp BETWEEN 0 AND 5000),
+            gross_cents INTEGER NOT NULL CHECK (gross_cents >= 0),
+            discount_cents INTEGER NOT NULL DEFAULT 0 CHECK (discount_cents >= 0),
+            net_cents INTEGER NOT NULL CHECK (net_cents >= 0),
+            royalty_bp INTEGER NOT NULL DEFAULT 0 CHECK (royalty_bp >= 0),
+            royalty_cents INTEGER NOT NULL DEFAULT 0 CHECK (royalty_cents >= 0),
+            tax_bp INTEGER NOT NULL DEFAULT 0 CHECK (tax_bp >= 0),
+            tax_cents INTEGER NOT NULL DEFAULT 0 CHECK (tax_cents >= 0),
+            CHECK (refunded_units <= units),
+            CHECK (gross_cents - discount_cents = net_cents),
+            UNIQUE (sale_id, product_id)
+        );
+        CREATE INDEX idx_merch_sale_lines_product
+            ON merch_sale_lines (product_id, sale_id);
+
+        CREATE TABLE merch_refunds (
+            id INTEGER PRIMARY KEY,
+            sale_id INTEGER NOT NULL REFERENCES merch_sales (id),
+            sale_line_id INTEGER NOT NULL REFERENCES merch_sale_lines (id),
+            units INTEGER NOT NULL CHECK (units >= 1),
+            refund_cents INTEGER NOT NULL CHECK (refund_cents >= 0),
+            royalty_reversed_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (royalty_reversed_cents >= 0),
+            tax_reversed_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (tax_reversed_cents >= 0),
+            damaged INTEGER NOT NULL DEFAULT 0 CHECK (damaged IN (0, 1)),
+            refunded_on TEXT NOT NULL,
+            reason TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_merch_refunds_sale ON merch_refunds (sale_id, refunded_on);
+
+        CREATE TABLE merch_movements (
+            id INTEGER PRIMARY KEY,
+            stall_id INTEGER NOT NULL REFERENCES merch_stalls (id),
+            product_id INTEGER NOT NULL REFERENCES merch_products (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('delivery', 'transfer_out', 'transfer_in', 'sale',
+                                'refund', 'write_off', 'count_adjustment')),
+            units INTEGER NOT NULL,
+            moved_on TEXT NOT NULL,
+            unit_cost_cents INTEGER NOT NULL DEFAULT 0 CHECK (unit_cost_cents >= 0),
+            sale_id INTEGER REFERENCES merch_sales (id),
+            note TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_merch_movements_product
+            ON merch_movements (product_id, moved_on);
+
+        CREATE TABLE merch_counts (
+            id INTEGER PRIMARY KEY,
+            stall_id INTEGER NOT NULL REFERENCES merch_stalls (id),
+            counted_on TEXT NOT NULL,
+            counted_by TEXT NOT NULL,
+            approved_by TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'posted', 'cancelled')),
+            CHECK (status <> 'posted' OR approved_by <> '')
+        );
+        CREATE UNIQUE INDEX idx_merch_counts_open
+            ON merch_counts (stall_id) WHERE status = 'open';
+
+        CREATE TABLE merch_count_lines (
+            id INTEGER PRIMARY KEY,
+            count_id INTEGER NOT NULL REFERENCES merch_counts (id),
+            product_id INTEGER NOT NULL REFERENCES merch_products (id),
+            ledger_units INTEGER NOT NULL CHECK (ledger_units >= 0),
+            counted_units INTEGER NOT NULL CHECK (counted_units >= 0),
+            unit_cost_cents INTEGER NOT NULL DEFAULT 0 CHECK (unit_cost_cents >= 0),
+            UNIQUE (count_id, product_id)
+        );
+
+        CREATE TABLE merch_royalty_settlements (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            amount_cents INTEGER NOT NULL CHECK (amount_cents >= 1),
+            settled_on TEXT NOT NULL,
+            reference TEXT NOT NULL
+        );
+        CREATE INDEX idx_merch_royalty_production
+            ON merch_royalty_settlements (production_id, settled_on);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]

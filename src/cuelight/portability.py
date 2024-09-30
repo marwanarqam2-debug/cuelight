@@ -376,6 +376,16 @@ EXPORT_TABLES: tuple[str, ...] = (
     "makeup_patch_tests",
     "makeup_movements",
     "wig_care_jobs",
+    "merch_products",
+    "merch_stalls",
+    "merch_stock",
+    "merch_sales",
+    "merch_sale_lines",
+    "merch_refunds",
+    "merch_movements",
+    "merch_counts",
+    "merch_count_lines",
+    "merch_royalty_settlements",
 )
 
 
