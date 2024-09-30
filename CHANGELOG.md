@@ -2,6 +2,31 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.64.0
+
+- Wig, hair and makeup department: individual pieces (wig, hairpiece,
+  facial hair, prosthetic) with base material, colour, lace type,
+  purchase price and weekly hire fee in integer USD cents, a lifespan
+  counted in uses and a cleaning interval in uses since the last
+  clean. Assignments reserve a piece for a performer on a production
+  with double-booking and one-piece-per-performer rules, a recorded
+  fitting (head measurement) before activation, and a hygiene gate
+  that refuses activation when a clean is due. Returns count uses,
+  charge hire by started weeks and route the piece to cleaning when
+  the interval is reached; worn-out pieces cannot be assigned until
+  a repair extends their lifespan.
+- Makeup designs per production/person/role with application and
+  removal minutes and allergen notes; approval is a
+  separation-of-duties step the designer cannot perform, one live
+  design per role. Consumable stock with expiry and reorder levels
+  is ledgered through restock/issue/return/waste movements; expired
+  stock cannot be issued, and patch-tested products only issue to a
+  person with a current passing patch test (180-day validity).
+  Care jobs (clean/restyle/repair) reset hygiene or extend lifespan.
+  Reports: production readiness, hygiene (clean due, worn out,
+  expired/low stock, expiring patch tests, overdue care) and money.
+  Wig and makeup tables join the export/import list (schema 63).
+
 ## 0.63.0
 
 - Cloakroom and lost property: points per venue with item capacity, a

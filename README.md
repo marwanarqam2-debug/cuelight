@@ -117,6 +117,7 @@ command for machine-readable output.
 | `weather` | outdoor weather: forecasts, limits, holds, decisions, proposals |
 | `surtitle` | surtitles/captions: scripts, revisions, cues, boards, operators, runs |
 | `cloakroom` | cloakroom deposits, lost tickets, lost property, claims, disposal |
+| `wig` | wig/hair pieces, fittings, makeup designs, stock, patch tests, care |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -168,7 +169,8 @@ and [docs/hire.md](docs/hire.md) for venue hire, and
 [docs/animals.md](docs/animals.md) for animal performers and welfare, and
 [docs/weather.md](docs/weather.md) for outdoor weather operations, and
 [docs/surtitles.md](docs/surtitles.md) for surtitles and captions, and
-[docs/cloakroom.md](docs/cloakroom.md) for cloakroom and lost property.
+[docs/cloakroom.md](docs/cloakroom.md) for cloakroom and lost property, and
+[docs/wigs.md](docs/wigs.md) for the wig, hair and makeup department.
 
 ## Development
 
