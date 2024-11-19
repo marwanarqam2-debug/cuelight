@@ -49,6 +49,7 @@ from cuelight import (
     commands_licensing,
     commands_maintenance,
     commands_marketing,
+    commands_merch,
     commands_musichire,
     commands_notes,
     commands_orchestra,
@@ -171,6 +172,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands_surtitles.register(subparsers)
     commands_cloakroom.register(subparsers)
     commands_wigs.register(subparsers)
+    commands_merch.register(subparsers)
     return parser
 
 
@@ -204,9 +206,30 @@ def _audit(ctx: Context, args: argparse.Namespace) -> Result:
     return Result(rows, text)
 
 
+_PARSER: argparse.ArgumentParser | None = None
+
+
+def _cached_parser() -> argparse.ArgumentParser:
+    """Return the process-wide parser, building it on first use.
+
+    Registering every command group costs a noticeable fraction of a
+    second, which a one-shot process never notices but an embedding
+    caller (the test suite, a REPL, a service wrapper) pays on every
+    invocation. ``argparse`` parsers are reusable across
+    ``parse_args`` calls — each call builds a fresh namespace from the
+    defaults — so the built parser is cached and shared.
+    :func:`build_parser` still returns a fresh parser for callers
+    that want their own.
+    """
+    global _PARSER
+    if _PARSER is None:
+        _PARSER = build_parser()
+    return _PARSER
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the CLI and return the process exit code."""
-    parser = build_parser()
+    parser = _cached_parser()
     args = parser.parse_args(argv)
     handler = getattr(args, "handler", None)
     if handler is None:
