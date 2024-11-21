@@ -2,6 +2,36 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.65.0
+
+- Merchandise and programme retail: products (programme, apparel,
+  poster, recording, book, souvenir) with cost/price in integer USD
+  cents, royalty and tax in basis points, family/variant lines and a
+  draft/on-sale/withdrawn/discontinued lifecycle (discontinue only
+  with no stock). Stalls per venue with cash floats; shelf stock per
+  stall with a full movement ledger (delivery, transfer, sale,
+  refund, write-off with second approver, count adjustment) and
+  negative-stock refusal.
+- Multi-line sales snapshot price/cost/royalty/tax per line, cap line
+  discounts at 50%, accrue royalty on the discounted net, and settle
+  cash with change, card exact, or comp with reason and a
+  non-seller authoriser. Refunds pro-rate money/royalty/tax (exact
+  on the final refund), return or write off damaged units, and close
+  sales as part-refunded/refunded; voids need a second authoriser.
+  Stock counts snapshot the ledger, value variance at cost and post
+  adjustments with an approver who did not count. Royalty statements
+  per production settle without overpaying. Reports: stall-day
+  takings with expected cash, product margin net of refunds, royalty
+  position, low stock. Merchandise tables join export/import
+  (schema 64).
+- Performance: the CLI parser (dozens of command groups) is built
+  once per process and reused across `main()` calls instead of being
+  rebuilt per invocation, and the test fixtures copy one migrated
+  template database per session instead of replaying every migration
+  per test. Behaviour is unchanged; a regression test pins that
+  cached-parser defaults (``--json``, ``--actor``) never leak between
+  calls.
+
 ## 0.64.0
 
 - Wig, hair and makeup department: individual pieces (wig, hairpiece,
