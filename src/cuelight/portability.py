@@ -386,6 +386,16 @@ EXPORT_TABLES: tuple[str, ...] = (
     "merch_counts",
     "merch_count_lines",
     "merch_royalty_settlements",
+    "literary_writers",
+    "literary_submissions",
+    "literary_reader_reports",
+    "literary_commissions",
+    "literary_milestones",
+    "literary_drafts",
+    "literary_draft_notes",
+    "literary_readings",
+    "literary_options",
+    "literary_option_renewals",
 )
 
 

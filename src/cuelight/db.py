@@ -7683,6 +7683,236 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON merch_royalty_settlements (production_id, settled_on);
         """,
     ),
+    (
+        65,
+        """
+        CREATE TABLE literary_writers (
+            id INTEGER PRIMARY KEY,
+            person_id INTEGER NOT NULL UNIQUE REFERENCES people (id),
+            pen_name TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'inactive'))
+        );
+        CREATE INDEX idx_literary_writers_status
+            ON literary_writers (status);
+
+        CREATE TABLE literary_submissions (
+            id INTEGER PRIMARY KEY,
+            writer_id INTEGER NOT NULL REFERENCES literary_writers (id),
+            title TEXT NOT NULL,
+            genre TEXT NOT NULL DEFAULT '',
+            synopsis TEXT NOT NULL DEFAULT '',
+            page_count INTEGER NOT NULL DEFAULT 0
+                CHECK (page_count BETWEEN 0 AND 2000),
+            cast_size INTEGER NOT NULL DEFAULT 0
+                CHECK (cast_size BETWEEN 0 AND 500),
+            received_on TEXT NOT NULL,
+            turnaround_target_days INTEGER NOT NULL DEFAULT 90
+                CHECK (turnaround_target_days BETWEEN 1 AND 730),
+            reading_started_on TEXT,
+            status TEXT NOT NULL DEFAULT 'received'
+                CHECK (status IN ('received', 'in_reading', 'shortlisted',
+                                  'rejected', 'optioned', 'withdrawn')),
+            decided_on TEXT,
+            rejection_category TEXT NOT NULL DEFAULT ''
+                CHECK (rejection_category IN
+                    ('', 'not_for_us', 'cast_size', 'budget', 'similar_work',
+                     'quality', 'rights', 'timing', 'other')),
+            rejection_note TEXT NOT NULL DEFAULT '',
+            CHECK (reading_started_on IS NULL
+                   OR reading_started_on >= received_on),
+            CHECK (decided_on IS NULL OR decided_on >= received_on),
+            CHECK (status <> 'rejected' OR rejection_category <> ''),
+            CHECK (status NOT IN ('shortlisted', 'rejected', 'optioned',
+                                  'withdrawn')
+                   OR decided_on IS NOT NULL)
+        );
+        CREATE INDEX idx_literary_submissions_status
+            ON literary_submissions (status, received_on);
+        CREATE INDEX idx_literary_submissions_writer
+            ON literary_submissions (writer_id, status);
+
+        CREATE TABLE literary_reader_reports (
+            id INTEGER PRIMARY KEY,
+            submission_id INTEGER NOT NULL
+                REFERENCES literary_submissions (id),
+            reader_name TEXT NOT NULL,
+            score INTEGER NOT NULL CHECK (score BETWEEN 1 AND 10),
+            recommendation TEXT NOT NULL
+                CHECK (recommendation IN ('reject', 'consider', 'shortlist')),
+            summary TEXT NOT NULL,
+            reported_on TEXT NOT NULL,
+            UNIQUE (submission_id, reader_name)
+        );
+        CREATE INDEX idx_literary_reader_reports_submission
+            ON literary_reader_reports (submission_id, reported_on);
+
+        CREATE TABLE literary_commissions (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            writer_id INTEGER NOT NULL REFERENCES literary_writers (id),
+            submission_id INTEGER REFERENCES literary_submissions (id),
+            working_title TEXT NOT NULL,
+            editor_name TEXT NOT NULL,
+            fee_cents INTEGER NOT NULL CHECK (fee_cents >= 1),
+            contract_signed_on TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'completed', 'cancelled')),
+            cancelled_on TEXT,
+            cancel_reason TEXT NOT NULL DEFAULT '',
+            kill_fee_bp INTEGER NOT NULL DEFAULT 0
+                CHECK (kill_fee_bp BETWEEN 0 AND 10000),
+            kill_fee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (kill_fee_cents >= 0),
+            kill_fee_paid_on TEXT,
+            kill_fee_reference TEXT NOT NULL DEFAULT '',
+            CHECK (cancelled_on IS NULL
+                   OR cancelled_on >= contract_signed_on),
+            CHECK (status <> 'cancelled'
+                   OR (cancelled_on IS NOT NULL AND cancel_reason <> '')),
+            CHECK (kill_fee_paid_on IS NULL OR kill_fee_reference <> '')
+        );
+        CREATE INDEX idx_literary_commissions_writer
+            ON literary_commissions (writer_id, status);
+        CREATE INDEX idx_literary_commissions_status
+            ON literary_commissions (status, contract_signed_on);
+
+        CREATE TABLE literary_milestones (
+            id INTEGER PRIMARY KEY,
+            commission_id INTEGER NOT NULL
+                REFERENCES literary_commissions (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('signing', 'first_draft', 'second_draft',
+                                'final')),
+            percent_bp INTEGER NOT NULL
+                CHECK (percent_bp BETWEEN 1 AND 10000),
+            amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0),
+            due_on TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'delivered', 'accepted',
+                                  'paid', 'waived')),
+            accepted_by TEXT NOT NULL DEFAULT '',
+            accepted_on TEXT,
+            paid_on TEXT,
+            payment_reference TEXT NOT NULL DEFAULT '',
+            UNIQUE (commission_id, kind),
+            CHECK (status NOT IN ('accepted', 'paid')
+                   OR (accepted_by <> '' AND accepted_on IS NOT NULL)),
+            CHECK (status <> 'paid'
+                   OR (paid_on IS NOT NULL AND payment_reference <> ''))
+        );
+        CREATE INDEX idx_literary_milestones_due
+            ON literary_milestones (status, due_on);
+
+        CREATE TABLE literary_drafts (
+            id INTEGER PRIMARY KEY,
+            commission_id INTEGER NOT NULL
+                REFERENCES literary_commissions (id),
+            draft_number INTEGER NOT NULL CHECK (draft_number >= 1),
+            milestone_kind TEXT NOT NULL DEFAULT ''
+                CHECK (milestone_kind IN
+                    ('', 'first_draft', 'second_draft', 'final')),
+            submitted_on TEXT NOT NULL,
+            deadline_on TEXT,
+            page_count INTEGER NOT NULL
+                CHECK (page_count BETWEEN 1 AND 2000),
+            word_count INTEGER NOT NULL
+                CHECK (word_count BETWEEN 1 AND 2000000),
+            UNIQUE (commission_id, draft_number)
+        );
+        CREATE UNIQUE INDEX idx_literary_drafts_milestone
+            ON literary_drafts (commission_id, milestone_kind)
+            WHERE milestone_kind <> '';
+        CREATE INDEX idx_literary_drafts_commission
+            ON literary_drafts (commission_id, draft_number);
+
+        CREATE TABLE literary_draft_notes (
+            id INTEGER PRIMARY KEY,
+            draft_id INTEGER NOT NULL REFERENCES literary_drafts (id),
+            author_name TEXT NOT NULL,
+            verdict TEXT NOT NULL
+                CHECK (verdict IN ('accept', 'revise', 'reject')),
+            note TEXT NOT NULL,
+            noted_on TEXT NOT NULL
+        );
+        CREATE INDEX idx_literary_draft_notes_draft
+            ON literary_draft_notes (draft_id, noted_on);
+
+        CREATE TABLE literary_readings (
+            id INTEGER PRIMARY KEY,
+            draft_id INTEGER NOT NULL REFERENCES literary_drafts (id),
+            kind TEXT NOT NULL CHECK (kind IN ('workshop', 'reading')),
+            scheduled_on TEXT NOT NULL,
+            room TEXT NOT NULL,
+            cast_size INTEGER NOT NULL CHECK (cast_size BETWEEN 1 AND 500),
+            cost_cents INTEGER NOT NULL DEFAULT 0 CHECK (cost_cents >= 0),
+            status TEXT NOT NULL DEFAULT 'scheduled'
+                CHECK (status IN ('scheduled', 'completed', 'cancelled')),
+            outcome TEXT NOT NULL DEFAULT ''
+                CHECK (outcome IN ('', 'proceed', 'revise', 'abandon')),
+            completed_on TEXT,
+            audience_size INTEGER NOT NULL DEFAULT 0
+                CHECK (audience_size BETWEEN 0 AND 100000),
+            notes TEXT NOT NULL DEFAULT '',
+            cancel_reason TEXT NOT NULL DEFAULT '',
+            CHECK (status <> 'completed'
+                   OR (outcome <> '' AND completed_on IS NOT NULL)),
+            CHECK (status <> 'cancelled' OR cancel_reason <> '')
+        );
+        CREATE INDEX idx_literary_readings_draft
+            ON literary_readings (draft_id, scheduled_on);
+        CREATE INDEX idx_literary_readings_status
+            ON literary_readings (status, scheduled_on);
+
+        CREATE TABLE literary_options (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            writer_id INTEGER NOT NULL REFERENCES literary_writers (id),
+            submission_id INTEGER REFERENCES literary_submissions (id),
+            commission_id INTEGER REFERENCES literary_commissions (id),
+            title TEXT NOT NULL,
+            fee_cents INTEGER NOT NULL CHECK (fee_cents >= 0),
+            starts_on TEXT NOT NULL,
+            period_months INTEGER NOT NULL
+                CHECK (period_months BETWEEN 1 AND 120),
+            expires_on TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'exercised', 'lapsed')),
+            production_id INTEGER REFERENCES productions (id),
+            exercised_on TEXT,
+            lapsed_on TEXT,
+            CHECK ((submission_id IS NULL) <> (commission_id IS NULL)),
+            CHECK (expires_on > starts_on),
+            CHECK (status <> 'exercised'
+                   OR (production_id IS NOT NULL
+                       AND exercised_on IS NOT NULL)),
+            CHECK (status <> 'lapsed' OR lapsed_on IS NOT NULL)
+        );
+        CREATE INDEX idx_literary_options_status
+            ON literary_options (status, expires_on);
+        CREATE INDEX idx_literary_options_writer
+            ON literary_options (writer_id, status);
+        CREATE UNIQUE INDEX idx_literary_options_live_submission
+            ON literary_options (submission_id)
+            WHERE status = 'active' AND submission_id IS NOT NULL;
+        CREATE UNIQUE INDEX idx_literary_options_live_commission
+            ON literary_options (commission_id)
+            WHERE status = 'active' AND commission_id IS NOT NULL;
+
+        CREATE TABLE literary_option_renewals (
+            id INTEGER PRIMARY KEY,
+            option_id INTEGER NOT NULL REFERENCES literary_options (id),
+            renewed_on TEXT NOT NULL,
+            extra_months INTEGER NOT NULL
+                CHECK (extra_months BETWEEN 1 AND 120),
+            fee_cents INTEGER NOT NULL CHECK (fee_cents >= 0),
+            new_expires_on TEXT NOT NULL
+        );
+        CREATE INDEX idx_literary_option_renewals_option
+            ON literary_option_renewals (option_id, renewed_on);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
