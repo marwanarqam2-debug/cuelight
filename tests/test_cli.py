@@ -70,3 +70,25 @@ def test_bad_input_exit_2(run: Callable[..., int]) -> None:
 
 def test_no_command_exit_2(run: Callable[..., int]) -> None:
     assert run() == 2
+
+
+def test_repeated_main_calls_do_not_leak_defaults(
+    run: Callable[..., int], capsys: pytest.CaptureFixture[str], tmp_path: object
+) -> None:
+    """The cached parser must not carry flags between invocations."""
+    from pathlib import Path
+
+    from cuelight.cli import main
+
+    db = Path(str(tmp_path)) / "cli.db"
+    assert run("venue", "add", "grand", "Grand Theatre") == 0
+    capsys.readouterr()
+    assert main(["--db", str(db), "--json", "venue", "list"]) == 0
+    assert json.loads(capsys.readouterr().out)[0]["code"] == "GRAND"
+    # Without --json the next call renders text again, and an actor
+    # supplied once is not remembered for a later mutation.
+    assert main(["--db", str(db), "venue", "list"]) == 0
+    assert "GRAND" in capsys.readouterr().out
+    assert main(["--db", str(db), "--actor", "Sam Stage", "venue", "add", "royal", "Royal"]) == 0
+    capsys.readouterr()
+    assert main(["--db", str(db), "venue", "add", "lyric", "Lyric"]) == 2
