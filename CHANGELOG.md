@@ -2,6 +2,37 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.66.0
+
+- Literary management and new writing: writers registered from the
+  roster (writer discipline, pen name; agent/contact stay on the
+  person record) and script submissions moving received -> in
+  reading -> shortlisted/rejected/optioned/withdrawn. Reader reports
+  score 1-10 with a recommendation, one per reader, never the writer
+  on their own script; shortlisting needs two different readers and
+  rejection needs a reason category. Turnaround targets drive the
+  overdue report; the pipeline report shows counts by status and
+  median turnaround.
+- Commissions split a fee (integer USD cents) over signing / first
+  draft / second draft / final milestones whose percentages (basis
+  points) sum to 100% and allocate exactly to the cent. Draft
+  milestones need a delivered draft, acceptance is separation of
+  duties (neither editor nor writer), each milestone pays exactly
+  once, and the last payment completes the commission. Cancellation
+  records a kill fee as a percentage of the unpaid balance, payable
+  once, with unpaid milestones waived. Drafts are numbered with
+  page/word counts and measured lateness; dramaturg notes carry
+  verdicts; workshops/readings cannot precede their draft and
+  complete with a proceed/revise/abandon outcome.
+- Options buy exclusive time on a shortlisted submission or a
+  commissioned play (one live option per script), renew before
+  expiry for a ledgered fee, exercise into a real production on or
+  before expiry, or lapse back to the shortlist. Reports: pipeline,
+  overdue submissions and deliveries, commission money
+  (committed/paid/outstanding/kill fees), options expiring, writer
+  history and a digest. Literary tables join export/import
+  (schema 65).
+
 ## 0.65.0
 
 - Merchandise and programme retail: products (programme, apparel,
