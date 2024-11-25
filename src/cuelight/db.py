@@ -7913,6 +7913,217 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON literary_option_renewals (option_id, renewed_on);
         """,
     ),
+    (
+        66,
+        """
+        CREATE TABLE hospitality_spaces (
+            id INTEGER PRIMARY KEY,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            code TEXT NOT NULL,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'suite'
+                CHECK (kind IN ('suite', 'lounge', 'private_bar', 'other')),
+            capacity INTEGER NOT NULL CHECK (capacity BETWEEN 1 AND 10000),
+            hire_fee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (hire_fee_cents >= 0),
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'maintenance', 'closed')),
+            UNIQUE (venue_id, code)
+        );
+        CREATE INDEX idx_hospitality_spaces_venue
+            ON hospitality_spaces (venue_id, status);
+
+        CREATE TABLE hospitality_packages (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            tier TEXT NOT NULL DEFAULT 'standard'
+                CHECK (tier IN ('standard', 'premium', 'vip')),
+            price_per_person_cents INTEGER NOT NULL
+                CHECK (price_per_person_cents >= 0),
+            includes TEXT NOT NULL DEFAULT '',
+            min_guests INTEGER NOT NULL DEFAULT 1
+                CHECK (min_guests BETWEEN 1 AND 10000),
+            max_guests INTEGER NOT NULL
+                CHECK (max_guests BETWEEN 1 AND 10000),
+            production_id INTEGER REFERENCES productions (id),
+            valid_from TEXT NOT NULL,
+            valid_to TEXT,
+            tax_bp INTEGER NOT NULL DEFAULT 0
+                CHECK (tax_bp BETWEEN 0 AND 10000),
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'on_sale', 'withdrawn')),
+            CHECK (max_guests >= min_guests),
+            CHECK (valid_to IS NULL OR valid_to >= valid_from)
+        );
+        CREATE INDEX idx_hospitality_packages_status
+            ON hospitality_packages (status, tier);
+        CREATE INDEX idx_hospitality_packages_production
+            ON hospitality_packages (production_id, status);
+
+        CREATE TABLE hospitality_bookings (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            space_id INTEGER NOT NULL REFERENCES hospitality_spaces (id),
+            package_id INTEGER NOT NULL REFERENCES hospitality_packages (id),
+            performance_id INTEGER NOT NULL REFERENCES performances (id),
+            organisation TEXT NOT NULL,
+            contact_name TEXT NOT NULL,
+            contact_email TEXT NOT NULL DEFAULT '',
+            guests INTEGER NOT NULL CHECK (guests BETWEEN 1 AND 10000),
+            status TEXT NOT NULL DEFAULT 'enquiry'
+                CHECK (status IN ('enquiry', 'provisional', 'confirmed',
+                                  'fulfilled', 'cancelled', 'no_show')),
+            booked_by TEXT NOT NULL,
+            enquiry_on TEXT NOT NULL,
+            hold_expires_on TEXT,
+            deposit_bp INTEGER NOT NULL DEFAULT 2500
+                CHECK (deposit_bp BETWEEN 0 AND 10000),
+            deposit_due_on TEXT NOT NULL,
+            balance_due_on TEXT NOT NULL,
+            price_per_person_cents INTEGER NOT NULL
+                CHECK (price_per_person_cents >= 0),
+            hire_fee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (hire_fee_cents >= 0),
+            tax_bp INTEGER NOT NULL DEFAULT 0
+                CHECK (tax_bp BETWEEN 0 AND 10000),
+            subtotal_cents INTEGER NOT NULL CHECK (subtotal_cents >= 0),
+            tax_cents INTEGER NOT NULL DEFAULT 0 CHECK (tax_cents >= 0),
+            total_cents INTEGER NOT NULL CHECK (total_cents >= 0),
+            final_numbers_days INTEGER NOT NULL DEFAULT 7
+                CHECK (final_numbers_days BETWEEN 0 AND 90),
+            actual_guests INTEGER
+                CHECK (actual_guests IS NULL
+                       OR actual_guests BETWEEN 0 AND 10000),
+            fulfilled_on TEXT,
+            cancelled_on TEXT,
+            cancel_reason TEXT NOT NULL DEFAULT '',
+            refund_bp INTEGER NOT NULL DEFAULT 0
+                CHECK (refund_bp BETWEEN 0 AND 10000),
+            refund_due_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (refund_due_cents >= 0),
+            refund_approved_by TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (total_cents = subtotal_cents + tax_cents),
+            CHECK (deposit_due_on <= balance_due_on),
+            CHECK (status <> 'provisional' OR hold_expires_on IS NOT NULL),
+            CHECK (status <> 'fulfilled'
+                   OR (fulfilled_on IS NOT NULL
+                       AND actual_guests IS NOT NULL)),
+            CHECK (status <> 'cancelled'
+                   OR (cancelled_on IS NOT NULL AND cancel_reason <> '')),
+            CHECK (refund_due_cents = 0 OR refund_approved_by <> '')
+        );
+        CREATE INDEX idx_hospitality_bookings_space_performance
+            ON hospitality_bookings (space_id, performance_id, status);
+        CREATE INDEX idx_hospitality_bookings_status_balance
+            ON hospitality_bookings (status, balance_due_on);
+        CREATE INDEX idx_hospitality_bookings_package
+            ON hospitality_bookings (package_id, status);
+        CREATE INDEX idx_hospitality_bookings_performance
+            ON hospitality_bookings (performance_id, status);
+        CREATE INDEX idx_hospitality_bookings_hold
+            ON hospitality_bookings (status, hold_expires_on);
+
+        CREATE TABLE hospitality_payments (
+            id INTEGER PRIMARY KEY,
+            booking_id INTEGER NOT NULL
+                REFERENCES hospitality_bookings (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('deposit', 'balance', 'refund')),
+            amount_cents INTEGER NOT NULL CHECK (amount_cents >= 1),
+            method TEXT NOT NULL DEFAULT 'bank_transfer'
+                CHECK (method IN ('bank_transfer', 'card', 'cash',
+                                  'cheque', 'other')),
+            reference TEXT NOT NULL,
+            paid_on TEXT NOT NULL,
+            recorded_by TEXT NOT NULL,
+            approved_by TEXT NOT NULL DEFAULT '',
+            reason TEXT NOT NULL DEFAULT '',
+            CHECK (kind <> 'refund'
+                   OR (approved_by <> '' AND reason <> ''))
+        );
+        CREATE INDEX idx_hospitality_payments_booking
+            ON hospitality_payments (booking_id, kind, paid_on);
+
+        CREATE TABLE hospitality_addons (
+            id INTEGER PRIMARY KEY,
+            booking_id INTEGER NOT NULL
+                REFERENCES hospitality_bookings (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('champagne', 'programmes',
+                                'parking_passes', 'host', 'other')),
+            description TEXT NOT NULL DEFAULT '',
+            quantity INTEGER NOT NULL CHECK (quantity BETWEEN 1 AND 10000),
+            unit_price_cents INTEGER NOT NULL
+                CHECK (unit_price_cents >= 0),
+            total_cents INTEGER NOT NULL CHECK (total_cents >= 0),
+            added_on TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'removed')),
+            removed_on TEXT,
+            remove_reason TEXT NOT NULL DEFAULT '',
+            CHECK (total_cents = quantity * unit_price_cents),
+            CHECK (status <> 'removed'
+                   OR (removed_on IS NOT NULL AND remove_reason <> ''))
+        );
+        CREATE INDEX idx_hospitality_addons_booking
+            ON hospitality_addons (booking_id, status);
+
+        CREATE TABLE hospitality_requirements (
+            id INTEGER PRIMARY KEY,
+            booking_id INTEGER NOT NULL
+                REFERENCES hospitality_bookings (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('dietary', 'access', 'other')),
+            label TEXT NOT NULL,
+            guest_count INTEGER NOT NULL
+                CHECK (guest_count BETWEEN 1 AND 10000),
+            notes TEXT NOT NULL DEFAULT '',
+            UNIQUE (booking_id, kind, label)
+        );
+        CREATE INDEX idx_hospitality_requirements_booking
+            ON hospitality_requirements (booking_id, kind);
+
+        CREATE TABLE hospitality_invoices (
+            id INTEGER PRIMARY KEY,
+            booking_id INTEGER NOT NULL
+                REFERENCES hospitality_bookings (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('invoice', 'credit_note')),
+            number TEXT NOT NULL UNIQUE,
+            year INTEGER NOT NULL CHECK (year BETWEEN 2000 AND 2100),
+            sequence INTEGER NOT NULL CHECK (sequence >= 1),
+            subtotal_cents INTEGER NOT NULL CHECK (subtotal_cents >= 0),
+            tax_bp INTEGER NOT NULL DEFAULT 0
+                CHECK (tax_bp BETWEEN 0 AND 10000),
+            tax_cents INTEGER NOT NULL DEFAULT 0 CHECK (tax_cents >= 0),
+            total_cents INTEGER NOT NULL CHECK (total_cents >= 0),
+            issued_on TEXT NOT NULL,
+            due_on TEXT NOT NULL,
+            issued_by TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'issued'
+                CHECK (status IN ('issued', 'paid', 'credited', 'void')),
+            paid_on TEXT,
+            void_reason TEXT NOT NULL DEFAULT '',
+            CHECK (total_cents = subtotal_cents + tax_cents),
+            CHECK (due_on >= issued_on),
+            CHECK (status <> 'paid' OR paid_on IS NOT NULL),
+            CHECK (status <> 'void' OR void_reason <> ''),
+            UNIQUE (kind, year, sequence)
+        );
+        CREATE INDEX idx_hospitality_invoices_booking
+            ON hospitality_invoices (booking_id, kind, status);
+        CREATE INDEX idx_hospitality_invoices_status_due
+            ON hospitality_invoices (status, due_on);
+        CREATE UNIQUE INDEX idx_hospitality_invoices_live
+            ON hospitality_invoices (booking_id)
+            WHERE kind = 'invoice' AND status IN ('issued', 'paid');
+        CREATE UNIQUE INDEX idx_hospitality_credit_notes_live
+            ON hospitality_invoices (booking_id)
+            WHERE kind = 'credit_note' AND status = 'issued';
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
