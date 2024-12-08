@@ -120,6 +120,7 @@ command for machine-readable output.
 | `wig` | wig/hair pieces, fittings, makeup designs, stock, patch tests, care |
 | `merch` | merchandise products, stalls, stock, sales, refunds, counts, royalty |
 | `literary` | writers, submissions, reader reports, commissions, drafts, options |
+| `hospitality` | corporate hospitality spaces, packages, bookings, deposits, invoices |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -174,7 +175,8 @@ and [docs/hire.md](docs/hire.md) for venue hire, and
 [docs/cloakroom.md](docs/cloakroom.md) for cloakroom and lost property, and
 [docs/wigs.md](docs/wigs.md) for the wig, hair and makeup department, and
 [docs/merch.md](docs/merch.md) for merchandise and programme retail, and
-[docs/literary.md](docs/literary.md) for literary management and new writing.
+[docs/literary.md](docs/literary.md) for literary management and new writing, and
+[docs/hospitality.md](docs/hospitality.md) for corporate hospitality and premium packages.
 
 ## Development
 

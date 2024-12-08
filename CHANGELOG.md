@@ -2,6 +2,35 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.67.0
+
+- Corporate hospitality and premium packages: spaces (suite,
+  lounge, private bar) per venue with capacity and hire fee, and
+  packages with per-person price (integer USD cents), tier,
+  inclusions, guest limits, optional production link, validity
+  window and tax in basis points. Bookings snapshot price, hire
+  fee and tax against a real box-office performance and move
+  enquiry -> provisional (timed space hold, one held party per
+  space per performance, expired holds released) -> confirmed
+  (deposit paid) -> fulfilled/no-show. Guest changes reprice but
+  never below money already paid, add-ons (champagne, programmes,
+  parking passes, host) snapshot unit prices, dietary/access
+  requirements cannot exceed the party, and final numbers lock
+  before the performance without a manager override.
+- Payments ledger deposit/balance/refund with method and
+  reference: deposits capped at the deposit due, balances wait
+  for the deposit, nothing overpays, and refunds need a reason
+  and an approver who is neither booker nor recorder.
+  Cancellation refunds a tiered share of money paid by days
+  before the performance (90/50/25/0%), exact to the cent, with
+  a credit note. Invoices number per year, freeze the booking
+  price while live, void only unpaid with a second approver,
+  and mark themselves paid when payments cover them. Reports:
+  pipeline, recognised revenue by package/space/month, deposits
+  outstanding and overdue balances, space utilisation,
+  cancellation refunds by tier, and a digest. Hospitality tables
+  join export/import (schema 66).
+
 ## 0.66.0
 
 - Literary management and new writing: writers registered from the
