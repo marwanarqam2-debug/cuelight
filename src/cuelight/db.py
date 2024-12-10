@@ -8124,6 +8124,210 @@ MIGRATIONS: list[tuple[int, str]] = [
             WHERE kind = 'credit_note' AND status = 'issued';
         """,
     ),
+    (
+        67,
+        """
+        CREATE TABLE sponsors (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            sector TEXT NOT NULL DEFAULT '',
+            contact_name TEXT NOT NULL DEFAULT '',
+            contact_email TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'prospect'
+                CHECK (status IN ('prospect', 'active', 'lapsed',
+                                  'blocked')),
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_sponsors_status ON sponsors (status, sector);
+
+        CREATE TABLE sponsorship_packages (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            tier TEXT NOT NULL DEFAULT 'partner'
+                CHECK (tier IN ('title', 'presenting', 'principal',
+                                'partner', 'supporter')),
+            headline_value_cents INTEGER NOT NULL
+                CHECK (headline_value_cents >= 1),
+            max_available INTEGER NOT NULL DEFAULT 1
+                CHECK (max_available BETWEEN 1 AND 1000),
+            production_id INTEGER REFERENCES productions (id),
+            description TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'on_sale', 'withdrawn'))
+        );
+        CREATE INDEX idx_sponsorship_packages_status
+            ON sponsorship_packages (status, tier);
+        CREATE INDEX idx_sponsorship_packages_production
+            ON sponsorship_packages (production_id, status);
+
+        CREATE TABLE sponsorship_package_benefits (
+            id INTEGER PRIMARY KEY,
+            package_id INTEGER NOT NULL
+                REFERENCES sponsorship_packages (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('naming_rights', 'logo_placement',
+                                'tickets', 'hospitality', 'advertising',
+                                'activation', 'other')),
+            description TEXT NOT NULL,
+            quantity INTEGER NOT NULL
+                CHECK (quantity BETWEEN 1 AND 100000),
+            unit_value_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (unit_value_cents >= 0),
+            total_value_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (total_value_cents >= 0),
+            CHECK (total_value_cents = quantity * unit_value_cents),
+            UNIQUE (package_id, kind, description)
+        );
+        CREATE INDEX idx_sponsorship_package_benefits_package
+            ON sponsorship_package_benefits (package_id, kind);
+
+        CREATE TABLE sponsorship_agreements (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            sponsor_id INTEGER NOT NULL REFERENCES sponsors (id),
+            package_id INTEGER NOT NULL
+                REFERENCES sponsorship_packages (id),
+            term_start TEXT NOT NULL,
+            term_end TEXT NOT NULL,
+            cash_cents INTEGER NOT NULL CHECK (cash_cents >= 0),
+            in_kind_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (in_kind_cents >= 0),
+            total_cents INTEGER NOT NULL CHECK (total_cents >= 1),
+            headline_snapshot_cents INTEGER NOT NULL
+                CHECK (headline_snapshot_cents >= 1),
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'proposed', 'signed',
+                                  'active', 'completed', 'declined',
+                                  'terminated')),
+            renewal_status TEXT NOT NULL DEFAULT 'none'
+                CHECK (renewal_status IN ('none', 'in_discussion',
+                                          'offered', 'renewed',
+                                          'lapsed')),
+            renewed_from_id INTEGER
+                REFERENCES sponsorship_agreements (id),
+            created_by TEXT NOT NULL,
+            proposed_on TEXT,
+            signed_on TEXT,
+            activated_on TEXT,
+            completed_on TEXT,
+            declined_on TEXT,
+            decline_reason TEXT NOT NULL DEFAULT '',
+            terminated_on TEXT,
+            termination_reason TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (total_cents = cash_cents + in_kind_cents),
+            CHECK (term_end >= term_start),
+            CHECK (status NOT IN ('signed', 'active', 'completed',
+                                  'terminated')
+                   OR signed_on IS NOT NULL),
+            CHECK (signed_on IS NULL OR signed_on <= term_end),
+            CHECK (status <> 'active' OR activated_on IS NOT NULL),
+            CHECK (status <> 'completed'
+                   OR (completed_on IS NOT NULL
+                       AND completed_on > term_end)),
+            CHECK (status <> 'declined'
+                   OR (declined_on IS NOT NULL
+                       AND decline_reason <> '')),
+            CHECK (status <> 'terminated'
+                   OR (terminated_on IS NOT NULL
+                       AND termination_reason <> ''
+                       AND terminated_on BETWEEN term_start AND term_end)),
+            CHECK (renewed_from_id IS NULL OR renewed_from_id <> id)
+        );
+        CREATE INDEX idx_sponsorship_agreements_sponsor
+            ON sponsorship_agreements (sponsor_id, status);
+        CREATE INDEX idx_sponsorship_agreements_package
+            ON sponsorship_agreements (package_id, status, term_start,
+                                       term_end);
+        CREATE INDEX idx_sponsorship_agreements_status_end
+            ON sponsorship_agreements (status, term_end);
+        CREATE INDEX idx_sponsorship_agreements_renewal
+            ON sponsorship_agreements (renewal_status, term_end);
+
+        CREATE TABLE sponsorship_benefits (
+            id INTEGER PRIMARY KEY,
+            agreement_id INTEGER NOT NULL
+                REFERENCES sponsorship_agreements (id),
+            package_benefit_id INTEGER
+                REFERENCES sponsorship_package_benefits (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('naming_rights', 'logo_placement',
+                                'tickets', 'hospitality', 'advertising',
+                                'activation', 'other')),
+            description TEXT NOT NULL,
+            quantity INTEGER NOT NULL
+                CHECK (quantity BETWEEN 1 AND 100000),
+            delivered_quantity INTEGER NOT NULL DEFAULT 0
+                CHECK (delivered_quantity BETWEEN 0 AND quantity),
+            unit_value_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (unit_value_cents >= 0),
+            total_value_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (total_value_cents >= 0),
+            due_on TEXT NOT NULL,
+            scheduled_on TEXT,
+            delivered_on TEXT,
+            last_delivered_on TEXT,
+            waived_on TEXT,
+            waive_reason TEXT NOT NULL DEFAULT '',
+            missed_on TEXT,
+            source TEXT NOT NULL DEFAULT 'adhoc'
+                CHECK (source IN ('package', 'adhoc')),
+            status TEXT NOT NULL DEFAULT 'promised'
+                CHECK (status IN ('promised', 'scheduled', 'delivered',
+                                  'waived', 'missed')),
+            CHECK (total_value_cents = quantity * unit_value_cents),
+            CHECK (status <> 'scheduled' OR scheduled_on IS NOT NULL),
+            CHECK (status <> 'delivered'
+                   OR (delivered_on IS NOT NULL
+                       AND delivered_quantity = quantity)),
+            CHECK (status <> 'waived'
+                   OR (waived_on IS NOT NULL AND waive_reason <> '')),
+            CHECK (status <> 'missed' OR missed_on IS NOT NULL),
+            CHECK (scheduled_on IS NULL OR scheduled_on <= due_on)
+        );
+        CREATE INDEX idx_sponsorship_benefits_agreement
+            ON sponsorship_benefits (agreement_id, status, due_on);
+        CREATE INDEX idx_sponsorship_benefits_due
+            ON sponsorship_benefits (status, due_on);
+
+        CREATE TABLE sponsorship_instalments (
+            id INTEGER PRIMARY KEY,
+            agreement_id INTEGER NOT NULL
+                REFERENCES sponsorship_agreements (id),
+            seq INTEGER NOT NULL CHECK (seq BETWEEN 1 AND 1000),
+            due_on TEXT NOT NULL,
+            amount_cents INTEGER NOT NULL CHECK (amount_cents >= 1),
+            UNIQUE (agreement_id, seq)
+        );
+        CREATE INDEX idx_sponsorship_instalments_agreement
+            ON sponsorship_instalments (agreement_id, seq);
+        CREATE INDEX idx_sponsorship_instalments_due
+            ON sponsorship_instalments (due_on);
+
+        CREATE TABLE sponsorship_agreement_payments (
+            id INTEGER PRIMARY KEY,
+            agreement_id INTEGER NOT NULL
+                REFERENCES sponsorship_agreements (id),
+            kind TEXT NOT NULL CHECK (kind IN ('payment', 'refund')),
+            amount_cents INTEGER NOT NULL CHECK (amount_cents >= 1),
+            method TEXT NOT NULL DEFAULT 'bank_transfer'
+                CHECK (method IN ('bank_transfer', 'card', 'cash',
+                                  'cheque', 'other')),
+            reference TEXT NOT NULL,
+            paid_on TEXT NOT NULL,
+            recorded_by TEXT NOT NULL,
+            approved_by TEXT NOT NULL DEFAULT '',
+            reason TEXT NOT NULL DEFAULT '',
+            CHECK (kind <> 'refund'
+                   OR (approved_by <> '' AND reason <> '')),
+            UNIQUE (agreement_id, reference)
+        );
+        CREATE INDEX idx_sponsorship_agreement_payments
+            ON sponsorship_agreement_payments (agreement_id, kind, paid_on);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
