@@ -70,6 +70,7 @@ from cuelight import (
     commands_scenic,
     commands_show,
     commands_sound,
+    commands_sponsorship,
     commands_stock,
     commands_subscriptions,
     commands_surtitles,
@@ -177,6 +178,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands_merch.register(subparsers)
     commands_literary.register(subparsers)
     commands_hospitality.register(subparsers)
+    commands_sponsorship.register(subparsers)
     return parser
 
 
