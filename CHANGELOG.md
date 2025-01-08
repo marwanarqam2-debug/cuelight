@@ -2,6 +2,41 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.68.0
+
+- Corporate sponsorship: sponsor organisations (prospect, active,
+  lapsed, blocked; signing promotes a prospect, live agreements block
+  lapsing/blocking) and packages by tier (title, presenting,
+  principal, partner, supporter) with headline value (integer USD
+  cents), an inventory cap on overlapping signed/active agreements,
+  an optional production link and a benefit template (naming rights,
+  logo placement, tickets, hospitality, advertising, activation)
+  whose value rolls up against the headline. Agreements carry cash
+  plus in-kind (total at least half the snapshotted headline, a 50%
+  discount cap) and move draft -> proposed -> signed (inventory cap
+  enforced, benefits snapshotted, signed_on bounded) -> active
+  (instalments must sum exactly to the cash; at most 90 days before
+  the term) -> completed after term end, with declined and terminated
+  (due benefits missed, future benefits waived, cash still
+  settleable) exits.
+- Benefits deliver inside the term only: promised -> scheduled ->
+  delivered with partial-delivery tracking, waived with a reason, or
+  missed once overdue. Instalments schedule the cash within 90 days
+  either side of the term, generate equal splits exact to the cent
+  (remainder to the last), and derive unpaid/part-paid/paid/overdue
+  states from FIFO payment allocation. Payments ledger payment/refund
+  with unique references, never overpay the cash total, and refunds
+  need a reason and an approver who is neither creator nor recorder.
+  Renewals run a pipeline (in discussion, offered, renewed, lapsed);
+  renewing mints a linked successor draft after the old term with an
+  exact basis-point uplift. Reports: valuation (cash + in-kind vs
+  benefits promised/delivered, fulfilment rate), pipeline by status,
+  overdue instalments, overdue/due-soon benefits, expiry/renewal-due,
+  sponsor summary and a digest. Sponsorship tables join
+  export/import (schema 67); the ledger is
+  `sponsorship_agreement_payments` because `sponsorship_payments`
+  already belongs to giving.
+
 ## 0.67.0
 
 - Corporate hospitality and premium packages: spaces (suite,
