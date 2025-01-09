@@ -8328,6 +8328,240 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON sponsorship_agreement_payments (agreement_id, kind, paid_on);
         """,
     ),
+    (
+        68,
+        """
+        CREATE TABLE festivals (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            edition_year INTEGER NOT NULL
+                CHECK (edition_year BETWEEN 2000 AND 2100),
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            starts_on TEXT NOT NULL,
+            ends_on TEXT NOT NULL,
+            submission_deadline_on TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'open_for_submissions',
+                                  'programming', 'on_sale', 'live',
+                                  'completed', 'cancelled')),
+            default_turnaround_minutes INTEGER NOT NULL DEFAULT 30
+                CHECK (default_turnaround_minutes BETWEEN 0 AND 480),
+            default_split_bp INTEGER NOT NULL DEFAULT 7000
+                CHECK (default_split_bp BETWEEN 0 AND 10000),
+            default_slot_fee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (default_slot_fee_cents >= 0),
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (ends_on >= starts_on),
+            CHECK (submission_deadline_on <= starts_on)
+        );
+        CREATE INDEX idx_festivals_venue_status
+            ON festivals (venue_id, status);
+        CREATE INDEX idx_festivals_dates
+            ON festivals (starts_on, ends_on, status);
+
+        CREATE TABLE festival_companies (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            contact_name TEXT NOT NULL DEFAULT '',
+            contact_email TEXT NOT NULL,
+            home_city TEXT NOT NULL DEFAULT '',
+            home_country TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'invited'
+                CHECK (status IN ('invited', 'applied', 'confirmed',
+                                  'withdrawn', 'blacklisted')),
+            status_reason TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (status <> 'blacklisted' OR status_reason <> '')
+        );
+        CREATE INDEX idx_festival_companies_status
+            ON festival_companies (status, home_country);
+
+        CREATE TABLE festival_submissions (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            festival_id INTEGER NOT NULL REFERENCES festivals (id),
+            company_id INTEGER NOT NULL
+                REFERENCES festival_companies (id),
+            title TEXT NOT NULL,
+            genre TEXT NOT NULL DEFAULT 'theatre'
+                CHECK (genre IN ('theatre', 'dance', 'music', 'comedy',
+                                 'circus', 'spoken_word', 'family',
+                                 'immersive', 'other')),
+            runtime_minutes INTEGER NOT NULL
+                CHECK (runtime_minutes BETWEEN 1 AND 720),
+            company_size INTEGER NOT NULL
+                CHECK (company_size BETWEEN 1 AND 500),
+            asking_guarantee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (asking_guarantee_cents >= 0),
+            agreed_guarantee_cents INTEGER
+                CHECK (agreed_guarantee_cents IS NULL
+                       OR agreed_guarantee_cents >= 0),
+            synopsis TEXT NOT NULL DEFAULT '',
+            submitted_on TEXT NOT NULL,
+            state TEXT NOT NULL DEFAULT 'submitted'
+                CHECK (state IN ('submitted', 'under_review',
+                                 'shortlisted', 'accepted', 'rejected',
+                                 'waitlisted', 'withdrawn')),
+            decided_on TEXT,
+            decision_reason TEXT NOT NULL DEFAULT '',
+            CHECK (state <> 'accepted'
+                   OR agreed_guarantee_cents IS NOT NULL),
+            CHECK (state <> 'rejected' OR decision_reason <> '')
+        );
+        CREATE INDEX idx_festival_submissions_festival_state
+            ON festival_submissions (festival_id, state, submitted_on);
+        CREATE INDEX idx_festival_submissions_company
+            ON festival_submissions (company_id, state);
+        CREATE UNIQUE INDEX idx_festival_submissions_live_title
+            ON festival_submissions (festival_id, company_id, lower(title))
+            WHERE state NOT IN ('rejected', 'withdrawn');
+
+        CREATE TABLE festival_slots (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            festival_id INTEGER NOT NULL REFERENCES festivals (id),
+            submission_id INTEGER NOT NULL
+                REFERENCES festival_submissions (id),
+            company_id INTEGER NOT NULL
+                REFERENCES festival_companies (id),
+            stage_id INTEGER NOT NULL REFERENCES stages (id),
+            starts_at TEXT NOT NULL,
+            ends_at TEXT NOT NULL,
+            turnaround_minutes INTEGER NOT NULL DEFAULT 30
+                CHECK (turnaround_minutes BETWEEN 0 AND 480),
+            capacity INTEGER NOT NULL
+                CHECK (capacity BETWEEN 1 AND 100000),
+            ticket_price_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (ticket_price_cents >= 0),
+            slot_fee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (slot_fee_cents >= 0),
+            split_bp INTEGER NOT NULL DEFAULT 7000
+                CHECK (split_bp BETWEEN 0 AND 10000),
+            status TEXT NOT NULL DEFAULT 'scheduled'
+                CHECK (status IN ('scheduled', 'confirmed',
+                                  'performed', 'cancelled')),
+            tickets_sold INTEGER NOT NULL DEFAULT 0
+                CHECK (tickets_sold >= 0),
+            gross_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (gross_cents >= 0),
+            refunds_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (refunds_cents >= 0),
+            boxoffice_on TEXT,
+            cancel_reason TEXT NOT NULL DEFAULT '',
+            CHECK (ends_at > starts_at),
+            CHECK (tickets_sold <= capacity),
+            CHECK (refunds_cents <= gross_cents),
+            CHECK (status <> 'cancelled' OR cancel_reason <> ''),
+            CHECK (boxoffice_on IS NULL OR status = 'performed')
+        );
+        CREATE INDEX idx_festival_slots_festival_start
+            ON festival_slots (festival_id, starts_at, status);
+        CREATE INDEX idx_festival_slots_stage_start
+            ON festival_slots (stage_id, starts_at, status);
+        CREATE INDEX idx_festival_slots_company_start
+            ON festival_slots (company_id, starts_at, status);
+        CREATE INDEX idx_festival_slots_submission
+            ON festival_slots (submission_id, status);
+
+        CREATE TABLE festival_settlements (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            festival_id INTEGER NOT NULL REFERENCES festivals (id),
+            company_id INTEGER NOT NULL
+                REFERENCES festival_companies (id),
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'issued', 'part_paid',
+                                  'paid', 'void')),
+            as_of TEXT NOT NULL,
+            guarantee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (guarantee_cents >= 0),
+            gross_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (gross_cents >= 0),
+            refunds_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (refunds_cents >= 0),
+            net_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (net_cents >= 0),
+            share_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (share_cents >= 0),
+            guarantee_topup_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (guarantee_topup_cents >= 0),
+            fees_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (fees_cents >= 0),
+            amount_due_cents INTEGER NOT NULL DEFAULT 0,
+            paid_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (paid_cents >= 0),
+            created_by TEXT NOT NULL,
+            issued_on TEXT,
+            due_on TEXT,
+            issued_by TEXT NOT NULL DEFAULT '',
+            paid_on TEXT,
+            void_reason TEXT NOT NULL DEFAULT '',
+            void_approved_by TEXT NOT NULL DEFAULT '',
+            CHECK (net_cents = gross_cents - refunds_cents),
+            CHECK (amount_due_cents
+                   = share_cents + guarantee_topup_cents - fees_cents),
+            CHECK (paid_cents <= abs(amount_due_cents)),
+            CHECK (due_on IS NULL OR issued_on IS NULL
+                   OR due_on >= issued_on),
+            CHECK (status NOT IN ('issued', 'part_paid', 'paid')
+                   OR (issued_on IS NOT NULL AND due_on IS NOT NULL)),
+            CHECK (status <> 'paid' OR paid_on IS NOT NULL),
+            CHECK (status <> 'void'
+                   OR (void_reason <> '' AND void_approved_by <> ''))
+        );
+        CREATE INDEX idx_festival_settlements_festival_status
+            ON festival_settlements (festival_id, status, due_on);
+        CREATE INDEX idx_festival_settlements_company
+            ON festival_settlements (company_id, status);
+        CREATE UNIQUE INDEX idx_festival_settlements_live
+            ON festival_settlements (festival_id, company_id)
+            WHERE status IN ('draft', 'issued', 'part_paid', 'paid');
+
+        CREATE TABLE festival_settlement_lines (
+            id INTEGER PRIMARY KEY,
+            settlement_id INTEGER NOT NULL
+                REFERENCES festival_settlements (id),
+            slot_id INTEGER NOT NULL REFERENCES festival_slots (id),
+            tickets_sold INTEGER NOT NULL DEFAULT 0
+                CHECK (tickets_sold >= 0),
+            gross_cents INTEGER NOT NULL CHECK (gross_cents >= 0),
+            refunds_cents INTEGER NOT NULL CHECK (refunds_cents >= 0),
+            net_cents INTEGER NOT NULL CHECK (net_cents >= 0),
+            split_bp INTEGER NOT NULL
+                CHECK (split_bp BETWEEN 0 AND 10000),
+            share_cents INTEGER NOT NULL CHECK (share_cents >= 0),
+            slot_fee_cents INTEGER NOT NULL CHECK (slot_fee_cents >= 0),
+            line_due_cents INTEGER NOT NULL,
+            CHECK (net_cents = gross_cents - refunds_cents),
+            CHECK (line_due_cents = share_cents - slot_fee_cents),
+            UNIQUE (settlement_id, slot_id)
+        );
+        CREATE INDEX idx_festival_settlement_lines_settlement
+            ON festival_settlement_lines (settlement_id);
+        CREATE INDEX idx_festival_settlement_lines_slot
+            ON festival_settlement_lines (slot_id);
+
+        CREATE TABLE festival_payments (
+            id INTEGER PRIMARY KEY,
+            settlement_id INTEGER NOT NULL
+                REFERENCES festival_settlements (id),
+            direction TEXT NOT NULL
+                CHECK (direction IN ('to_company', 'from_company')),
+            amount_cents INTEGER NOT NULL CHECK (amount_cents >= 1),
+            method TEXT NOT NULL DEFAULT 'bank_transfer'
+                CHECK (method IN ('bank_transfer', 'card', 'cash',
+                                  'cheque', 'other')),
+            reference TEXT NOT NULL,
+            paid_on TEXT NOT NULL,
+            recorded_by TEXT NOT NULL,
+            CHECK (reference <> '')
+        );
+        CREATE INDEX idx_festival_payments_settlement
+            ON festival_payments (settlement_id, paid_on);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]

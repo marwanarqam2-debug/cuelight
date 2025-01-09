@@ -410,6 +410,13 @@ EXPORT_TABLES: tuple[str, ...] = (
     "sponsorship_benefits",
     "sponsorship_instalments",
     "sponsorship_agreement_payments",
+    "festivals",
+    "festival_companies",
+    "festival_submissions",
+    "festival_slots",
+    "festival_settlements",
+    "festival_settlement_lines",
+    "festival_payments",
 )
 
 
