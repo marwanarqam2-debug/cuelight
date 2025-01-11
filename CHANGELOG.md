@@ -2,6 +2,41 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.69.0
+
+- Festival programming and settlements: one edition per venue
+  moving draft -> open_for_submissions -> programming -> on_sale
+  -> live -> completed (cancelling cascades to upcoming slots,
+  and is refused once anything has performed or a settlement has
+  issued), with default turnaround, company box-office split
+  (basis points) and slot fee (integer USD cents) snapshotted
+  onto slots. Visiting companies (invited/applied/confirmed/
+  withdrawn/blacklisted) submit shows before the deadline; one
+  live submission per company, title and festival; decisions run
+  submitted -> under_review -> shortlisted -> accepted (agreed
+  guarantee fixed, company confirmed) / rejected / waitlisted,
+  with waitlist promotion in submission order.
+- Slots programme accepted shows onto the venue's stages inside
+  the festival dates, fitting runtime plus turnaround, capacity
+  capped at the stage licence. A slot protects its window plus
+  turnaround on both sides: no stage overlap and no company
+  double-booking inside that protected interval, exact-gap
+  adjacency allowed, cancelling frees both. Reschedule and terms
+  changes re-validate every rule. Box office records per slot
+  after the performance (gross, refunds, tickets against
+  capacity), marking confirmed slots performed, and freezes once
+  settled.
+- Settlements close one company per festival once its run is
+  finished: per-slot lines (net, split share half-up to the
+  cent, slot fee), a guarantee floor with top-up, and a signed
+  amount due -- negative means fees outran the share and the
+  company repays. Issuing freezes lines, payments ledger in the
+  direction the sign dictates without overpaying, voiding needs
+  a second approver and frees the pair for reissue. Reports:
+  schedule by day and stage, stage utilisation, company
+  summary, settlement exposure/overdue, submissions pipeline,
+  and a digest. Festival tables join export/import (schema 68).
+
 ## 0.68.0
 
 - Corporate sponsorship: sponsor organisations (prospect, active,

@@ -122,6 +122,7 @@ command for machine-readable output.
 | `literary` | writers, submissions, reader reports, commissions, drafts, options |
 | `hospitality` | corporate hospitality spaces, packages, bookings, deposits, invoices |
 | `sponsorship` | corporate sponsors, packages, agreements, benefits, instalments, renewals |
+| `festival` | festival editions, company submissions, slots, settlements |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -178,7 +179,8 @@ and [docs/hire.md](docs/hire.md) for venue hire, and
 [docs/merch.md](docs/merch.md) for merchandise and programme retail, and
 [docs/literary.md](docs/literary.md) for literary management and new writing, and
 [docs/hospitality.md](docs/hospitality.md) for corporate hospitality and premium packages, and
-[docs/sponsorship.md](docs/sponsorship.md) for corporate sponsorship.
+[docs/sponsorship.md](docs/sponsorship.md) for corporate sponsorship, and
+[docs/festival.md](docs/festival.md) for festival programming and settlements.
 
 ## Development
 
