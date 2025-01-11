@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from cuelight.validation import format_cents
+
 
 def table(rows: list[dict[str, Any]], columns: list[tuple[str, str]]) -> str:
     """Render rows as an aligned plain-text table.
@@ -44,3 +46,20 @@ def key_values(data: dict[str, Any], fields: list[tuple[str, str]]) -> str:
         shown = "-" if value is None or value == "" else str(value)
         lines.append(f"{label.ljust(width)} : {shown}")
     return "\n".join(lines)
+
+
+def money_rows(rows: list[dict[str, Any]], money: dict[str, str]) -> list[dict[str, Any]]:
+    """Copies of rows with cent fields rendered for a text table.
+
+    ``money`` maps a source ``*_cents`` key to the display key the
+    table column reads; ``None`` renders as ``-``. Shared so command
+    modules do not each grow a private copy of this loop.
+    """
+    rendered = []
+    for row in rows:
+        item = dict(row)
+        for source, target in money.items():
+            value = row.get(source)
+            item[target] = "-" if value is None else format_cents(int(value))
+        rendered.append(item)
+    return rendered

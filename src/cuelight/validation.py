@@ -164,3 +164,12 @@ def format_bp(bp: int) -> str:
 def apply_bp(cents: int, bp: int) -> int:
     """Apply a basis-point rate to cents, rounding half up."""
     return (cents * bp + 5_000) // 10_000
+
+
+def bounded_cents(value: int, field: str, *, minimum: int = 0, maximum: int = 100_000_000) -> int:
+    """Bound one integer-cents amount; the shared money range check.
+
+    Domain modules pass their own ceiling when it differs instead of
+    copying a private ``_money`` wrapper around :func:`bounded_int`.
+    """
+    return bounded_int(value, field, minimum=minimum, maximum=maximum)
