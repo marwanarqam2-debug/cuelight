@@ -8562,6 +8562,205 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON festival_payments (settlement_id, paid_on);
         """,
     ),
+    (
+        69,
+        """
+        CREATE TABLE commissioners (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'venue'
+                CHECK (kind IN ('venue', 'company', 'funder',
+                                'festival', 'individual')),
+            contact_email TEXT NOT NULL,
+            contact_name TEXT NOT NULL DEFAULT '',
+            home_city TEXT NOT NULL DEFAULT '',
+            home_country TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'inactive', 'blocked')),
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_commissioners_status
+            ON commissioners (status, kind);
+
+        CREATE TABLE commissioning_artists (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'individual'
+                CHECK (kind IN ('individual', 'company', 'collective')),
+            contact_email TEXT NOT NULL,
+            person_id INTEGER REFERENCES people (id),
+            home_city TEXT NOT NULL DEFAULT '',
+            home_country TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'inactive', 'blocked')),
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_commissioning_artists_status
+            ON commissioning_artists (status, kind);
+        CREATE INDEX idx_commissioning_artists_person
+            ON commissioning_artists (person_id);
+
+        CREATE TABLE commissions (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL,
+            commissioner_id INTEGER NOT NULL
+                REFERENCES commissioners (id),
+            artist_id INTEGER NOT NULL
+                REFERENCES commissioning_artists (id),
+            brief TEXT NOT NULL,
+            form TEXT NOT NULL DEFAULT 'play'
+                CHECK (form IN ('play', 'musical', 'dance', 'opera',
+                                'circus', 'spoken_word', 'immersive',
+                                'other')),
+            fee_cents INTEGER NOT NULL
+                CHECK (fee_cents BETWEEN 1 AND 100000000),
+            status TEXT NOT NULL DEFAULT 'proposed'
+                CHECK (status IN ('proposed', 'contracted',
+                                  'in_development', 'delivered',
+                                  'premiered', 'cancelled')),
+            proposed_on TEXT NOT NULL,
+            contracted_on TEXT,
+            development_started_on TEXT,
+            delivered_on TEXT,
+            premiered_on TEXT,
+            cancelled_on TEXT,
+            cancel_reason TEXT NOT NULL DEFAULT '',
+            cancel_approved_by TEXT NOT NULL DEFAULT '',
+            premiere_venue_id INTEGER REFERENCES venues (id),
+            exclusivity_starts_on TEXT,
+            exclusivity_ends_on TEXT,
+            created_by TEXT NOT NULL,
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (brief <> ''),
+            CHECK ((exclusivity_starts_on IS NULL)
+                   = (exclusivity_ends_on IS NULL)),
+            CHECK (exclusivity_starts_on IS NULL
+                   OR exclusivity_ends_on >= exclusivity_starts_on),
+            CHECK (exclusivity_starts_on IS NULL
+                   OR premiere_venue_id IS NOT NULL),
+            CHECK (status NOT IN ('contracted', 'in_development',
+                                  'delivered', 'premiered')
+                   OR contracted_on IS NOT NULL),
+            CHECK (status NOT IN ('in_development', 'delivered',
+                                  'premiered')
+                   OR development_started_on IS NOT NULL),
+            CHECK (status NOT IN ('delivered', 'premiered')
+                   OR delivered_on IS NOT NULL),
+            CHECK (status <> 'premiered'
+                   OR (premiered_on IS NOT NULL
+                       AND premiere_venue_id IS NOT NULL)),
+            CHECK (status <> 'cancelled'
+                   OR (cancelled_on IS NOT NULL
+                       AND cancel_reason <> ''))
+        );
+        CREATE INDEX idx_commissions_status
+            ON commissions (status, proposed_on);
+        CREATE INDEX idx_commissions_commissioner
+            ON commissions (commissioner_id, status);
+        CREATE INDEX idx_commissions_artist
+            ON commissions (artist_id, status);
+        CREATE INDEX idx_commissions_premiere
+            ON commissions (premiere_venue_id,
+                            exclusivity_starts_on,
+                            exclusivity_ends_on);
+        CREATE UNIQUE INDEX idx_commissions_live_work
+            ON commissions (artist_id, commissioner_id, lower(title))
+            WHERE status <> 'cancelled';
+
+        CREATE TABLE commission_milestones (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            commission_id INTEGER NOT NULL
+                REFERENCES commissions (id),
+            seq INTEGER NOT NULL CHECK (seq BETWEEN 1 AND 100),
+            title TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'draft'
+                CHECK (kind IN ('outline', 'draft', 'workshop',
+                                'rehearsal_draft', 'final', 'other')),
+            due_on TEXT NOT NULL,
+            amount_cents INTEGER NOT NULL
+                CHECK (amount_cents BETWEEN 1 AND 100000000),
+            state TEXT NOT NULL DEFAULT 'pending'
+                CHECK (state IN ('pending', 'submitted', 'approved',
+                                 'rejected', 'waived')),
+            submitted_on TEXT,
+            submitted_by TEXT NOT NULL DEFAULT '',
+            decided_on TEXT,
+            decided_by TEXT NOT NULL DEFAULT '',
+            decision_reason TEXT NOT NULL DEFAULT '',
+            UNIQUE (commission_id, seq),
+            CHECK (state NOT IN ('submitted', 'approved', 'rejected')
+                   OR submitted_on IS NOT NULL),
+            CHECK (state NOT IN ('approved', 'rejected', 'waived')
+                   OR decided_on IS NOT NULL),
+            CHECK (state NOT IN ('rejected', 'waived')
+                   OR decision_reason <> '')
+        );
+        CREATE INDEX idx_commission_milestones_commission
+            ON commission_milestones (commission_id, seq);
+        CREATE INDEX idx_commission_milestones_due
+            ON commission_milestones (state, due_on);
+
+        CREATE TABLE commission_payments (
+            id INTEGER PRIMARY KEY,
+            commission_id INTEGER NOT NULL
+                REFERENCES commissions (id),
+            milestone_id INTEGER NOT NULL
+                REFERENCES commission_milestones (id),
+            amount_cents INTEGER NOT NULL
+                CHECK (amount_cents BETWEEN 1 AND 100000000),
+            method TEXT NOT NULL DEFAULT 'bank_transfer'
+                CHECK (method IN ('bank_transfer', 'card', 'cash',
+                                  'cheque', 'other')),
+            reference TEXT NOT NULL,
+            paid_on TEXT NOT NULL,
+            recorded_by TEXT NOT NULL,
+            UNIQUE (commission_id, reference),
+            CHECK (reference <> '')
+        );
+        CREATE INDEX idx_commission_payments_commission
+            ON commission_payments (commission_id, paid_on);
+        CREATE INDEX idx_commission_payments_milestone
+            ON commission_payments (milestone_id);
+
+        CREATE TABLE commission_readings (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            commission_id INTEGER NOT NULL
+                REFERENCES commissions (id),
+            venue_id INTEGER REFERENCES venues (id),
+            scheduled_at TEXT NOT NULL,
+            duration_minutes INTEGER NOT NULL DEFAULT 120
+                CHECK (duration_minutes BETWEEN 15 AND 720),
+            kind TEXT NOT NULL DEFAULT 'workshop'
+                CHECK (kind IN ('workshop', 'reading', 'showing',
+                                'table_read')),
+            facilitator TEXT NOT NULL DEFAULT '',
+            audience_capacity INTEGER NOT NULL DEFAULT 0
+                CHECK (audience_capacity BETWEEN 0 AND 100000),
+            audience_count INTEGER
+                CHECK (audience_count IS NULL
+                       OR audience_count BETWEEN 0 AND 100000),
+            status TEXT NOT NULL DEFAULT 'scheduled'
+                CHECK (status IN ('scheduled', 'completed',
+                                  'cancelled')),
+            outcome TEXT NOT NULL DEFAULT '',
+            cancel_reason TEXT NOT NULL DEFAULT '',
+            CHECK (status <> 'completed'
+                   OR (audience_count IS NOT NULL AND outcome <> '')),
+            CHECK (status <> 'cancelled' OR cancel_reason <> ''),
+            CHECK (audience_capacity = 0 OR audience_count IS NULL
+                   OR audience_count <= audience_capacity)
+        );
+        CREATE INDEX idx_commission_readings_commission
+            ON commission_readings (commission_id, scheduled_at);
+        CREATE INDEX idx_commission_readings_venue
+            ON commission_readings (venue_id, scheduled_at, status);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
