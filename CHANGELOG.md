@@ -2,6 +2,36 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.70.0
+
+- New-work commissioning: commissioners (venue, company, funder,
+  festival, individual) and artists (individual, company, collective,
+  optionally a roster person), each active/inactive/blocked with
+  live commissions blocking deactivation. A commission proposes one
+  titled work against a written brief for a fee (integer USD cents)
+  and moves proposed -> contracted -> in_development -> delivered
+  -> premiered, with cancelled (reason, second approver once paid,
+  scheduled readings cancelled) before the premiere. Contracting is
+  the money gate: draft milestones (sequence-ordered due dates,
+  tranche per milestone) must sum exactly to the fee.
+- Milestones submit, then are approved or rejected by a second pair
+  of eyes, resubmitted after rejection, or waived with a reason to
+  release their tranche. Payments are tranches against approved
+  milestones only, never exceeding the milestone's unpaid remainder
+  or predating approval, references unique per commission, so the
+  ledger cannot overpay the fee and full payment sums exactly.
+- The premiere promise names a venue and exclusivity window: the
+  same work may be co-commissioned for the same venue but never
+  promised to two venues in overlapping windows, checked at
+  proposal, on every move and at contracting; the premiere must
+  fall inside its window. Workshop readings protect their window
+  for venue and artist, complete with audience against capacity and
+  an outcome. Reports: pipeline by state/form, overdue milestones,
+  committed vs approved vs paid money per commissioner, and a
+  digest. Commissioning tables join export/import (schema 69).
+  Shared `bounded_cents` / `money_rows` helpers replace the private
+  money wrappers new modules would otherwise copy.
+
 ## 0.69.0
 
 - Festival programming and settlements: one edition per venue
