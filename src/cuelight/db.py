@@ -8761,6 +8761,173 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON commission_readings (venue_id, scheduled_at, status);
         """,
     ),
+    (
+        70,
+        """
+        CREATE TABLE residency_programmes (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            capacity INTEGER NOT NULL
+                CHECK (capacity BETWEEN 1 AND 1000),
+            starts_on TEXT NOT NULL,
+            ends_on TEXT NOT NULL,
+            application_deadline_on TEXT NOT NULL,
+            default_stipend_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (default_stipend_cents BETWEEN 0 AND 100000000),
+            default_materials_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (default_materials_cents BETWEEN 0 AND 100000000),
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'open', 'selecting',
+                                  'running', 'completed', 'cancelled')),
+            opened_on TEXT,
+            selecting_on TEXT,
+            running_on TEXT,
+            completed_on TEXT,
+            cancelled_on TEXT,
+            cancel_reason TEXT NOT NULL DEFAULT '',
+            created_by TEXT NOT NULL,
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (ends_on >= starts_on),
+            CHECK (application_deadline_on <= starts_on),
+            CHECK (status NOT IN ('open', 'selecting', 'running',
+                                  'completed')
+                   OR opened_on IS NOT NULL),
+            CHECK (status NOT IN ('selecting', 'running', 'completed')
+                   OR selecting_on IS NOT NULL),
+            CHECK (status NOT IN ('running', 'completed')
+                   OR running_on IS NOT NULL),
+            CHECK (status <> 'completed' OR completed_on IS NOT NULL),
+            CHECK (status <> 'cancelled'
+                   OR (cancelled_on IS NOT NULL
+                       AND cancel_reason <> ''))
+        );
+        CREATE INDEX idx_residency_programmes_venue
+            ON residency_programmes (venue_id, status);
+        CREATE INDEX idx_residency_programmes_dates
+            ON residency_programmes (starts_on, ends_on, status);
+
+        CREATE TABLE residency_spaces (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'studio'
+                CHECK (kind IN ('studio', 'rehearsal_room', 'workshop',
+                                'office', 'theatre', 'other')),
+            capacity_people INTEGER NOT NULL DEFAULT 1
+                CHECK (capacity_people BETWEEN 1 AND 10000),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'maintenance', 'retired')),
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_residency_spaces_venue
+            ON residency_spaces (venue_id, status);
+
+        CREATE TABLE residencies (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            programme_id INTEGER NOT NULL
+                REFERENCES residency_programmes (id),
+            artist_name TEXT NOT NULL,
+            artist_kind TEXT NOT NULL DEFAULT 'individual'
+                CHECK (artist_kind IN ('individual', 'company',
+                                       'collective')),
+            contact_email TEXT NOT NULL,
+            project_title TEXT NOT NULL,
+            state TEXT NOT NULL DEFAULT 'applied'
+                CHECK (state IN ('applied', 'shortlisted', 'offered',
+                                 'accepted', 'in_residence',
+                                 'completed', 'declined', 'withdrawn',
+                                 'rejected')),
+            applied_on TEXT NOT NULL,
+            starts_on TEXT NOT NULL,
+            ends_on TEXT NOT NULL,
+            space_id INTEGER REFERENCES residency_spaces (id),
+            mentor_person_id INTEGER REFERENCES people (id),
+            stipend_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (stipend_cents BETWEEN 0 AND 100000000),
+            materials_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (materials_cents BETWEEN 0 AND 100000000),
+            decided_on TEXT,
+            decision_reason TEXT NOT NULL DEFAULT '',
+            arrived_on TEXT,
+            completed_on TEXT,
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (ends_on >= starts_on),
+            CHECK (state NOT IN ('accepted', 'in_residence',
+                                 'completed')
+                   OR space_id IS NOT NULL),
+            CHECK (state NOT IN ('in_residence', 'completed')
+                   OR arrived_on IS NOT NULL),
+            CHECK (state <> 'completed' OR completed_on IS NOT NULL),
+            CHECK (state NOT IN ('declined', 'withdrawn', 'rejected')
+                   OR (decided_on IS NOT NULL
+                       AND decision_reason <> ''))
+        );
+        CREATE INDEX idx_residencies_programme
+            ON residencies (programme_id, state, starts_on);
+        CREATE INDEX idx_residencies_space
+            ON residencies (space_id, starts_on, ends_on, state);
+        CREATE INDEX idx_residencies_mentor
+            ON residencies (mentor_person_id, starts_on, ends_on, state);
+        CREATE UNIQUE INDEX idx_residencies_live_application
+            ON residencies (programme_id, lower(contact_email),
+                            lower(project_title))
+            WHERE state NOT IN ('declined', 'withdrawn', 'rejected');
+
+        CREATE TABLE residency_spend (
+            id INTEGER PRIMARY KEY,
+            residency_id INTEGER NOT NULL REFERENCES residencies (id),
+            category TEXT NOT NULL
+                CHECK (category IN ('stipend', 'materials')),
+            amount_cents INTEGER NOT NULL
+                CHECK (amount_cents BETWEEN 1 AND 100000000),
+            description TEXT NOT NULL,
+            reference TEXT NOT NULL,
+            spent_on TEXT NOT NULL,
+            recorded_by TEXT NOT NULL,
+            UNIQUE (residency_id, reference),
+            CHECK (reference <> '')
+        );
+        CREATE INDEX idx_residency_spend_residency
+            ON residency_spend (residency_id, category, spent_on);
+
+        CREATE TABLE residency_events (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            residency_id INTEGER NOT NULL REFERENCES residencies (id),
+            space_id INTEGER REFERENCES residency_spaces (id),
+            kind TEXT NOT NULL DEFAULT 'sharing'
+                CHECK (kind IN ('sharing', 'work_in_progress',
+                                'open_studio', 'premiere', 'other')),
+            title TEXT NOT NULL,
+            scheduled_at TEXT NOT NULL,
+            duration_minutes INTEGER NOT NULL DEFAULT 90
+                CHECK (duration_minutes BETWEEN 15 AND 720),
+            audience_capacity INTEGER NOT NULL DEFAULT 0
+                CHECK (audience_capacity BETWEEN 0 AND 100000),
+            audience_count INTEGER
+                CHECK (audience_count IS NULL
+                       OR audience_count BETWEEN 0 AND 100000),
+            status TEXT NOT NULL DEFAULT 'scheduled'
+                CHECK (status IN ('scheduled', 'completed',
+                                  'cancelled')),
+            outcome TEXT NOT NULL DEFAULT '',
+            cancel_reason TEXT NOT NULL DEFAULT '',
+            CHECK (status <> 'completed'
+                   OR (audience_count IS NOT NULL AND outcome <> '')),
+            CHECK (status <> 'cancelled' OR cancel_reason <> ''),
+            CHECK (audience_capacity = 0 OR audience_count IS NULL
+                   OR audience_count <= audience_capacity)
+        );
+        CREATE INDEX idx_residency_events_residency
+            ON residency_events (residency_id, scheduled_at);
+        CREATE INDEX idx_residency_events_space
+            ON residency_events (space_id, scheduled_at, status);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
