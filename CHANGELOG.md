@@ -2,6 +2,35 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.71.0
+
+- Artist and company residencies: programmes at one venue moving
+  draft -> open -> selecting -> running -> completed (cancelling
+  needs a reason, is refused with residents in residence, and
+  cancels scheduled outcome events), with overlapping capacity and
+  default stipend/materials budgets (integer USD cents) snapshotted
+  onto applications. Applications land by the deadline with stays
+  inside the programme window, one live application per artist and
+  project; selection runs applied -> shortlisted -> offered ->
+  accepted -> in_residence -> completed, with rejected, declined
+  and withdrawn exits carrying reasons.
+- Accepting is the allocation gate: a space at the programme venue
+  must be allocated, and space, mentor (an active roster person)
+  and programme capacity are all checked for inclusive-date
+  overlaps against occupying residencies, so neither a studio nor a
+  mentor can be double-booked. Budgets renegotiate before arrival,
+  never below spend; spend ledgers per category and can never
+  overspend either budget, references unique per residency, dates
+  within thirty days of the stay.
+- Outcome events (sharings, work-in-progress, open studios) sit
+  inside the stay or the fortnight after, protect their space
+  window, and complete with audience against capacity; a residency
+  cannot complete without one. Reports: selection pipeline with
+  acceptance rate, space occupancy in booked days, budget committed
+  vs spent per residency, upcoming arrivals, and a digest flagging
+  overdue completions. Residency tables join export/import
+  (schema 70).
+
 ## 0.70.0
 
 - New-work commissioning: commissioners (venue, company, funder,
