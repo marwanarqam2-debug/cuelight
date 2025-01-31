@@ -8928,6 +8928,267 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON residency_events (space_id, scheduled_at, status);
         """,
     ),
+    (
+        71,
+        """
+        CREATE TABLE gov_trustees (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            email TEXT NOT NULL,
+            role TEXT NOT NULL DEFAULT 'trustee'
+                CHECK (role IN ('chair', 'vice_chair', 'treasurer',
+                                'secretary', 'trustee')),
+            independent INTEGER NOT NULL DEFAULT 1
+                CHECK (independent IN (0, 1)),
+            appointed_on TEXT NOT NULL,
+            term_ends_on TEXT NOT NULL,
+            terms_served INTEGER NOT NULL DEFAULT 1
+                CHECK (terms_served BETWEEN 1 AND 20),
+            max_terms INTEGER NOT NULL DEFAULT 3
+                CHECK (max_terms BETWEEN 1 AND 20),
+            status TEXT NOT NULL DEFAULT 'serving'
+                CHECK (status IN ('serving', 'retired', 'resigned',
+                                  'removed')),
+            left_on TEXT,
+            leave_reason TEXT NOT NULL DEFAULT '',
+            skills TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (term_ends_on > appointed_on),
+            CHECK (terms_served <= max_terms),
+            CHECK (status = 'serving'
+                   OR (left_on IS NOT NULL AND leave_reason <> ''
+                       AND left_on >= appointed_on)),
+            CHECK (status <> 'serving' OR left_on IS NULL)
+        );
+        CREATE UNIQUE INDEX idx_gov_trustees_officer
+            ON gov_trustees (role)
+            WHERE status = 'serving' AND role <> 'trustee';
+        CREATE UNIQUE INDEX idx_gov_trustees_serving_email
+            ON gov_trustees (lower(email)) WHERE status = 'serving';
+        CREATE INDEX idx_gov_trustees_term
+            ON gov_trustees (status, term_ends_on);
+
+        CREATE TABLE gov_committees (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'other'
+                CHECK (kind IN ('finance', 'audit', 'artistic',
+                                'nominations', 'remuneration', 'other')),
+            quorum_bp INTEGER NOT NULL DEFAULT 5000
+                CHECK (quorum_bp BETWEEN 1 AND 10000),
+            quorum_minimum INTEGER NOT NULL DEFAULT 2
+                CHECK (quorum_minimum BETWEEN 1 AND 100),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'dissolved')),
+            dissolved_on TEXT,
+            dissolve_reason TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (status <> 'dissolved'
+                   OR (dissolved_on IS NOT NULL
+                       AND dissolve_reason <> ''))
+        );
+
+        CREATE TABLE gov_committee_members (
+            id INTEGER PRIMARY KEY,
+            committee_id INTEGER NOT NULL
+                REFERENCES gov_committees (id),
+            trustee_id INTEGER NOT NULL REFERENCES gov_trustees (id),
+            member_role TEXT NOT NULL DEFAULT 'member'
+                CHECK (member_role IN ('chair', 'member')),
+            joined_on TEXT NOT NULL,
+            left_on TEXT,
+            CHECK (left_on IS NULL OR left_on >= joined_on)
+        );
+        CREATE UNIQUE INDEX idx_gov_members_active
+            ON gov_committee_members (committee_id, trustee_id)
+            WHERE left_on IS NULL;
+        CREATE UNIQUE INDEX idx_gov_members_chair
+            ON gov_committee_members (committee_id)
+            WHERE left_on IS NULL AND member_role = 'chair';
+        CREATE INDEX idx_gov_members_trustee
+            ON gov_committee_members (trustee_id, left_on);
+
+        CREATE TABLE gov_meetings (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            committee_id INTEGER REFERENCES gov_committees (id),
+            title TEXT NOT NULL,
+            scheduled_at TEXT NOT NULL,
+            location TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'scheduled'
+                CHECK (status IN ('scheduled', 'held', 'cancelled')),
+            serving_count INTEGER
+                CHECK (serving_count IS NULL
+                       OR serving_count BETWEEN 0 AND 1000),
+            quorum_required INTEGER
+                CHECK (quorum_required IS NULL
+                       OR quorum_required BETWEEN 1 AND 1000),
+            held_on TEXT,
+            minutes_approved_on TEXT,
+            cancel_reason TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (status <> 'held'
+                   OR (held_on IS NOT NULL
+                       AND serving_count IS NOT NULL
+                       AND quorum_required IS NOT NULL)),
+            CHECK (status <> 'cancelled' OR cancel_reason <> ''),
+            CHECK (minutes_approved_on IS NULL OR status = 'held')
+        );
+        CREATE INDEX idx_gov_meetings_when
+            ON gov_meetings (scheduled_at, status);
+        CREATE INDEX idx_gov_meetings_committee
+            ON gov_meetings (committee_id, scheduled_at);
+
+        CREATE TABLE gov_attendance (
+            id INTEGER PRIMARY KEY,
+            meeting_id INTEGER NOT NULL REFERENCES gov_meetings (id),
+            trustee_id INTEGER NOT NULL REFERENCES gov_trustees (id),
+            attendance TEXT NOT NULL
+                CHECK (attendance IN ('present', 'apologies',
+                                      'absent')),
+            note TEXT NOT NULL DEFAULT '',
+            UNIQUE (meeting_id, trustee_id)
+        );
+        CREATE INDEX idx_gov_attendance_trustee
+            ON gov_attendance (trustee_id, attendance);
+
+        CREATE TABLE gov_agenda_items (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            meeting_id INTEGER NOT NULL REFERENCES gov_meetings (id),
+            title TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'decision'
+                CHECK (kind IN ('decision', 'discussion',
+                                'information')),
+            counterparty TEXT NOT NULL DEFAULT '',
+            proposer_id INTEGER REFERENCES gov_trustees (id),
+            seconder_id INTEGER REFERENCES gov_trustees (id),
+            special_majority INTEGER NOT NULL DEFAULT 0
+                CHECK (special_majority IN (0, 1)),
+            status TEXT NOT NULL DEFAULT 'proposed'
+                CHECK (status IN ('proposed', 'passed', 'rejected',
+                                  'deferred', 'withdrawn', 'noted')),
+            votes_for INTEGER
+                CHECK (votes_for IS NULL
+                       OR votes_for BETWEEN 0 AND 1000),
+            votes_against INTEGER
+                CHECK (votes_against IS NULL
+                       OR votes_against BETWEEN 0 AND 1000),
+            abstentions INTEGER
+                CHECK (abstentions IS NULL
+                       OR abstentions BETWEEN 0 AND 1000),
+            eligible_voters INTEGER
+                CHECK (eligible_voters IS NULL
+                       OR eligible_voters BETWEEN 0 AND 1000),
+            decided_on TEXT,
+            decision_note TEXT NOT NULL DEFAULT '',
+            CHECK (proposer_id IS NULL OR seconder_id IS NULL
+                   OR proposer_id <> seconder_id),
+            CHECK (status NOT IN ('passed', 'rejected')
+                   OR (proposer_id IS NOT NULL
+                       AND seconder_id IS NOT NULL
+                       AND votes_for IS NOT NULL
+                       AND votes_against IS NOT NULL
+                       AND abstentions IS NOT NULL
+                       AND eligible_voters IS NOT NULL
+                       AND decided_on IS NOT NULL)),
+            CHECK (status NOT IN ('deferred', 'withdrawn', 'noted')
+                   OR decided_on IS NOT NULL)
+        );
+        CREATE INDEX idx_gov_agenda_meeting
+            ON gov_agenda_items (meeting_id, status);
+
+        CREATE TABLE gov_interests (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            trustee_id INTEGER NOT NULL REFERENCES gov_trustees (id),
+            agenda_item_id INTEGER REFERENCES gov_agenda_items (id),
+            organisation TEXT NOT NULL,
+            nature TEXT NOT NULL,
+            declared_on TEXT NOT NULL,
+            valid_until_on TEXT,
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'withdrawn')),
+            withdrawn_on TEXT,
+            withdraw_reason TEXT NOT NULL DEFAULT '',
+            CHECK (valid_until_on IS NULL
+                   OR valid_until_on >= declared_on),
+            CHECK (status <> 'withdrawn'
+                   OR (withdrawn_on IS NOT NULL
+                       AND withdraw_reason <> ''))
+        );
+        CREATE INDEX idx_gov_interests_trustee
+            ON gov_interests (trustee_id, status, declared_on);
+        CREATE INDEX idx_gov_interests_item
+            ON gov_interests (agenda_item_id, status);
+
+        CREATE TABLE gov_filings (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('annual_return', 'annual_accounts',
+                                'tax_return', 'trustee_notification')),
+            period_ends_on TEXT NOT NULL,
+            due_on TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'filed')),
+            filed_on TEXT,
+            reference TEXT NOT NULL DEFAULT '',
+            late_days INTEGER NOT NULL DEFAULT 0
+                CHECK (late_days BETWEEN 0 AND 100000),
+            penalty_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (penalty_cents BETWEEN 0 AND 100000000),
+            notes TEXT NOT NULL DEFAULT '',
+            UNIQUE (kind, period_ends_on),
+            CHECK (due_on > period_ends_on),
+            CHECK (status <> 'filed'
+                   OR (filed_on IS NOT NULL AND reference <> '')),
+            CHECK (status <> 'pending' OR filed_on IS NULL)
+        );
+        CREATE INDEX idx_gov_filings_due
+            ON gov_filings (status, due_on);
+
+        CREATE TABLE gov_risks (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL,
+            category TEXT NOT NULL DEFAULT 'operational'
+                CHECK (category IN ('financial', 'operational',
+                                    'compliance', 'reputational',
+                                    'safeguarding', 'artistic',
+                                    'other')),
+            likelihood INTEGER NOT NULL
+                CHECK (likelihood BETWEEN 1 AND 5),
+            impact INTEGER NOT NULL CHECK (impact BETWEEN 1 AND 5),
+            residual_likelihood INTEGER
+                CHECK (residual_likelihood IS NULL
+                       OR residual_likelihood BETWEEN 1 AND 5),
+            residual_impact INTEGER
+                CHECK (residual_impact IS NULL
+                       OR residual_impact BETWEEN 1 AND 5),
+            owner_id INTEGER NOT NULL REFERENCES gov_trustees (id),
+            mitigation TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'mitigating', 'accepted',
+                                  'closed')),
+            review_due_on TEXT NOT NULL,
+            last_reviewed_on TEXT,
+            closed_on TEXT,
+            close_reason TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK ((residual_likelihood IS NULL)
+                   = (residual_impact IS NULL)),
+            CHECK (status <> 'closed'
+                   OR (closed_on IS NOT NULL AND close_reason <> ''))
+        );
+        CREATE INDEX idx_gov_risks_review
+            ON gov_risks (status, review_due_on);
+        CREATE INDEX idx_gov_risks_owner
+            ON gov_risks (owner_id, status);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
