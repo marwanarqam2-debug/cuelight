@@ -125,6 +125,7 @@ command for machine-readable output.
 | `festival` | festival editions, company submissions, slots, settlements |
 | `commissioning` | new-work commissions, milestones, tranches, premieres |
 | `residency` | residency programmes, spaces, mentors, budgets, sharings |
+| `governance` | trustees, committees, quorum, conflicts, filings, risks |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -184,7 +185,8 @@ and [docs/hire.md](docs/hire.md) for venue hire, and
 [docs/sponsorship.md](docs/sponsorship.md) for corporate sponsorship, and
 [docs/festival.md](docs/festival.md) for festival programming and settlements, and
 [docs/commissioning.md](docs/commissioning.md) for new-work commissioning, and
-[docs/residency.md](docs/residency.md) for artist and company residencies.
+[docs/residency.md](docs/residency.md) for artist and company residencies, and
+[docs/governance.md](docs/governance.md) for charity and board governance.
 
 ## Development
 

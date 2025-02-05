@@ -2,6 +2,33 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.72.0
+
+- Charity and board governance: trustees appointed for capped terms
+  (officer roles unique among serving trustees, one seat per email,
+  five-year term ceiling, reappointment refused at the rotation
+  limit), committees with their own quorum fraction and floor, and
+  board or committee meetings that snapshot serving count and quorum
+  when held. Attendance is recorded only for trustees entitled to
+  sit in the meeting on its date; approving minutes freezes the
+  record, cancelling withdraws proposed agenda items.
+- Agenda decisions are proposed and seconded by two different
+  present, unconflicted trustees. Declarations of interest conflict
+  a trustee on a named item or on any item naming their organisation
+  as counterparty; conflicted trustees leave the eligible pool,
+  which must itself meet quorum, and ballots may not exceed it.
+  Outcomes are computed: simple majority, two thirds for
+  special-majority items, ties fail.
+- Statutory filings compute deadlines from the period end (annual
+  return and accounts ten months, tax return twelve, trustee
+  notification thirty days), one per kind and period, with an
+  escalating late-penalty scale in integer USD cents. The risk
+  register scores likelihood times impact with residual scores,
+  owners who must be serving trustees, review dates and overdue
+  flags. Reports: board composition and rotation, attendance and
+  quorum rates, filings due or overdue, top risks, and a digest.
+  Governance tables join export/import (schema 71).
+
 ## 0.71.0
 
 - Artist and company residencies: programmes at one venue moving
