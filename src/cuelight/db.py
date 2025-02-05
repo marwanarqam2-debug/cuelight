@@ -9189,6 +9189,201 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON gov_risks (owner_id, status);
         """,
     ),
+    (
+        72,
+        """
+        CREATE TABLE parking_lots (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            name TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'closed')),
+            hourly_cents INTEGER NOT NULL
+                CHECK (hourly_cents BETWEEN 0 AND 1000000),
+            daily_cap_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (daily_cap_cents BETWEEN 0 AND 10000000),
+            event_flat_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (event_flat_cents BETWEEN 0 AND 10000000),
+            grace_minutes INTEGER NOT NULL DEFAULT 15
+                CHECK (grace_minutes BETWEEN 0 AND 1440),
+            max_stay_minutes INTEGER NOT NULL DEFAULT 0
+                CHECK (max_stay_minutes BETWEEN 0 AND 525600),
+            ev_price_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (ev_price_cents BETWEEN 0 AND 1000000),
+            idle_fee_cents_per_minute INTEGER NOT NULL DEFAULT 0
+                CHECK (idle_fee_cents_per_minute BETWEEN 0 AND 100000),
+            idle_grace_minutes INTEGER NOT NULL DEFAULT 15
+                CHECK (idle_grace_minutes BETWEEN 0 AND 1440),
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_parking_lots_venue
+            ON parking_lots (venue_id, status);
+
+        CREATE TABLE parking_capacities (
+            lot_id INTEGER NOT NULL REFERENCES parking_lots (id),
+            bay_type TEXT NOT NULL
+                CHECK (bay_type IN ('standard', 'accessible', 'ev',
+                                    'coach', 'staff')),
+            capacity INTEGER NOT NULL DEFAULT 0
+                CHECK (capacity BETWEEN 0 AND 100000),
+            PRIMARY KEY (lot_id, bay_type)
+        );
+
+        CREATE TABLE parking_permits (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            lot_id INTEGER NOT NULL REFERENCES parking_lots (id),
+            plate TEXT NOT NULL,
+            holder_name TEXT NOT NULL,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('staff', 'artist', 'visitor',
+                                'accessible')),
+            valid_from_on TEXT NOT NULL,
+            valid_until_on TEXT NOT NULL,
+            discount_bp INTEGER NOT NULL DEFAULT 0
+                CHECK (discount_bp BETWEEN 0 AND 10000),
+            price_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (price_cents BETWEEN 0 AND 10000000),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'suspended', 'revoked')),
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (valid_until_on >= valid_from_on)
+        );
+        CREATE INDEX idx_parking_permits_plate
+            ON parking_permits (plate, status, valid_until_on);
+        CREATE INDEX idx_parking_permits_lot
+            ON parking_permits (lot_id, status, valid_until_on);
+
+        CREATE TABLE parking_sessions (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            lot_id INTEGER NOT NULL REFERENCES parking_lots (id),
+            plate TEXT NOT NULL,
+            bay_type TEXT NOT NULL DEFAULT 'standard'
+                CHECK (bay_type IN ('standard', 'accessible', 'ev',
+                                    'coach', 'staff')),
+            permit_id INTEGER REFERENCES parking_permits (id),
+            discount_bp INTEGER NOT NULL DEFAULT 0
+                CHECK (discount_bp BETWEEN 0 AND 10000),
+            entered_at TEXT NOT NULL,
+            exited_at TEXT,
+            event INTEGER NOT NULL DEFAULT 0 CHECK (event IN (0, 1)),
+            event_name TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'closed', 'void')),
+            minutes INTEGER
+                CHECK (minutes IS NULL OR minutes BETWEEN 1 AND 10000000),
+            tariff_kind TEXT
+                CHECK (tariff_kind IS NULL
+                       OR tariff_kind IN ('grace', 'hourly', 'daily_cap',
+                                          'event', 'permit')),
+            gross_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (gross_cents BETWEEN 0 AND 100000000),
+            discount_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (discount_cents BETWEEN 0 AND 100000000),
+            charge_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (charge_cents BETWEEN 0 AND 100000000),
+            overstay INTEGER NOT NULL DEFAULT 0
+                CHECK (overstay IN (0, 1)),
+            payment_status TEXT NOT NULL DEFAULT 'unpaid'
+                CHECK (payment_status IN ('unpaid', 'paid', 'waived')),
+            paid_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (paid_cents BETWEEN 0 AND 100000000),
+            payment_reference TEXT NOT NULL DEFAULT '',
+            paid_on TEXT,
+            CHECK (exited_at IS NULL OR exited_at > entered_at),
+            CHECK (status <> 'closed'
+                   OR (exited_at IS NOT NULL AND minutes IS NOT NULL
+                       AND tariff_kind IS NOT NULL)),
+            CHECK (charge_cents = gross_cents - discount_cents),
+            CHECK (payment_status <> 'paid' OR status = 'closed')
+        );
+        CREATE UNIQUE INDEX idx_parking_sessions_inside
+            ON parking_sessions (lot_id, plate) WHERE status = 'open';
+        CREATE INDEX idx_parking_sessions_lot
+            ON parking_sessions (lot_id, status, bay_type);
+        CREATE INDEX idx_parking_sessions_plate
+            ON parking_sessions (plate, entered_at);
+
+        CREATE TABLE parking_notices (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            lot_id INTEGER NOT NULL REFERENCES parking_lots (id),
+            session_id INTEGER REFERENCES parking_sessions (id),
+            plate TEXT NOT NULL,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('overstay', 'no_permit',
+                                'accessible_misuse', 'unpaid')),
+            issued_at TEXT NOT NULL,
+            fine_cents INTEGER NOT NULL
+                CHECK (fine_cents BETWEEN 1 AND 10000000),
+            detail TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'issued'
+                CHECK (status IN ('issued', 'appealed', 'upheld',
+                                  'cancelled', 'paid', 'escalated')),
+            appealed_on TEXT,
+            appeal_grounds TEXT NOT NULL DEFAULT '',
+            decided_on TEXT,
+            decision_reason TEXT NOT NULL DEFAULT '',
+            escalated_on TEXT,
+            paid_on TEXT,
+            paid_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (paid_cents BETWEEN 0 AND 100000000),
+            payment_reference TEXT NOT NULL DEFAULT '',
+            CHECK (status NOT IN ('appealed', 'upheld')
+                   OR appealed_on IS NOT NULL),
+            CHECK (status <> 'cancelled'
+                   OR (decided_on IS NOT NULL
+                       AND decision_reason <> '')),
+            CHECK (status <> 'escalated' OR escalated_on IS NOT NULL),
+            CHECK (status <> 'paid'
+                   OR (paid_on IS NOT NULL AND payment_reference <> ''))
+        );
+        CREATE INDEX idx_parking_notices_lot
+            ON parking_notices (lot_id, status, issued_at);
+        CREATE INDEX idx_parking_notices_plate
+            ON parking_notices (plate, status);
+
+        CREATE TABLE ev_charging (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            session_id INTEGER NOT NULL
+                REFERENCES parking_sessions (id),
+            started_at TEXT NOT NULL,
+            completed_at TEXT,
+            ended_at TEXT,
+            kwh_milli INTEGER NOT NULL DEFAULT 0
+                CHECK (kwh_milli BETWEEN 0 AND 10000000),
+            price_per_kwh_cents INTEGER NOT NULL
+                CHECK (price_per_kwh_cents BETWEEN 0 AND 1000000),
+            idle_fee_cents_per_minute INTEGER NOT NULL DEFAULT 0
+                CHECK (idle_fee_cents_per_minute BETWEEN 0 AND 100000),
+            idle_grace_minutes INTEGER NOT NULL DEFAULT 15
+                CHECK (idle_grace_minutes BETWEEN 0 AND 1440),
+            energy_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (energy_cents BETWEEN 0 AND 100000000),
+            idle_minutes INTEGER NOT NULL DEFAULT 0
+                CHECK (idle_minutes BETWEEN 0 AND 10000000),
+            idle_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (idle_cents BETWEEN 0 AND 100000000),
+            total_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (total_cents BETWEEN 0 AND 100000000),
+            status TEXT NOT NULL DEFAULT 'charging'
+                CHECK (status IN ('charging', 'completed', 'finished')),
+            CHECK (completed_at IS NULL OR completed_at >= started_at),
+            CHECK (ended_at IS NULL OR completed_at IS NULL
+                   OR ended_at >= completed_at),
+            CHECK (status <> 'completed' OR completed_at IS NOT NULL),
+            CHECK (status <> 'finished'
+                   OR (completed_at IS NOT NULL AND ended_at IS NOT NULL)),
+            CHECK (total_cents = 0
+                   OR total_cents = energy_cents + idle_cents)
+        );
+        CREATE INDEX idx_ev_charging_session
+            ON ev_charging (session_id, status);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
