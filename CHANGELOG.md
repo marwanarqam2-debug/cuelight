@@ -2,6 +2,34 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.73.0
+
+- Venue car-park operations: car parks at a venue with capacity by
+  bay type (standard, accessible, EV, coach, staff) and a tariff in
+  integer USD cents -- hourly rate, daily cap, event flat rate,
+  grace minutes, maximum stay. Permits bind one plate to one car
+  park for at most a year, one live permit per plate, with kind
+  discounts (staff, artist and accessible free, visitor half) and
+  bay entitlement: accessible bays need an accessible permit, staff
+  bays a staff or artist permit.
+- Sessions check bay-type capacity and plate uniqueness at entry,
+  snapshot the covering permit's discount, and price at exit: free
+  inside grace, hourly rounded up and capped per day, the event
+  flat rate replacing hourly for twelve hours, overstays flagged
+  past the maximum stay. Payment takes exactly the charge due;
+  charges can be waived with a reason. EV charging hangs off an
+  EV-bay session, prices energy per kWh rounded half up, accrues
+  idle fees per minute past the unplug grace, and blocks exit while
+  unfinished.
+- Enforcement notices price overstays, missing permits, accessible
+  misuse and unpaid parking on a fixed fine scale; an overstay
+  notice tied to a session must be earned. Payment within fourteen
+  days halves the fine, appeals land within twenty-eight and lose
+  the early discount when upheld, and unpaid notices escalate to
+  double the fine. Reports: occupancy by bay type, revenue by
+  tariff and permit kind, the enforcement pipeline, and a digest.
+  Parking tables join export/import (schema 72).
+
 ## 0.72.0
 
 - Charity and board governance: trustees appointed for capped terms
