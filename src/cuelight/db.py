@@ -9384,6 +9384,165 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON ev_charging (session_id, status);
         """,
     ),
+    (
+        73,
+        """
+        CREATE TABLE till_sessions (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            performance_id INTEGER REFERENCES performances (id),
+            operator_name TEXT NOT NULL,
+            till_label TEXT NOT NULL,
+            business_on TEXT NOT NULL,
+            opened_at TEXT NOT NULL,
+            closed_at TEXT,
+            opening_float_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (opening_float_cents BETWEEN 0 AND 100000000),
+            variance_threshold_cents INTEGER NOT NULL DEFAULT 500
+                CHECK (variance_threshold_cents BETWEEN 0 AND 10000000),
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'counted', 'closed', 'void')),
+            counted_at TEXT,
+            variance_explanation TEXT NOT NULL DEFAULT '',
+            signer_name TEXT NOT NULL DEFAULT '',
+            signed_off_at TEXT,
+            void_reason TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (closed_at IS NULL OR closed_at >= opened_at),
+            CHECK (counted_at IS NULL OR counted_at >= opened_at),
+            CHECK (status NOT IN ('counted', 'closed')
+                   OR counted_at IS NOT NULL),
+            CHECK (status <> 'closed' OR closed_at IS NOT NULL),
+            CHECK (status <> 'void' OR void_reason <> ''),
+            CHECK ((signer_name = '') = (signed_off_at IS NULL))
+        );
+        CREATE UNIQUE INDEX idx_till_sessions_operator_live
+            ON till_sessions (venue_id, operator_name COLLATE NOCASE)
+            WHERE status IN ('open', 'counted');
+        CREATE UNIQUE INDEX idx_till_sessions_till_live
+            ON till_sessions (venue_id, till_label COLLATE NOCASE)
+            WHERE status IN ('open', 'counted');
+        CREATE INDEX idx_till_sessions_venue
+            ON till_sessions (venue_id, status, business_on);
+        CREATE INDEX idx_till_sessions_operator
+            ON till_sessions (operator_name, business_on);
+
+        CREATE TABLE till_movements (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            session_id INTEGER NOT NULL REFERENCES till_sessions (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('pay_in', 'pay_out', 'refund_payout',
+                                'safe_drop')),
+            tender TEXT NOT NULL DEFAULT 'cash'
+                CHECK (tender IN ('cash', 'card', 'voucher', 'other')),
+            amount_cents INTEGER NOT NULL
+                CHECK (amount_cents BETWEEN 1 AND 100000000),
+            reference TEXT NOT NULL DEFAULT '',
+            note TEXT NOT NULL DEFAULT '',
+            occurred_at TEXT NOT NULL,
+            CHECK (kind <> 'safe_drop' OR tender = 'cash'),
+            CHECK (kind NOT IN ('refund_payout', 'safe_drop')
+                   OR reference <> '')
+        );
+        CREATE INDEX idx_till_movements_session
+            ON till_movements (session_id, tender, kind);
+
+        CREATE TABLE till_counts (
+            session_id INTEGER NOT NULL REFERENCES till_sessions (id),
+            tender TEXT NOT NULL
+                CHECK (tender IN ('cash', 'card', 'voucher', 'other')),
+            counted_cents INTEGER NOT NULL
+                CHECK (counted_cents BETWEEN 0 AND 100000000),
+            PRIMARY KEY (session_id, tender)
+        );
+
+        CREATE TABLE banking_batches (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            bank_reference TEXT NOT NULL,
+            deposit_on TEXT NOT NULL,
+            total_cents INTEGER NOT NULL
+                CHECK (total_cents BETWEEN 1 AND 1000000000),
+            notes TEXT NOT NULL DEFAULT '',
+            UNIQUE (venue_id, bank_reference)
+        );
+        CREATE INDEX idx_banking_batches_venue
+            ON banking_batches (venue_id, deposit_on);
+
+        CREATE TABLE banking_batch_sessions (
+            session_id INTEGER PRIMARY KEY
+                REFERENCES till_sessions (id),
+            batch_id INTEGER NOT NULL REFERENCES banking_batches (id),
+            banked_cents INTEGER NOT NULL
+                CHECK (banked_cents BETWEEN 1 AND 100000000),
+            retained_float_cents INTEGER NOT NULL
+                CHECK (retained_float_cents BETWEEN 0 AND 100000000)
+        );
+        CREATE INDEX idx_banking_batch_sessions_batch
+            ON banking_batch_sessions (batch_id);
+
+        CREATE TABLE card_settlements (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            provider TEXT NOT NULL,
+            period_from_on TEXT NOT NULL,
+            period_to_on TEXT NOT NULL,
+            gross_cents INTEGER NOT NULL
+                CHECK (gross_cents BETWEEN 0 AND 1000000000),
+            fee_bp INTEGER NOT NULL DEFAULT 0
+                CHECK (fee_bp BETWEEN 0 AND 10000),
+            fee_cents INTEGER NOT NULL
+                CHECK (fee_cents BETWEEN 0 AND 1000000000),
+            chargeback_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (chargeback_cents BETWEEN 0 AND 1000000000),
+            net_cents INTEGER NOT NULL
+                CHECK (net_cents BETWEEN -1000000000 AND 1000000000),
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'settled', 'void')),
+            settled_on TEXT,
+            settlement_reference TEXT NOT NULL DEFAULT '',
+            void_reason TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (period_to_on >= period_from_on),
+            CHECK (net_cents = gross_cents - fee_cents - chargeback_cents),
+            CHECK (status <> 'settled'
+                   OR (settled_on IS NOT NULL
+                       AND settlement_reference <> '')),
+            CHECK (status <> 'void' OR void_reason <> '')
+        );
+        CREATE INDEX idx_card_settlements_venue
+            ON card_settlements (venue_id, provider, status, period_to_on);
+
+        CREATE TABLE card_chargebacks (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            settlement_id INTEGER NOT NULL
+                REFERENCES card_settlements (id),
+            applied_settlement_id INTEGER
+                REFERENCES card_settlements (id),
+            amount_cents INTEGER NOT NULL
+                CHECK (amount_cents BETWEEN 1 AND 100000000),
+            reason TEXT NOT NULL,
+            received_on TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'applied', 'void')),
+            void_reason TEXT NOT NULL DEFAULT '',
+            CHECK (status <> 'applied'
+                   OR applied_settlement_id IS NOT NULL),
+            CHECK (status = 'applied'
+                   OR applied_settlement_id IS NULL),
+            CHECK (status <> 'void' OR void_reason <> '')
+        );
+        CREATE INDEX idx_card_chargebacks_settlement
+            ON card_chargebacks (settlement_id, status);
+        CREATE INDEX idx_card_chargebacks_applied
+            ON card_chargebacks (applied_settlement_id, status);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
