@@ -2,6 +2,26 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.74.0
+
+Box-office cash office (`cashoffice`, schema 73): till sessions per
+venue, operator and till with opening floats and an optional
+performance link; cash movements by tender (pay-in, pay-out, refund
+payout, safe drop) that may not take expected money below zero;
+closing counts with per-tender variance against float-plus-movements
+expectations (box-office orders carry no tender split, so linked
+order money is reported for eyeballing only); over-threshold
+variances need a written explanation and a second-person sign-off
+before closing, and a recount clears both. Banking batches sweep
+closed sessions' counted cash less the retained float, once per
+session, under a per-venue bank reference. Card settlements price
+gross, basis-point fees and pending chargebacks from earlier
+settlements of the same venue and provider into a net, with
+settle/void and chargeback representment flows. Reports cover
+unbanked cash by venue, variance history by operator, unsettled
+card totals, and a digest flagging tills open past their
+performance date.
+
 ## 0.73.0
 
 - Venue car-park operations: car parks at a venue with capacity by
