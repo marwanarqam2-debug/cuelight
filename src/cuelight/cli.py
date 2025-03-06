@@ -26,6 +26,7 @@ from cuelight import (
     commands_automation,
     commands_boxoffice,
     commands_capture,
+    commands_cashoffice,
     commands_choreo,
     commands_cloakroom,
     commands_commissioning,
@@ -189,6 +190,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands_residency.register(subparsers)
     commands_governance.register(subparsers)
     commands_parking.register(subparsers)
+    commands_cashoffice.register(subparsers)
     return parser
 
 
