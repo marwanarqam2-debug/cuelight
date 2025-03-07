@@ -9707,6 +9707,166 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON incident_followups (incident_id, status);
         """,
     ),
+    (
+        75,
+        """
+        CREATE TABLE pyrotechnicians (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            licence_kind TEXT NOT NULL
+                CHECK (licence_kind IN ('trainee', 'operator',
+                                        'senior_operator')),
+            licence_number TEXT NOT NULL UNIQUE,
+            licence_expires_on TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'suspended', 'left')),
+            status_reason TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (status = 'active' OR status_reason <> '')
+        );
+        CREATE INDEX idx_pyrotechnicians_licence
+            ON pyrotechnicians (licence_kind, status, licence_expires_on);
+
+        CREATE TABLE pyro_effect_types (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            hazard_class TEXT NOT NULL
+                CHECK (hazard_class IN ('1.4S', '1.4G', '1.3G', '1.1G')),
+            min_distance_cm INTEGER NOT NULL
+                CHECK (min_distance_cm BETWEEN 1 AND 100000),
+            unit_cost_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (unit_cost_cents BETWEEN 0 AND 100000000),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'retired')),
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_pyro_effects_hazard
+            ON pyro_effect_types (hazard_class, status);
+
+        CREATE TABLE pyro_magazines (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            name TEXT NOT NULL,
+            location TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'closed')),
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_pyro_magazines_venue
+            ON pyro_magazines (venue_id, status);
+
+        CREATE TABLE pyro_magazine_capacities (
+            magazine_id INTEGER NOT NULL REFERENCES pyro_magazines (id),
+            hazard_class TEXT NOT NULL
+                CHECK (hazard_class IN ('1.4S', '1.4G', '1.3G', '1.1G')),
+            capacity_units INTEGER NOT NULL
+                CHECK (capacity_units BETWEEN 1 AND 1000000),
+            PRIMARY KEY (magazine_id, hazard_class)
+        );
+
+        CREATE TABLE pyro_stock_lots (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            magazine_id INTEGER NOT NULL REFERENCES pyro_magazines (id),
+            effect_type_id INTEGER NOT NULL
+                REFERENCES pyro_effect_types (id),
+            quantity_received INTEGER NOT NULL
+                CHECK (quantity_received BETWEEN 1 AND 1000000),
+            quantity_on_hand INTEGER NOT NULL
+                CHECK (quantity_on_hand BETWEEN 0 AND 1000000),
+            quantity_quarantined INTEGER NOT NULL DEFAULT 0
+                CHECK (quantity_quarantined BETWEEN 0 AND 1000000),
+            received_on TEXT NOT NULL,
+            expires_on TEXT NOT NULL,
+            supplier TEXT NOT NULL DEFAULT '',
+            unit_cost_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (unit_cost_cents BETWEEN 0 AND 100000000),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'quarantined', 'depleted',
+                                  'disposed')),
+            quarantine_reason TEXT NOT NULL DEFAULT '',
+            CHECK (expires_on > received_on),
+            CHECK (quantity_on_hand + quantity_quarantined
+                   <= quantity_received),
+            CHECK (status <> 'quarantined' OR quarantine_reason <> '')
+        );
+        CREATE INDEX idx_pyro_lots_magazine
+            ON pyro_stock_lots (magazine_id, status, expires_on);
+        CREATE INDEX idx_pyro_lots_effect
+            ON pyro_stock_lots (effect_type_id, status, expires_on);
+
+        CREATE TABLE pyro_firing_plans (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            performance_id INTEGER NOT NULL REFERENCES performances (id),
+            pyrotechnician_id INTEGER NOT NULL
+                REFERENCES pyrotechnicians (id),
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'approved', 'fired',
+                                  'cancelled')),
+            created_by TEXT NOT NULL,
+            approved_by TEXT NOT NULL DEFAULT '',
+            approved_on TEXT,
+            fired_at TEXT,
+            cancel_reason TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (status IN ('draft', 'cancelled')
+                   OR (approved_by <> '' AND approved_on IS NOT NULL)),
+            CHECK (status <> 'fired' OR fired_at IS NOT NULL),
+            CHECK (status <> 'cancelled' OR cancel_reason <> '')
+        );
+        CREATE UNIQUE INDEX idx_pyro_plans_live_performance
+            ON pyro_firing_plans (performance_id)
+            WHERE status IN ('draft', 'approved', 'fired');
+        CREATE INDEX idx_pyro_plans_technician
+            ON pyro_firing_plans (pyrotechnician_id, status);
+
+        CREATE TABLE pyro_firing_cues (
+            id INTEGER PRIMARY KEY,
+            plan_id INTEGER NOT NULL REFERENCES pyro_firing_plans (id),
+            cue_label TEXT NOT NULL,
+            effect_type_id INTEGER NOT NULL
+                REFERENCES pyro_effect_types (id),
+            lot_id INTEGER NOT NULL REFERENCES pyro_stock_lots (id),
+            quantity INTEGER NOT NULL
+                CHECK (quantity BETWEEN 1 AND 100000),
+            distance_cm INTEGER NOT NULL
+                CHECK (distance_cm BETWEEN 1 AND 100000),
+            position TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'planned'
+                CHECK (status IN ('planned', 'fired', 'misfired',
+                                  'partial', 'skipped')),
+            fired_quantity INTEGER NOT NULL DEFAULT 0
+                CHECK (fired_quantity BETWEEN 0 AND 100000),
+            misfire_quantity INTEGER NOT NULL DEFAULT 0
+                CHECK (misfire_quantity BETWEEN 0 AND 100000),
+            notes TEXT NOT NULL DEFAULT '',
+            UNIQUE (plan_id, cue_label),
+            CHECK (fired_quantity + misfire_quantity <= quantity)
+        );
+        CREATE INDEX idx_pyro_cues_plan ON pyro_firing_cues (plan_id);
+        CREATE INDEX idx_pyro_cues_lot ON pyro_firing_cues (lot_id, status);
+
+        CREATE TABLE pyro_stock_events (
+            id INTEGER PRIMARY KEY,
+            lot_id INTEGER NOT NULL REFERENCES pyro_stock_lots (id),
+            plan_id INTEGER REFERENCES pyro_firing_plans (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('receipt', 'fired', 'misfire',
+                                'quarantine', 'release', 'disposal')),
+            quantity INTEGER NOT NULL
+                CHECK (quantity BETWEEN 1 AND 1000000),
+            occurred_on TEXT NOT NULL,
+            reason TEXT NOT NULL DEFAULT '',
+            actor TEXT NOT NULL
+        );
+        CREATE INDEX idx_pyro_events_lot
+            ON pyro_stock_events (lot_id, kind, occurred_on);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]

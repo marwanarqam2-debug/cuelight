@@ -458,6 +458,14 @@ EXPORT_TABLES: tuple[str, ...] = (
     "patron_bans",
     "ban_appeals",
     "incident_followups",
+    "pyrotechnicians",
+    "pyro_effect_types",
+    "pyro_magazines",
+    "pyro_magazine_capacities",
+    "pyro_stock_lots",
+    "pyro_firing_plans",
+    "pyro_firing_cues",
+    "pyro_stock_events",
 )
 
 
