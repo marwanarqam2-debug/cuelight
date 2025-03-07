@@ -74,6 +74,7 @@ from cuelight import (
     commands_rights,
     commands_safety,
     commands_scenic,
+    commands_security,
     commands_show,
     commands_sound,
     commands_sponsorship,
@@ -191,6 +192,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands_governance.register(subparsers)
     commands_parking.register(subparsers)
     commands_cashoffice.register(subparsers)
+    commands_security.register(subparsers)
     return parser
 
 
