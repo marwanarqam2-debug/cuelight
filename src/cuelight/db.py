@@ -9543,6 +9543,170 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON card_chargebacks (applied_settlement_id, status);
         """,
     ),
+    (
+        74,
+        """
+        CREATE TABLE security_staff (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            licence_kind TEXT NOT NULL
+                CHECK (licence_kind IN ('door_supervisor', 'security_guard',
+                                        'cctv_operator', 'event_steward')),
+            licence_number TEXT NOT NULL UNIQUE,
+            licence_expires_on TEXT NOT NULL,
+            agency TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'suspended', 'left')),
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_security_staff_licence
+            ON security_staff (licence_kind, status, licence_expires_on);
+
+        CREATE TABLE door_shifts (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            performance_id INTEGER NOT NULL REFERENCES performances (id),
+            starts_at TEXT NOT NULL,
+            ends_at TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'planned'
+                CHECK (status IN ('planned', 'confirmed', 'completed',
+                                  'cancelled')),
+            cancel_reason TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (ends_at > starts_at),
+            CHECK (status <> 'cancelled' OR cancel_reason <> '')
+        );
+        CREATE INDEX idx_door_shifts_performance
+            ON door_shifts (performance_id, status, starts_at);
+
+        CREATE TABLE door_shift_requirements (
+            shift_id INTEGER NOT NULL REFERENCES door_shifts (id),
+            licence_kind TEXT NOT NULL
+                CHECK (licence_kind IN ('door_supervisor', 'security_guard',
+                                        'cctv_operator', 'event_steward')),
+            headcount INTEGER NOT NULL
+                CHECK (headcount BETWEEN 1 AND 500),
+            PRIMARY KEY (shift_id, licence_kind)
+        );
+
+        CREATE TABLE door_shift_assignments (
+            id INTEGER PRIMARY KEY,
+            shift_id INTEGER NOT NULL REFERENCES door_shifts (id),
+            staff_id INTEGER NOT NULL REFERENCES security_staff (id),
+            role_kind TEXT NOT NULL
+                CHECK (role_kind IN ('door_supervisor', 'security_guard',
+                                     'cctv_operator', 'event_steward')),
+            status TEXT NOT NULL DEFAULT 'assigned'
+                CHECK (status IN ('assigned', 'withdrawn', 'attended',
+                                  'no_show')),
+            UNIQUE (shift_id, staff_id)
+        );
+        CREATE INDEX idx_door_assignments_staff
+            ON door_shift_assignments (staff_id, status);
+        CREATE INDEX idx_door_assignments_shift
+            ON door_shift_assignments (shift_id, role_kind, status);
+
+        CREATE TABLE patron_incidents (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            performance_id INTEGER REFERENCES performances (id),
+            reported_by_id INTEGER REFERENCES security_staff (id),
+            occurred_at TEXT NOT NULL,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('disorder', 'intoxication', 'filming',
+                                'aggression', 'medical_assist', 'trespass',
+                                'other')),
+            severity TEXT NOT NULL DEFAULT 'low'
+                CHECK (severity IN ('low', 'medium', 'high', 'critical')),
+            patron_name TEXT NOT NULL DEFAULT '',
+            description TEXT NOT NULL,
+            outcome TEXT NOT NULL
+                CHECK (outcome IN ('warned', 'ejected', 'police_called',
+                                   'no_action')),
+            outcome_reason TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'closed')),
+            closed_on TEXT,
+            CHECK (outcome <> 'no_action' OR outcome_reason <> ''),
+            CHECK (outcome <> 'ejected' OR patron_name <> ''),
+            CHECK (status <> 'closed' OR closed_on IS NOT NULL)
+        );
+        CREATE INDEX idx_patron_incidents_venue
+            ON patron_incidents (venue_id, occurred_at, kind);
+        CREATE INDEX idx_patron_incidents_performance
+            ON patron_incidents (performance_id, severity);
+
+        CREATE TABLE patron_bans (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            incident_id INTEGER REFERENCES patron_incidents (id),
+            patron_name TEXT NOT NULL,
+            patron_key TEXT NOT NULL,
+            reason TEXT NOT NULL,
+            starts_on TEXT NOT NULL,
+            expires_on TEXT,
+            review_on TEXT,
+            banned_by TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'lifted')),
+            lifted_on TEXT,
+            lift_reason TEXT NOT NULL DEFAULT '',
+            CHECK (expires_on IS NULL OR expires_on >= starts_on),
+            CHECK (expires_on IS NOT NULL OR review_on IS NOT NULL),
+            CHECK (review_on IS NULL OR review_on >= starts_on),
+            CHECK (status <> 'lifted'
+                   OR (lifted_on IS NOT NULL AND lift_reason <> ''))
+        );
+        CREATE INDEX idx_patron_bans_patron
+            ON patron_bans (venue_id, patron_key, status, starts_on);
+        CREATE INDEX idx_patron_bans_expiry
+            ON patron_bans (status, expires_on, review_on);
+
+        CREATE TABLE ban_appeals (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            ban_id INTEGER NOT NULL REFERENCES patron_bans (id),
+            appealed_on TEXT NOT NULL,
+            grounds TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'upheld', 'lifted', 'reduced')),
+            decided_on TEXT,
+            decided_by TEXT NOT NULL DEFAULT '',
+            decision_reason TEXT NOT NULL DEFAULT '',
+            new_expires_on TEXT,
+            CHECK (status = 'pending'
+                   OR (decided_on IS NOT NULL AND decided_by <> ''
+                       AND decision_reason <> '')),
+            CHECK (status <> 'reduced' OR new_expires_on IS NOT NULL)
+        );
+        CREATE UNIQUE INDEX idx_ban_appeals_pending
+            ON ban_appeals (ban_id) WHERE status = 'pending';
+        CREATE INDEX idx_ban_appeals_ban ON ban_appeals (ban_id, appealed_on);
+
+        CREATE TABLE incident_followups (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            incident_id INTEGER NOT NULL REFERENCES patron_incidents (id),
+            action TEXT NOT NULL,
+            owner_name TEXT NOT NULL,
+            due_on TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'done', 'cancelled')),
+            completed_on TEXT,
+            completion_note TEXT NOT NULL DEFAULT '',
+            CHECK (status = 'open'
+                   OR (completed_on IS NOT NULL
+                       AND completion_note <> ''))
+        );
+        CREATE INDEX idx_incident_followups_due
+            ON incident_followups (status, due_on);
+        CREATE INDEX idx_incident_followups_incident
+            ON incident_followups (incident_id, status);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]

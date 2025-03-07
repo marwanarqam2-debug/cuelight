@@ -450,6 +450,14 @@ EXPORT_TABLES: tuple[str, ...] = (
     "banking_batch_sessions",
     "card_settlements",
     "card_chargebacks",
+    "security_staff",
+    "door_shifts",
+    "door_shift_requirements",
+    "door_shift_assignments",
+    "patron_incidents",
+    "patron_bans",
+    "ban_appeals",
+    "incident_followups",
 )
 
 
