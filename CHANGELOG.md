@@ -2,6 +2,26 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.75.0
+
+Venue security and patron incidents (`security`, schema 74):
+licensed security staff (door supervisor, security guard, CCTV
+operator, event steward) with licence numbers, expiry, suspension
+and renewal; door shifts per performance with required headcounts
+by licence kind, rostering that refuses expired licences, uncovered
+posts, full posts, overlapping shifts and breaches of the
+eight-hour rest rule, confirmation only when fully staffed, and
+attendance marking. Patron incidents record kind, severity, named
+patron and outcome (warned, ejected, police called, or no action
+with a reason), with follow-up actions gating closure. Ejections
+can found patron bans per venue — fixed-term or indefinite with a
+review date — with a ban check answering whether a named patron is
+barred, why and until when; appeals are decided by someone other
+than who imposed the ban, upheld, lifted or reduced. Reports cover
+incidents by kind/severity/venue over a period, bans expiring soon
+and reviews due, unfilled door shifts for upcoming performances,
+overdue follow-ups, and a security digest.
+
 ## 0.74.0
 
 Box-office cash office (`cashoffice`, schema 73): till sessions per

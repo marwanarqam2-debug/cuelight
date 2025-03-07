@@ -128,6 +128,7 @@ command for machine-readable output.
 | `governance` | trustees, committees, quorum, conflicts, filings, risks |
 | `parking` | car parks, permits, sessions, enforcement, EV charging |
 | `cashoffice` | till sessions, variance sign-off, banking, card settlement |
+| `security` | licensed door staff, patron incidents, bans and appeals |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -190,7 +191,8 @@ and [docs/hire.md](docs/hire.md) for venue hire, and
 [docs/residency.md](docs/residency.md) for artist and company residencies, and
 [docs/governance.md](docs/governance.md) for charity and board governance, and
 [docs/parking.md](docs/parking.md) for venue car-park operations, and
-[docs/cashoffice.md](docs/cashoffice.md) for the box-office cash office.
+[docs/cashoffice.md](docs/cashoffice.md) for the box-office cash office, and
+[docs/security.md](docs/security.md) for venue security.
 
 ## Development
 
