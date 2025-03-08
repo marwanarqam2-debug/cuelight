@@ -2,6 +2,27 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.76.0
+
+Pyrotechnics and stage effects (`pyro`, schema 75): licensed
+pyrotechnicians (trainee, operator, senior operator) whose licence
+kind caps the hazard class they may fire, with suspension and
+renewal/upgrade; effect types with hazard class (`1.4S` to `1.1G`),
+a minimum audience distance that may not undercut the class floor,
+and unit cost; storage magazines per venue with capacity per hazard
+class, and stock lots with expiry, supplier and shelf value that
+refuse receipts beyond capacity. Per-performance firing plans under
+one named pyrotechnician carry cues drawing quantities from lots at
+a stated distance: cues refuse too-close positions, licences that do
+not cover the hazard, expired or quarantined lots, and quantities
+beyond what live plans leave unpromised. A second person approves
+the plan, re-checking every cue; firing records actuals per cue
+(fired, misfired, skipped remainder), and any misfire quarantines
+the lot's remaining stock pending release or disposal. Reports
+cover stock reconciliation against the movement ledger, expiring
+licences and lots, misfire rates by effect and pyrotechnician, and
+a pyrotechnics digest.
+
 ## 0.75.0
 
 Venue security and patron incidents (`security`, schema 74):
