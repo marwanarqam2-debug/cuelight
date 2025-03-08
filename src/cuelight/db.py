@@ -9867,6 +9867,185 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON pyro_stock_events (lot_id, kind, occurred_on);
         """,
     ),
+    (
+        76,
+        """
+        CREATE TABLE artist_agencies (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            contact_email TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'suspended', 'closed')),
+            status_reason TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (status = 'active' OR status_reason <> '')
+        );
+        CREATE INDEX idx_artist_agencies_status
+            ON artist_agencies (status, name);
+
+        CREATE TABLE artist_agents (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            agency_id INTEGER NOT NULL REFERENCES artist_agencies (id),
+            name TEXT NOT NULL,
+            email TEXT NOT NULL UNIQUE,
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'suspended', 'left')),
+            status_reason TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (status = 'active' OR status_reason <> '')
+        );
+        CREATE INDEX idx_artist_agents_agency
+            ON artist_agents (agency_id, status, name);
+
+        CREATE TABLE representation_agreements (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            agent_id INTEGER NOT NULL REFERENCES artist_agents (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            scope TEXT NOT NULL
+                CHECK (scope IN ('stage', 'screen', 'voice', 'all')),
+            exclusive INTEGER NOT NULL DEFAULT 1
+                CHECK (exclusive IN (0, 1)),
+            commission_bp INTEGER NOT NULL
+                CHECK (commission_bp BETWEEN 1 AND 5000),
+            vat_bp INTEGER NOT NULL DEFAULT 0
+                CHECK (vat_bp BETWEEN 0 AND 10000),
+            withholding_bp INTEGER NOT NULL DEFAULT 0
+                CHECK (withholding_bp BETWEEN 0 AND 10000),
+            starts_on TEXT NOT NULL,
+            ends_on TEXT,
+            runoff_days INTEGER NOT NULL DEFAULT 180
+                CHECK (runoff_days BETWEEN 0 AND 3650),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'terminated')),
+            terminated_on TEXT,
+            termination_reason TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (ends_on IS NULL OR ends_on >= starts_on),
+            CHECK (status <> 'terminated'
+                   OR (terminated_on IS NOT NULL
+                       AND termination_reason <> ''))
+        );
+        CREATE INDEX idx_representation_person
+            ON representation_agreements (person_id, scope, status, starts_on);
+        CREATE INDEX idx_representation_agent
+            ON representation_agreements (agent_id, status, ends_on);
+
+        CREATE TABLE agent_engagements (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            agreement_id INTEGER NOT NULL
+                REFERENCES representation_agreements (id),
+            title TEXT NOT NULL,
+            engager TEXT NOT NULL,
+            scope TEXT NOT NULL
+                CHECK (scope IN ('stage', 'screen', 'voice')),
+            booked_on TEXT NOT NULL,
+            starts_on TEXT NOT NULL,
+            ends_on TEXT NOT NULL,
+            fee_cents INTEGER NOT NULL
+                CHECK (fee_cents BETWEEN 1 AND 1000000000),
+            commission_bp INTEGER NOT NULL
+                CHECK (commission_bp BETWEEN 1 AND 5000),
+            commission_cents INTEGER NOT NULL
+                CHECK (commission_cents BETWEEN 0 AND 1000000000),
+            vat_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (vat_cents BETWEEN 0 AND 1000000000),
+            withholding_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (withholding_cents BETWEEN 0 AND 1000000000),
+            total_due_cents INTEGER NOT NULL
+                CHECK (total_due_cents BETWEEN 0 AND 1000000000),
+            artist_net_cents INTEGER NOT NULL
+                CHECK (artist_net_cents BETWEEN 0 AND 1000000000),
+            runoff INTEGER NOT NULL DEFAULT 0 CHECK (runoff IN (0, 1)),
+            status TEXT NOT NULL DEFAULT 'booked'
+                CHECK (status IN ('booked', 'completed', 'cancelled')),
+            completed_on TEXT,
+            cancel_reason TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (ends_on >= starts_on),
+            CHECK (total_due_cents
+                   = commission_cents + vat_cents - withholding_cents),
+            CHECK (artist_net_cents = fee_cents - commission_cents),
+            CHECK (status <> 'completed' OR completed_on IS NOT NULL),
+            CHECK (status <> 'cancelled' OR cancel_reason <> '')
+        );
+        CREATE INDEX idx_agent_engagements_agreement
+            ON agent_engagements (agreement_id, status, booked_on);
+        CREATE INDEX idx_agent_engagements_booked
+            ON agent_engagements (booked_on, status);
+
+        CREATE TABLE commission_statements (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            agency_id INTEGER NOT NULL REFERENCES artist_agencies (id),
+            period_from_on TEXT NOT NULL,
+            period_to_on TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'issued', 'paid', 'void')),
+            fee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (fee_cents BETWEEN 0 AND 10000000000),
+            commission_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (commission_cents BETWEEN 0 AND 10000000000),
+            vat_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (vat_cents BETWEEN 0 AND 10000000000),
+            withholding_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (withholding_cents BETWEEN 0 AND 10000000000),
+            total_due_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (total_due_cents BETWEEN 0 AND 10000000000),
+            paid_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (paid_cents BETWEEN 0 AND 10000000000),
+            created_by TEXT NOT NULL,
+            issued_by TEXT NOT NULL DEFAULT '',
+            issued_on TEXT,
+            void_reason TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (period_to_on >= period_from_on),
+            CHECK (total_due_cents
+                   = commission_cents + vat_cents - withholding_cents),
+            CHECK (paid_cents <= total_due_cents),
+            CHECK (status IN ('draft', 'void')
+                   OR (issued_by <> '' AND issued_on IS NOT NULL)),
+            CHECK (status <> 'paid' OR paid_cents = total_due_cents),
+            CHECK (status <> 'void' OR void_reason <> '')
+        );
+        CREATE INDEX idx_commission_statements_agency
+            ON commission_statements (agency_id, status, period_to_on);
+
+        CREATE TABLE commission_statement_lines (
+            statement_id INTEGER NOT NULL
+                REFERENCES commission_statements (id),
+            engagement_id INTEGER NOT NULL UNIQUE
+                REFERENCES agent_engagements (id),
+            fee_cents INTEGER NOT NULL,
+            commission_cents INTEGER NOT NULL,
+            vat_cents INTEGER NOT NULL,
+            withholding_cents INTEGER NOT NULL,
+            total_due_cents INTEGER NOT NULL,
+            PRIMARY KEY (statement_id, engagement_id)
+        );
+        CREATE INDEX idx_commission_lines_statement
+            ON commission_statement_lines (statement_id);
+
+        CREATE TABLE agent_commission_payments (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            statement_id INTEGER NOT NULL
+                REFERENCES commission_statements (id),
+            paid_on TEXT NOT NULL,
+            amount_cents INTEGER NOT NULL
+                CHECK (amount_cents BETWEEN 1 AND 10000000000),
+            method TEXT NOT NULL DEFAULT 'transfer'
+                CHECK (method IN ('transfer', 'cheque', 'cash', 'other')),
+            reference TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_agent_payments_statement
+            ON agent_commission_payments (statement_id, paid_on);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]

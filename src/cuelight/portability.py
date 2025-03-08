@@ -466,6 +466,13 @@ EXPORT_TABLES: tuple[str, ...] = (
     "pyro_firing_plans",
     "pyro_firing_cues",
     "pyro_stock_events",
+    "artist_agencies",
+    "artist_agents",
+    "representation_agreements",
+    "agent_engagements",
+    "commission_statements",
+    "commission_statement_lines",
+    "agent_commission_payments",
 )
 
 
