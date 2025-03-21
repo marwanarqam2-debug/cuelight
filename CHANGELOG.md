@@ -2,6 +2,26 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.77.0
+
+Artist agents and commissions (`agents`, schema 76): agencies and
+their agents with suspension/closure rules; representation
+agreements with an artist for stage, screen, voice or all scopes at
+a basis-point commission rate (capped at 50%), optional VAT and tax
+withholding on the commission, and exclusivity conflicts refused
+where scope and dates overlap. Engagements booked through an
+agreement snapshot the exact money in integer cents — commission on
+the fee, VAT and withholding each on the commission, agency due and
+artist net — with scope and term gates. Termination stops new
+bookings but work booked beforehand still earns run-off commission
+inside the run-off window, flagged on the record. Commission
+statements aggregate an agency's completed, unstatemented
+engagements booked in a period, are issued by a second person, take
+payments up to the outstanding balance and flip to paid when
+settled; voiding frees the lines. Reports cover top-earning
+artists, outstanding commission by agency, expiring agreements, and
+an agents digest.
+
 ## 0.76.0
 
 Pyrotechnics and stage effects (`pyro`, schema 75): licensed
