@@ -10046,6 +10046,137 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON agent_commission_payments (statement_id, paid_on);
         """,
     ),
+    (
+        77,
+        """
+        CREATE TABLE taxrelief_productions (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            production_id INTEGER NOT NULL UNIQUE
+                REFERENCES productions (id),
+            company_name TEXT NOT NULL,
+            period_from_on TEXT NOT NULL,
+            period_to_on TEXT NOT NULL,
+            enhancement_bp INTEGER NOT NULL
+                CHECK (enhancement_bp BETWEEN 0 AND 10000),
+            relief_rate_bp INTEGER NOT NULL
+                CHECK (relief_rate_bp BETWEEN 1 AND 10000),
+            surrenderable_loss_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (surrenderable_loss_cents
+                       BETWEEN 0 AND 10000000000),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'closed')),
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (period_to_on >= period_from_on)
+        );
+        CREATE INDEX idx_taxrelief_productions_status
+            ON taxrelief_productions (status, period_to_on);
+
+        CREATE TABLE taxrelief_categories (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            qualifying_bp INTEGER NOT NULL
+                CHECK (qualifying_bp BETWEEN 0 AND 10000),
+            description TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'retired'))
+        );
+        CREATE INDEX idx_taxrelief_categories_status
+            ON taxrelief_categories (status, name);
+
+        CREATE TABLE taxrelief_expenditure (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            relief_production_id INTEGER NOT NULL
+                REFERENCES taxrelief_productions (id),
+            category_id INTEGER NOT NULL
+                REFERENCES taxrelief_categories (id),
+            description TEXT NOT NULL,
+            supplier TEXT NOT NULL DEFAULT '',
+            spent_on TEXT NOT NULL,
+            amount_cents INTEGER NOT NULL
+                CHECK (amount_cents BETWEEN 1 AND 10000000000),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'void')),
+            void_reason TEXT NOT NULL DEFAULT '',
+            CHECK (status <> 'void' OR void_reason <> '')
+        );
+        CREATE INDEX idx_taxrelief_expenditure_production
+            ON taxrelief_expenditure
+               (relief_production_id, status, spent_on);
+        CREATE INDEX idx_taxrelief_expenditure_category
+            ON taxrelief_expenditure (category_id, status);
+
+        CREATE TABLE taxrelief_claims (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            relief_production_id INTEGER NOT NULL
+                REFERENCES taxrelief_productions (id),
+            version INTEGER NOT NULL CHECK (version >= 1),
+            supersedes_id INTEGER REFERENCES taxrelief_claims (id),
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'submitted', 'accepted',
+                                  'paid', 'rejected', 'superseded',
+                                  'withdrawn')),
+            total_spend_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (total_spend_cents BETWEEN 0 AND 100000000000),
+            qualifying_spend_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (qualifying_spend_cents
+                       BETWEEN 0 AND 100000000000),
+            enhanced_deduction_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (enhanced_deduction_cents
+                       BETWEEN 0 AND 200000000000),
+            surrenderable_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (surrenderable_cents BETWEEN 0 AND 10000000000),
+            relief_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (relief_cents BETWEEN 0 AND 10000000000),
+            created_by TEXT NOT NULL,
+            submitted_by TEXT NOT NULL DEFAULT '',
+            submitted_on TEXT,
+            decided_by TEXT NOT NULL DEFAULT '',
+            decided_on TEXT,
+            decision_reason TEXT NOT NULL DEFAULT '',
+            paid_on TEXT,
+            paid_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (paid_cents BETWEEN 0 AND 10000000000),
+            payment_reference TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            UNIQUE (relief_production_id, version),
+            CHECK (qualifying_spend_cents <= total_spend_cents),
+            CHECK (surrenderable_cents <= enhanced_deduction_cents),
+            CHECK (status IN ('draft', 'withdrawn')
+                   OR (submitted_by <> '' AND submitted_on IS NOT NULL)),
+            CHECK (status NOT IN ('accepted', 'paid', 'rejected')
+                   OR (decided_by <> '' AND decided_on IS NOT NULL)),
+            CHECK (status <> 'rejected' OR decision_reason <> ''),
+            CHECK (status <> 'paid'
+                   OR (paid_on IS NOT NULL AND paid_cents = relief_cents
+                       AND payment_reference <> ''))
+        );
+        CREATE UNIQUE INDEX idx_taxrelief_claims_draft
+            ON taxrelief_claims (relief_production_id)
+            WHERE status = 'draft';
+        CREATE INDEX idx_taxrelief_claims_production
+            ON taxrelief_claims (relief_production_id, version);
+        CREATE INDEX idx_taxrelief_claims_status
+            ON taxrelief_claims (status, submitted_on);
+
+        CREATE TABLE taxrelief_claim_lines (
+            claim_id INTEGER NOT NULL REFERENCES taxrelief_claims (id),
+            expenditure_id INTEGER NOT NULL
+                REFERENCES taxrelief_expenditure (id),
+            category_code TEXT NOT NULL,
+            amount_cents INTEGER NOT NULL,
+            qualifying_bp INTEGER NOT NULL
+                CHECK (qualifying_bp BETWEEN 0 AND 10000),
+            qualifying_cents INTEGER NOT NULL,
+            PRIMARY KEY (claim_id, expenditure_id)
+        );
+        CREATE INDEX idx_taxrelief_claim_lines_claim
+            ON taxrelief_claim_lines (claim_id);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]

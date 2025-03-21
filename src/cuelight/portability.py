@@ -473,6 +473,11 @@ EXPORT_TABLES: tuple[str, ...] = (
     "commission_statements",
     "commission_statement_lines",
     "agent_commission_payments",
+    "taxrelief_productions",
+    "taxrelief_categories",
+    "taxrelief_expenditure",
+    "taxrelief_claims",
+    "taxrelief_claim_lines",
 )
 
 
