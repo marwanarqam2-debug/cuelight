@@ -131,6 +131,7 @@ command for machine-readable output.
 | `security` | licensed door staff, patron incidents, bans and appeals |
 | `pyro` | pyrotechnicians, effect stock, magazines, firing plans |
 | `agents` | artist agencies, representation, commission statements |
+| `taxrelief` | qualifying productions, expenditure, relief claims |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -196,7 +197,8 @@ and [docs/hire.md](docs/hire.md) for venue hire, and
 [docs/cashoffice.md](docs/cashoffice.md) for the box-office cash office, and
 [docs/security.md](docs/security.md) for venue security, and
 [docs/pyro.md](docs/pyro.md) for pyrotechnics and stage effects, and
-[docs/agents.md](docs/agents.md) for artist agents and commissions.
+[docs/agents.md](docs/agents.md) for artist agents and commissions, and
+[docs/taxrelief.md](docs/taxrelief.md) for production tax relief.
 
 ## Development
 

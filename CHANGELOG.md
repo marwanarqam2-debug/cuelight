@@ -2,6 +2,26 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.78.0
+
+Theatre production tax relief (`taxrelief`, schema 77): qualifying
+productions wrapping a production on the books with company, period,
+enhancement and relief rates in basis points and a surrenderable-loss
+cap; expenditure categories with qualifying percentages and dated
+expenditure lines refused outside the production period. The relief
+arithmetic is exact integer cents, rounded half up per step:
+qualifying spend from per-line category rates, enhanced deduction,
+surrenderable amount capped by the loss, relief at the relief rate.
+Claims snapshot lines and figures, run draft -> submitted (second
+person) -> accepted/rejected (never the submitter) -> paid for
+exactly the relief amount, and lock expenditure while live.
+Amendments draft a new version superseding a submitted, accepted,
+paid or rejected claim, unlock corrections, supersede on submission
+and report the relief delta; category rate changes never rewrite
+filed claims. Reports cover spend by category, claims by period,
+and a tax-relief digest flagging stale submissions and accepted
+unpaid relief.
+
 ## 0.77.0
 
 Artist agents and commissions (`agents`, schema 76): agencies and
