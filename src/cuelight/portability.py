@@ -478,6 +478,9 @@ EXPORT_TABLES: tuple[str, ...] = (
     "taxrelief_expenditure",
     "taxrelief_claims",
     "taxrelief_claim_lines",
+    "settlement_agreements",
+    "settlement_statements",
+    "settlement_contra_lines",
 )
 
 

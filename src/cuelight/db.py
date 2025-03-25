@@ -10177,6 +10177,120 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON taxrelief_claim_lines (claim_id);
         """,
     ),
+    (
+        78,
+        """
+        CREATE TABLE settlement_agreements (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            company_name TEXT NOT NULL,
+            contact_email TEXT NOT NULL DEFAULT '',
+            run_from_on TEXT NOT NULL,
+            run_to_on TEXT NOT NULL,
+            guarantee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (guarantee_cents BETWEEN 0 AND 10000000000),
+            company_bp INTEGER NOT NULL
+                CHECK (company_bp BETWEEN 1 AND 10000),
+            vat_bp INTEGER NOT NULL DEFAULT 0
+                CHECK (vat_bp BETWEEN 0 AND 10000),
+            card_fee_bp INTEGER NOT NULL DEFAULT 0
+                CHECK (card_fee_bp BETWEEN 0 AND 10000),
+            levy_bp INTEGER NOT NULL DEFAULT 0
+                CHECK (levy_bp BETWEEN 0 AND 10000),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'closed')),
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (run_to_on >= run_from_on),
+            CHECK (vat_bp + card_fee_bp + levy_bp <= 10000)
+        );
+        CREATE INDEX idx_settlement_agreements_production
+            ON settlement_agreements (production_id, status);
+        CREATE INDEX idx_settlement_agreements_status
+            ON settlement_agreements (status, run_to_on);
+
+        CREATE TABLE settlement_statements (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            agreement_id INTEGER NOT NULL
+                REFERENCES settlement_agreements (id),
+            period_from_on TEXT NOT NULL,
+            period_to_on TEXT NOT NULL,
+            performances INTEGER NOT NULL CHECK (performances >= 1),
+            gross_cents INTEGER NOT NULL
+                CHECK (gross_cents BETWEEN 0 AND 100000000000),
+            vat_cents INTEGER NOT NULL DEFAULT 0 CHECK (vat_cents >= 0),
+            card_fee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (card_fee_cents >= 0),
+            levy_cents INTEGER NOT NULL DEFAULT 0 CHECK (levy_cents >= 0),
+            net_cents INTEGER NOT NULL DEFAULT 0 CHECK (net_cents >= 0),
+            split_share_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (split_share_cents >= 0),
+            guarantee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (guarantee_cents >= 0),
+            company_share_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (company_share_cents >= 0),
+            contra_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (contra_cents >= 0),
+            payable_cents INTEGER NOT NULL DEFAULT 0,
+            guarantee_applied INTEGER NOT NULL DEFAULT 0
+                CHECK (guarantee_applied IN (0, 1)),
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'issued', 'agreed',
+                                  'disputed', 'paid', 'withdrawn')),
+            created_by TEXT NOT NULL,
+            issued_by TEXT NOT NULL DEFAULT '',
+            issued_on TEXT,
+            decided_by TEXT NOT NULL DEFAULT '',
+            decided_on TEXT,
+            dispute_reason TEXT NOT NULL DEFAULT '',
+            paid_on TEXT,
+            paid_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (paid_cents BETWEEN 0 AND 100000000000),
+            payment_reference TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (period_to_on >= period_from_on),
+            CHECK (net_cents = gross_cents - vat_cents
+                   - card_fee_cents - levy_cents),
+            CHECK (company_share_cents
+                   = MAX(guarantee_cents, split_share_cents)),
+            CHECK (payable_cents = company_share_cents - contra_cents),
+            CHECK (status IN ('draft', 'withdrawn')
+                   OR (issued_by <> '' AND issued_on IS NOT NULL)),
+            CHECK (status NOT IN ('agreed', 'disputed', 'paid')
+                   OR (decided_by <> '' AND decided_on IS NOT NULL)),
+            CHECK (status <> 'disputed' OR dispute_reason <> ''),
+            CHECK (status <> 'paid'
+                   OR (paid_on IS NOT NULL
+                       AND paid_cents = payable_cents
+                       AND payable_cents >= 0
+                       AND payment_reference <> ''))
+        );
+        CREATE INDEX idx_settlement_statements_agreement
+            ON settlement_statements (agreement_id, period_from_on);
+        CREATE INDEX idx_settlement_statements_status
+            ON settlement_statements (status, period_to_on);
+
+        CREATE TABLE settlement_contra_lines (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            statement_id INTEGER NOT NULL
+                REFERENCES settlement_statements (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('staffing', 'equipment', 'marketing',
+                                'other')),
+            description TEXT NOT NULL,
+            amount_cents INTEGER NOT NULL
+                CHECK (amount_cents BETWEEN 1 AND 10000000000),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'void')),
+            void_reason TEXT NOT NULL DEFAULT '',
+            CHECK (status <> 'void' OR void_reason <> '')
+        );
+        CREATE INDEX idx_settlement_contra_statement
+            ON settlement_contra_lines (statement_id, status);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
