@@ -10291,6 +10291,94 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON settlement_contra_lines (statement_id, status);
         """,
     ),
+    (
+        79,
+        """
+        CREATE TABLE child_performers (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            date_of_birth TEXT NOT NULL,
+            guardian_name TEXT NOT NULL DEFAULT '',
+            guardian_contact TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'inactive'))
+        );
+        CREATE INDEX idx_child_performers_status
+            ON child_performers (status, name);
+
+        CREATE TABLE child_licences (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            child_id INTEGER NOT NULL REFERENCES child_performers (id),
+            authority TEXT NOT NULL,
+            licence_number TEXT NOT NULL,
+            valid_from_on TEXT NOT NULL,
+            valid_to_on TEXT NOT NULL,
+            max_minutes_per_day INTEGER NOT NULL
+                CHECK (max_minutes_per_day BETWEEN 30 AND 720),
+            max_days_per_week INTEGER NOT NULL
+                CHECK (max_days_per_week BETWEEN 1 AND 7),
+            conditions TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'suspended', 'revoked')),
+            CHECK (valid_to_on >= valid_from_on)
+        );
+        CREATE INDEX idx_child_licences_child
+            ON child_licences (child_id, status, valid_from_on);
+        CREATE INDEX idx_child_licences_expiry
+            ON child_licences (status, valid_to_on);
+
+        CREATE TABLE child_chaperones (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            licence_number TEXT NOT NULL,
+            valid_from_on TEXT NOT NULL,
+            valid_to_on TEXT NOT NULL,
+            max_children INTEGER NOT NULL DEFAULT 12
+                CHECK (max_children BETWEEN 1 AND 12),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'suspended', 'retired')),
+            CHECK (valid_to_on >= valid_from_on)
+        );
+        CREATE INDEX idx_child_chaperones_status
+            ON child_chaperones (status, valid_to_on);
+
+        CREATE TABLE child_assignments (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            child_id INTEGER NOT NULL REFERENCES child_performers (id),
+            licence_id INTEGER NOT NULL REFERENCES child_licences (id),
+            chaperone_id INTEGER NOT NULL REFERENCES child_chaperones (id),
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('performance', 'rehearsal')),
+            starts_at TEXT NOT NULL,
+            ends_at TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'scheduled'
+                CHECK (status IN ('scheduled', 'completed', 'no_show',
+                                  'cancelled')),
+            signed_in_at TEXT,
+            signed_out_at TEXT,
+            cancel_reason TEXT NOT NULL DEFAULT '',
+            CHECK (ends_at > starts_at),
+            CHECK (substr(starts_at, 1, 10) = substr(ends_at, 1, 10)),
+            CHECK (signed_out_at IS NULL OR signed_in_at IS NOT NULL),
+            CHECK (signed_out_at IS NULL OR signed_out_at > signed_in_at),
+            CHECK (status <> 'completed'
+                   OR (signed_in_at IS NOT NULL
+                       AND signed_out_at IS NOT NULL)),
+            CHECK (status <> 'no_show' OR signed_in_at IS NULL)
+        );
+        CREATE INDEX idx_child_assignments_child
+            ON child_assignments (child_id, status, starts_at);
+        CREATE INDEX idx_child_assignments_chaperone
+            ON child_assignments (chaperone_id, status, starts_at);
+        CREATE INDEX idx_child_assignments_production
+            ON child_assignments (production_id, starts_at);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
