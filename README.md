@@ -132,6 +132,7 @@ command for machine-readable output.
 | `pyro` | pyrotechnicians, effect stock, magazines, firing plans |
 | `agents` | artist agencies, representation, commission statements |
 | `taxrelief` | qualifying productions, expenditure, relief claims |
+| `settlements` | visiting-company agreements, statements, contra, balances |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -198,7 +199,8 @@ and [docs/hire.md](docs/hire.md) for venue hire, and
 [docs/security.md](docs/security.md) for venue security, and
 [docs/pyro.md](docs/pyro.md) for pyrotechnics and stage effects, and
 [docs/agents.md](docs/agents.md) for artist agents and commissions, and
-[docs/taxrelief.md](docs/taxrelief.md) for production tax relief.
+[docs/taxrelief.md](docs/taxrelief.md) for production tax relief, and
+[docs/settlements.md](docs/settlements.md) for visiting-company settlements.
 
 ## Development
 

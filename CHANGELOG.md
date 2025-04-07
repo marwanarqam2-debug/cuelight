@@ -2,6 +2,28 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.79.0
+
+Visiting-company box-office settlements (`settlements`, schema 78):
+settlement agreements tying a visiting company to a production run
+with a guarantee floor, a basis-point split of net receipts, and VAT,
+card-fee and levy rates taken off the gross. Statements cover one
+non-overlapping period inside the run with its gross figure and
+performance count; the split-after-deductions arithmetic is exact
+integer cents rounded half up per step -- deductions off gross, net
+receipts, split share, company share as max(guarantee, split share)
+with the guarantee flagged when it applies, and contra lines
+(staffing, equipment, marketing, other) recharged off the company
+share to give the payable amount. Statements run draft -> issued by
+a second person -> agreed/disputed (never recorded by the issuer,
+disputes need a reason) -> paid for exactly the payable amount;
+disputed statements reopen to draft for correction, contra and gross
+lock once issued, and contra exceeding the company share blocks
+issuing. Agreement terms change only while no statement has left
+draft, recomputing draft figures. Reports cover settlements by
+production, outstanding balances by company, and a digest flagging
+stale drafts, stale disputes and agreed-unpaid balances.
+
 ## 0.78.0
 
 Theatre production tax relief (`taxrelief`, schema 77): qualifying
