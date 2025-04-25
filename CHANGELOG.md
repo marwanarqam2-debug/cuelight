@@ -2,6 +2,29 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.80.0
+
+Child performance licensing and chaperones (`childlicence`, schema
+79): child performers registered under 18 with guardian details and
+age-band latest finish times (20:00 to age 7, 21:00 to 11, 22:00 to
+15, 23:00 to 17); local-authority licences with a validity window
+that must not run past the eighteenth birthday, a daily minutes cap
+and a weekly days cap, one active licence per child over any dates,
+and suspend/reactivate/revoke transitions; licensed chaperones with
+a ratio capacity of at most 1:12. Assignments to performances and
+rehearsals enforce every rule with a typed refusal naming it:
+licence and chaperone validity covering the date, age-band finish,
+daily hours cap, weekly days cap, a rest day in every rolling
+seven-day window, no overlapping calls for the child, and the
+chaperone ratio across overlapping assignments. Sign-in/out records
+actual attendance and minutes, no-shows are marked once a call has
+ended, and cancellations free every allowance. Reports cover child
+and chaperone licence expiries, scheduled and actual hours by child
+for a Monday week against the weekly allowance with near-cap
+flagging at 80%, and a compliance digest flagging expiring
+licences, near-cap children, unsigned finished calls and open
+sign-ins.
+
 ## 0.79.0
 
 Visiting-company box-office settlements (`settlements`, schema 78):

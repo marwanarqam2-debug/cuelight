@@ -133,6 +133,7 @@ command for machine-readable output.
 | `agents` | artist agencies, representation, commission statements |
 | `taxrelief` | qualifying productions, expenditure, relief claims |
 | `settlements` | visiting-company agreements, statements, contra, balances |
+| `childlicence` | child licences, chaperones, permitted hours, sign-in/out |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -200,7 +201,8 @@ and [docs/hire.md](docs/hire.md) for venue hire, and
 [docs/pyro.md](docs/pyro.md) for pyrotechnics and stage effects, and
 [docs/agents.md](docs/agents.md) for artist agents and commissions, and
 [docs/taxrelief.md](docs/taxrelief.md) for production tax relief, and
-[docs/settlements.md](docs/settlements.md) for visiting-company settlements.
+[docs/settlements.md](docs/settlements.md) for visiting-company settlements, and
+[docs/childlicence.md](docs/childlicence.md) for child licensing and chaperones.
 
 ## Development
 
