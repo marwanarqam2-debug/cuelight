@@ -63,3 +63,30 @@ def money_rows(rows: list[dict[str, Any]], money: dict[str, str]) -> list[dict[s
             item[target] = "-" if value is None else format_cents(int(value))
         rendered.append(item)
     return rendered
+
+
+def money_field_row(row: dict[str, Any], *keys: str) -> dict[str, Any]:
+    """Copy of a row with named cent fields rendered in place.
+
+    ``None`` values stay ``None`` (the table renders them as ``-``).
+    Shared so command modules do not each grow a private ``_money``
+    copy of this loop.
+    """
+    shown = dict(row)
+    for key in keys:
+        if shown.get(key) is not None:
+            shown[key] = format_cents(int(shown[key]))
+    return shown
+
+
+def money_suffix_row(row: dict[str, Any], *fields: str) -> dict[str, Any]:
+    """Copy of a row with cent fields rendered under suffix-free keys.
+
+    ``amount_cents`` is rendered as ``amount`` alongside the original
+    integer, for tables that show both. Shared so command modules do
+    not each grow a private ``_money`` copy of this loop.
+    """
+    shown = dict(row)
+    for field in fields:
+        shown[field.removesuffix("_cents")] = format_cents(int(row[field]))
+    return shown

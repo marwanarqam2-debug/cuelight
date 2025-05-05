@@ -10,6 +10,10 @@ Exit-code contract used across the whole CLI:
 
 from __future__ import annotations
 
+from typing import TypeVar
+
+_T = TypeVar("_T")
+
 
 class CuelightError(Exception):
     """Base error carrying a stable code and a process exit code."""
@@ -54,3 +58,19 @@ class StateError(CuelightError):
 
     exit_code = 1
     code = "state"
+
+
+def require_not_none(value: _T | None, name: str) -> _T:
+    """Narrow an internal invariant, raising a typed error if broken.
+
+    Replaces bare ``assert value is not None`` control flow: the
+    invariant is enforced in optimised runs too, and a violation
+    surfaces as a typed :class:`StateError` with a stable code
+    instead of an ``AssertionError`` traceback.
+    """
+    if value is None:
+        raise StateError(
+            f"internal invariant violated: {name} is missing",
+            code="invariant_violated",
+        )
+    return value
