@@ -30,7 +30,13 @@ from typing import Any
 
 from cuelight import audit, orchestra, productions
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import bounded_int, clean_code, clean_text, parse_date
 from cuelight.validation import choice as _choice
 
@@ -116,7 +122,7 @@ def _agreement_view(conn: sqlite3.Connection, agreement_id: int) -> dict[str, An
             f"music hire agreement #{agreement_id} not found", code="agreement_not_found"
         )
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result.update(_totals(conn, agreement_id))
     result["parts"] = rows_list(
         conn.execute(

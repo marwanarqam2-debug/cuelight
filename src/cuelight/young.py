@@ -30,7 +30,13 @@ from typing import Any
 
 from cuelight import audit, people, productions
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import bounded_int, clean_text, parse_date, parse_datetime
 from cuelight.validation import choice as _choice
 
@@ -109,7 +115,7 @@ def _young_view(conn: sqlite3.Connection, young_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"young performer #{young_id} not found", code="young_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     born = parse_date(str(result["date_of_birth"]), "date_of_birth")
     result["eighteenth_birthday"] = eighteenth_birthday(born).isoformat()
     return result
@@ -210,7 +216,7 @@ def _licence_view(conn: sqlite3.Connection, licence_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"licence #{licence_id} not found", code="licence_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["performances_remaining"] = max(
         0, int(result["max_performances"]) - int(result["performances_used"])
     )
@@ -381,7 +387,7 @@ def _chaperone_view(conn: sqlite3.Connection, chaperone_id: int) -> dict[str, An
     if row is None:
         raise NotFoundError(f"chaperone #{chaperone_id} not found", code="chaperone_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -492,7 +498,7 @@ def _call_view(conn: sqlite3.Connection, call_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"young call #{call_id} not found", code="call_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["school_absence_approved"] = bool(result["school_absence_approved"])
     starts = parse_datetime(str(result["starts_at"]), "starts_at")
     ends = parse_datetime(str(result["ends_at"]), "ends_at")

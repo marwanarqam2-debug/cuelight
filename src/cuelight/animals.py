@@ -55,11 +55,12 @@ from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from cuelight import audit, boxoffice, people, productions, venues
+from cuelight import audit, boxoffice, people, productions, records, venues
 from cuelight.db import mutate, row_dict
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
     apply_bp,
+    bounded_cents,
     bounded_int,
     clean_code,
     clean_text,
@@ -103,6 +104,40 @@ FULL_FEE_NOTICE_HOURS = 48
 FREE_CANCEL_DAYS = 7
 
 
+# Explicit allowlists for the SQL identifiers this
+# module interpolates (see cuelight.records).
+_CODE_TABLES = frozenset(
+    {"animal_engagements", "animal_handlers", "animal_housing", "stage_animals"}
+)
+_LIST_FROM = frozenset(
+    {
+        "animal_engagements",
+        "animal_handlers",
+        "animal_housing",
+        "animal_housing_inspections",
+        "animal_incidents",
+        "animal_placements",
+        "animal_signoffs",
+        "animal_transports",
+        "animal_vet_checks",
+        "stage_animals",
+    }
+)
+_LIST_ORDERS = frozenset(
+    {
+        "checked_at, id",
+        "checked_on DESC, id DESC",
+        "code",
+        "depart_at, id",
+        "from_on, id",
+        "inspected_on DESC, id DESC",
+        "occurred_at, id",
+        "starts_on, code",
+    }
+)
+_LIST_ID_COLUMNS = frozenset({"id"})
+
+
 def _list(
     conn: sqlite3.Connection,
     from_sql: str,
@@ -111,30 +146,30 @@ def _list(
     order: str,
     view: Callable[[int], dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-    rows = conn.execute(f"SELECT id FROM {from_sql} {where} ORDER BY {order}", params)
-    return [view(int(row["id"])) for row in rows.fetchall()]
-
-
-def _money(value: int, field: str) -> int:
-    return bounded_int(value, field, minimum=0, maximum=MAX_MONEY_CENTS)
+    """List through a view; identifiers allowlisted in records."""
+    return records.list_views(
+        conn,
+        from_sql,
+        clauses,
+        params,
+        order,
+        view,
+        allowed_from=_LIST_FROM,
+        allowed_orders=_LIST_ORDERS,
+        allowed_id_columns=_LIST_ID_COLUMNS,
+    )
 
 
 def _by_code(
     conn: sqlite3.Connection, table: str, code: str, label: str, field: str
 ) -> dict[str, Any]:
-    row = conn.execute(
-        f"SELECT * FROM {table} WHERE code = ?", (clean_code(code, field),)
-    ).fetchone()
-    view = row_dict(row)
-    if view is None:
-        raise NotFoundError(f"{label} {code} does not exist", code=f"{label}_not_found")
-    return view
+    """Fetch by code from an allowlisted table (see records)."""
+    return records.by_code(conn, table, code, label, allowed=_CODE_TABLES, field=field)
 
 
 def _check_unique(conn: sqlite3.Connection, table: str, code: str, label: str) -> None:
-    if conn.execute(f"SELECT id FROM {table} WHERE code = ?", (code,)).fetchone():
-        raise ConflictError(f"{label} {code} already exists", code=f"{label}_exists")
+    """Refuse a duplicate code in an allowlisted table."""
+    records.check_unique(conn, table, code, label, allowed=_CODE_TABLES)
 
 
 def _age_months(born: date, on: date) -> int:
@@ -867,7 +902,7 @@ def record_vet_check(
     )
     if expires <= checked:
         raise ValidationError("expires_on must follow checked_on", code="bad_range")
-    cost = _money(cost_cents, "cost_cents")
+    cost = bounded_cents(cost_cents, "cost_cents", maximum=MAX_MONEY_CENTS)
     with mutate(conn):
         cursor = conn.execute(
             "INSERT INTO animal_vet_checks (animal_id, kind, checked_on, expires_on,"
@@ -1161,8 +1196,10 @@ def create_engagement(
     ends = parse_date(ends_on, "ends_on")
     if ends < starts:
         raise ValidationError("ends_on precedes starts_on", code="bad_range")
-    fee = _money(fee_cents, "fee_cents")
-    rehearsal_fee = _money(rehearsal_fee_cents, "rehearsal_fee_cents")
+    fee = bounded_cents(fee_cents, "fee_cents", maximum=MAX_MONEY_CENTS)
+    rehearsal_fee = bounded_cents(
+        rehearsal_fee_cents, "rehearsal_fee_cents", maximum=MAX_MONEY_CENTS
+    )
     cancel_bp = bounded_int(cancel_fee_bp, "cancel_fee_bp", minimum=0, maximum=10_000)
     contracted = bounded_int(
         contracted_appearances, "contracted_appearances", minimum=0, maximum=100_000
@@ -2294,7 +2331,7 @@ def schedule_transport(
             raise StateError(
                 f"transport overlaps transport #{other['id']}", code="transport_conflict"
             )
-    cost = _money(cost_cents, "cost_cents")
+    cost = bounded_cents(cost_cents, "cost_cents", maximum=MAX_MONEY_CENTS)
     if destination is not None:
         to_venue_id = int(destination["venue_id"])
     elif venue is not None:

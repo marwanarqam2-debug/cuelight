@@ -7,16 +7,8 @@ from typing import Any
 
 from cuelight import animals
 from cuelight.cli_common import Context, Result, add_command, add_group
-from cuelight.render import key_values, table
+from cuelight.render import key_values, money_field_row, table
 from cuelight.validation import format_cents, parse_cents, parse_percent_bp
-
-
-def _money(row: dict[str, Any], *keys: str) -> dict[str, Any]:
-    shown = dict(row)
-    for key in keys:
-        if shown.get(key) is not None:
-            shown[key] = format_cents(int(shown[key]))
-    return shown
 
 
 def _handler_text(handler: dict[str, Any]) -> str:
@@ -58,7 +50,7 @@ def _housing_text(housing: dict[str, Any]) -> str:
 
 
 def _animal_text(animal: dict[str, Any]) -> str:
-    shown = _money(animal, "fees_due_cents")
+    shown = money_field_row(animal, "fees_due_cents")
     return key_values(
         shown,
         [
@@ -91,7 +83,7 @@ def _animal_text(animal: dict[str, Any]) -> str:
 
 
 def _engagement_text(engagement: dict[str, Any]) -> str:
-    shown = _money(
+    shown = money_field_row(
         engagement, "fee_cents", "rehearsal_fee_cents", "fees_due_cents", "fees_scheduled_cents"
     )
     return key_values(
@@ -118,7 +110,7 @@ def _engagement_text(engagement: dict[str, Any]) -> str:
 
 
 def _appearance_table(rows: list[dict[str, Any]]) -> str:
-    shown = [_money(r, "fee_cents", "fee_due_cents") for r in rows]
+    shown = [money_field_row(r, "fee_cents", "fee_due_cents") for r in rows]
     return table(
         shown,
         [
@@ -363,7 +355,7 @@ def _vet_record(ctx: Context, args: argparse.Namespace) -> Result:
 
 def _vet_list(ctx: Context, args: argparse.Namespace) -> Result:
     rows = animals.list_vet_checks(ctx.conn, args.animal)
-    shown = [_money(r, "cost_cents") for r in rows]
+    shown = [money_field_row(r, "cost_cents") for r in rows]
     return Result(
         rows,
         table(
@@ -457,7 +449,7 @@ def _engagement_list(ctx: Context, args: argparse.Namespace) -> Result:
         production_code=args.production,
         status=args.status,
     )
-    shown = [_money(r, "fee_cents", "fees_due_cents") for r in rows]
+    shown = [money_field_row(r, "fee_cents", "fees_due_cents") for r in rows]
     return Result(
         rows,
         table(
@@ -724,7 +716,7 @@ def _transport_action(ctx: Context, args: argparse.Namespace) -> Result:
 
 def _transport_list(ctx: Context, args: argparse.Namespace) -> Result:
     rows = animals.list_transports(ctx.conn, animal_code=args.animal, status=args.status)
-    shown = [_money(r, "cost_cents") for r in rows]
+    shown = [money_field_row(r, "cost_cents") for r in rows]
     return Result(
         rows,
         table(
@@ -764,7 +756,7 @@ def _horizon(ctx: Context, args: argparse.Namespace) -> Result:
 def _load(ctx: Context, args: argparse.Namespace) -> Result:
     rows = animals.load_report(ctx.conn, from_on=args.from_on, to_on=args.to_on)
     shown = [
-        _money(r, "fees_earned_cents", "fees_scheduled_cents", "cancellation_fees_cents")
+        money_field_row(r, "fees_earned_cents", "fees_scheduled_cents", "cancellation_fees_cents")
         for r in rows
     ]
     return Result(
@@ -788,7 +780,7 @@ def _load(ctx: Context, args: argparse.Namespace) -> Result:
 
 def _fees(ctx: Context, args: argparse.Namespace) -> Result:
     rows = animals.fee_report(ctx.conn)
-    shown = [_money(r, "fees_due_cents", "fees_scheduled_cents") for r in rows]
+    shown = [money_field_row(r, "fees_due_cents", "fees_scheduled_cents") for r in rows]
     return Result(
         rows,
         table(

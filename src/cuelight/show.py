@@ -41,7 +41,13 @@ from typing import Any
 
 from cuelight import audit, boxoffice, people, productions
 from cuelight.db import mutate, row_dict
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import (
     bounded_int,
     clean_text,
@@ -108,7 +114,8 @@ def _validate_timings(values: dict[str, str | None]) -> dict[str, str | None]:
     ]
     present = [(field, parsed[field]) for field in order if parsed[field] is not None]
     for (earlier_field, earlier), (later_field, later) in pairwise(present):
-        assert earlier is not None and later is not None
+        earlier = require_not_none(earlier, "earlier")
+        later = require_not_none(later, "later")
         if later < earlier:
             raise ValidationError(
                 f"{later_field} must not precede {earlier_field}", code="bad_timing_order"
@@ -164,7 +171,7 @@ def _report_view(conn: sqlite3.Connection, report_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"show report {report_id} not found", code="report_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     interval = _minutes_between(result["interval_start_at"], result["interval_end_at"])
     gross = _minutes_between(result["curtain_up_at"], result["curtain_down_at"])
     result["interval_minutes"] = interval
@@ -443,7 +450,7 @@ def _incident_view(conn: sqlite3.Connection, incident_id: int) -> dict[str, Any]
     if row is None:
         raise NotFoundError(f"incident {incident_id} not found", code="incident_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["follow_up_required"] = bool(result["follow_up_required"])
     result["resolution_minutes"] = _minutes_between(result["occurred_at"], result["resolved_at"])
     return result
@@ -590,7 +597,7 @@ def _call_view(conn: sqlite3.Connection, call_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"performance call {call_id} not found", code="call_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     late = _minutes_between(result["call_at"], result["sign_in_at"])
     result["late_minutes"] = max(0, late) if late is not None else None
     result["worked_minutes"] = _minutes_between(result["sign_in_at"], result["sign_out_at"])

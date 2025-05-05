@@ -29,7 +29,13 @@ from typing import Any
 
 from cuelight import audit, boxoffice, productions
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import (
     apply_bp,
     bounded_int,
@@ -70,7 +76,7 @@ def _product_view(conn: sqlite3.Connection, product_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"concession product #{product_id} not found", code="product_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["perishable"] = bool(result["perishable"])
     result["margin_cents"] = int(result["price_cents"]) - int(result["cost_cents"])
     result["margin_percent"] = (
@@ -315,7 +321,7 @@ def _batch_view(conn: sqlite3.Connection, batch_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"concession batch #{batch_id} not found", code="batch_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["value_cents"] = int(result["quantity_remaining"]) * int(result["unit_cost_cents"])
     return result
 
@@ -364,7 +370,7 @@ def _sale_view(conn: sqlite3.Connection, sale_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"concession sale #{sale_id} not found", code="sale_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     lines = conn.execute(
         "SELECT l.*, p.code AS product_code, p.name AS product_name, p.category"
         " FROM concession_sale_lines l JOIN concession_products p ON p.id = l.product_id"
@@ -590,7 +596,7 @@ def record_wastage(
                 f"batch {batch_code} not found for {product['code']}", code="batch_not_found"
             )
         found = row_dict(row)
-        assert found is not None
+        found = require_not_none(found, "found")
         batches: list[dict[str, Any]] = [found]
     else:
         batches = _fifo_batches(conn, int(product["id"]), as_of=None)

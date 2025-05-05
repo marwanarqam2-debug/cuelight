@@ -45,7 +45,13 @@ from typing import Any
 
 from cuelight import audit, boxoffice, productions
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import (
     apply_bp,
     bounded_int,
@@ -109,7 +115,7 @@ def _contract_row(conn: sqlite3.Connection, production_code: str, code: str) -> 
     if row is None:
         raise NotFoundError(f"group contract {code} not found", code="contract_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 

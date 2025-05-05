@@ -8,9 +8,9 @@ from typing import Any
 
 from cuelight import weather
 from cuelight.cli_common import Context, Result, add_command, add_group
-from cuelight.errors import ValidationError
-from cuelight.render import key_values, table
-from cuelight.validation import format_cents, parse_percent_bp
+from cuelight.errors import ValidationError, require_not_none
+from cuelight.render import key_values, money_field_row, table
+from cuelight.validation import parse_percent_bp
 
 _X10_RE = re.compile(r"^(-?)(\d+)(?:\.(\d))?$")
 
@@ -29,7 +29,7 @@ def _x10(value: str | None, field: str) -> int | None:
 
 def _x10_required(value: str, field: str) -> int:
     parsed = _x10(value, field)
-    assert parsed is not None
+    parsed = require_not_none(parsed, "parsed")
     return parsed
 
 
@@ -39,14 +39,6 @@ def _shown_x10(value: Any, unit: str) -> str:
     scaled = int(value)
     sign = "-" if scaled < 0 else ""
     return f"{sign}{abs(scaled) // 10}.{abs(scaled) % 10}{unit}"
-
-
-def _money(row: dict[str, Any], *keys: str) -> dict[str, Any]:
-    shown = dict(row)
-    for key in keys:
-        if shown.get(key) is not None:
-            shown[key] = format_cents(int(shown[key]))
-    return shown
 
 
 def _source_text(source: dict[str, Any]) -> str:
@@ -140,7 +132,7 @@ def _assessment_text(assessment: dict[str, Any]) -> str:
 
 
 def _decision_text(decision: dict[str, Any]) -> str:
-    shown = _money(decision, "refund_exposure_cents", "refunded_cents")
+    shown = money_field_row(decision, "refund_exposure_cents", "refunded_cents")
     text = key_values(
         shown,
         [
@@ -502,7 +494,9 @@ def _assessment_list(ctx: Context, args: argparse.Namespace) -> Result:
 
 def _exposure(ctx: Context, args: argparse.Namespace) -> Result:
     exposure = weather.refund_exposure(ctx.conn, args.performance_id)
-    shown = _money(exposure, "paid_cents", "fee_cents", "exposure_cents", "already_refunded_cents")
+    shown = money_field_row(
+        exposure, "paid_cents", "fee_cents", "exposure_cents", "already_refunded_cents"
+    )
     return Result(
         exposure,
         key_values(
@@ -549,7 +543,7 @@ def _decide(ctx: Context, args: argparse.Namespace) -> Result:
 
 def _decision_list(ctx: Context, args: argparse.Namespace) -> Result:
     rows = weather.list_decisions(ctx.conn, performance_id=args.performance, decision=args.decision)
-    shown = [_money(row, "refund_exposure_cents", "refunded_cents") for row in rows]
+    shown = [money_field_row(row, "refund_exposure_cents", "refunded_cents") for row in rows]
     return Result(
         rows,
         table(
@@ -705,7 +699,7 @@ def _history(ctx: Context, args: argparse.Namespace) -> Result:
             "Limits:\n" + _limits_text(history["limits"]),
             "Decisions:\n"
             + table(
-                [_money(r, "refund_exposure_cents") for r in history["decisions"]],
+                [money_field_row(r, "refund_exposure_cents") for r in history["decisions"]],
                 [
                     ("id", "ID"),
                     ("decided_at", "Decided"),
@@ -728,7 +722,7 @@ def _decisions_report(ctx: Context, args: argparse.Namespace) -> Result:
     rows = weather.decision_history(
         ctx.conn, from_at=args.from_at, to_at=args.to_at, decision=args.decision
     )
-    shown = [_money(row, "refund_exposure_cents", "refunded_cents") for row in rows]
+    shown = [money_field_row(row, "refund_exposure_cents", "refunded_cents") for row in rows]
     return Result(
         rows,
         table(
@@ -804,7 +798,7 @@ def _at_risk(ctx: Context, args: argparse.Namespace) -> Result:
     rows = weather.upcoming_at_risk(ctx.conn, at=args.at, within_hours=args.within_hours)
     shown = []
     for row in rows:
-        item = _money(row, "exposure_cents")
+        item = money_field_row(row, "exposure_cents")
         item["reasons"] = "; ".join(reason["message"] for reason in row["reasons"])
         shown.append(item)
     return Result(

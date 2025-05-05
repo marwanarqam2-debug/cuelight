@@ -29,7 +29,13 @@ from typing import Any
 
 from cuelight import audit, productions
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import (
     bounded_int,
     clean_code,
@@ -93,7 +99,7 @@ def get_person(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"person {code} not found", code="person_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["disciplines"] = [d for d in str(result["disciplines"]).split(",") if d]
     return result
 
@@ -201,7 +207,7 @@ def _contract_view(conn: sqlite3.Connection, contract_id: int) -> dict[str, Any]
         (contract_id,),
     ).fetchone()
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -323,7 +329,7 @@ def set_contract_status(
     if row is None:
         raise NotFoundError(f"contract #{contract_id} not found", code="contract_not_found")
     contract = row_dict(row)
-    assert contract is not None
+    contract = require_not_none(contract, "contract")
     allowed = CONTRACT_TRANSITIONS[str(contract["status"])]
     if status not in allowed:
         raise StateError(
@@ -419,7 +425,7 @@ def _casting_view(conn: sqlite3.Connection, casting_id: int) -> dict[str, Any]:
         (casting_id,),
     ).fetchone()
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -494,7 +500,7 @@ def set_casting_status(
     if row is None:
         raise NotFoundError(f"casting #{casting_id} not found", code="casting_not_found")
     casting = row_dict(row)
-    assert casting is not None
+    casting = require_not_none(casting, "casting")
     if casting["status"] in ("declined", "withdrawn"):
         raise StateError(
             f"casting #{casting_id} is {casting['status']} and final",
@@ -508,7 +514,7 @@ def set_casting_status(
         (casting["role_id"],),
     ).fetchone()
     role = row_dict(role_row)
-    assert role is not None
+    role = require_not_none(role, "role")
     with mutate(conn):
         if status == "confirmed":
             if role["status"] == "cut":

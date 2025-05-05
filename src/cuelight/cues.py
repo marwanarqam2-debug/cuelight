@@ -39,7 +39,13 @@ from typing import Any
 
 from cuelight import audit, boxoffice, productions
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import bounded_int, clean_text, format_datetime, parse_datetime
 from cuelight.validation import choice as _choice
 
@@ -97,7 +103,7 @@ def _list_view(conn: sqlite3.Connection, list_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"cue list {list_id} not found", code="cue_list_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -372,7 +378,7 @@ def add_cue(
             {"list": list_id, "number": format_cue_number(tenths), "label": clean_label},
         )
     row = conn.execute("SELECT * FROM cues WHERE id = ?", (cue_id,)).fetchone()
-    assert row is not None
+    row = require_not_none(row, "row")
     return _cue_view(row)
 
 
@@ -413,7 +419,7 @@ def cut_cue(conn: sqlite3.Connection, actor: str, list_id: int, number: str) -> 
             {"list": list_id, "number": format_cue_number(tenths)},
         )
     row = conn.execute("SELECT * FROM cues WHERE id = ?", (target["id"],)).fetchone()
-    assert row is not None
+    row = require_not_none(row, "row")
     return _cue_view(row)
 
 
@@ -598,7 +604,7 @@ def record_execution(
         " JOIN cue_lists cl ON cl.id = c.cue_list_id WHERE e.id = ?",
         (execution_id,),
     ).fetchone()
-    assert row is not None
+    row = require_not_none(row, "row")
     result_row = dict(row)
     result_row["number"] = format_cue_number(int(result_row["number_tenths"]))
     return result_row

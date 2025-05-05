@@ -27,7 +27,13 @@ from typing import Any
 
 from cuelight import audit, productions
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import (
     apply_bp,
     bounded_int,
@@ -73,7 +79,7 @@ def _campaign_view(conn: sqlite3.Connection, campaign_id: int) -> dict[str, Any]
             f"marketing campaign #{campaign_id} not found", code="campaign_not_found"
         )
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     spend = int(result["spend_cents"])
     attributed = int(result["attributed_cents"])
     redemptions = int(result["redemptions"])
@@ -278,7 +284,7 @@ def _promo_view(conn: sqlite3.Connection, promo_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"promo code #{promo_id} not found", code="promo_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     limit = result["max_redemptions"]
     result["redemptions_remaining"] = (
         max(0, int(limit) - int(result["redemptions"])) if limit is not None else None
@@ -493,7 +499,7 @@ def _review_view(conn: sqlite3.Connection, review_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"review #{review_id} not found", code="review_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["stars"] = int(result["stars_x2"]) / 2
     return result
 

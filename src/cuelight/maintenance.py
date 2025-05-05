@@ -30,7 +30,13 @@ from typing import Any
 
 from cuelight import audit, venues
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import bounded_int, clean_code, clean_text, parse_date
 from cuelight.validation import choice as _choice
 
@@ -94,7 +100,7 @@ def _asset_view(conn: sqlite3.Connection, asset_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"maintenance asset #{asset_id} not found", code="asset_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -245,7 +251,7 @@ def _contract_view(conn: sqlite3.Connection, contract_id: int) -> dict[str, Any]
     if row is None:
         raise NotFoundError(f"contract #{contract_id} not found", code="contract_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["visits_remaining"] = max(0, int(result["visits_included"]) - int(result["visits_used"]))
     return result
 
@@ -511,7 +517,7 @@ def _work_order_view(conn: sqlite3.Connection, work_order_id: int) -> dict[str, 
     if row is None:
         raise NotFoundError(f"work order #{work_order_id} not found", code="work_order_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["variance_cents"] = int(result["actual_cents"]) - int(result["estimated_cents"])
     return result
 
@@ -630,7 +636,7 @@ def set_work_order_status(
         if scheduled:
             updates["scheduled_on"] = scheduled.isoformat()
         if status == "completed":
-            assert day is not None
+            day = require_not_none(day, "day")
             updates["completed_on"] = day.isoformat()
             updates["actual_cents"] = (
                 actual_cents if actual_cents is not None else int(order["estimated_cents"])

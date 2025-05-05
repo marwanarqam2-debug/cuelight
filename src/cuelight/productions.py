@@ -25,7 +25,13 @@ from typing import Any
 
 from cuelight import audit, venues
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import bounded_int, clean_code, clean_text, parse_date
 from cuelight.validation import choice as _choice
 
@@ -66,7 +72,7 @@ def get_season(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"season {code} not found", code="season_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -164,7 +170,7 @@ def get_production(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"production {code} not found", code="production_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -580,7 +586,7 @@ def get_role(conn: sqlite3.Connection, production_code: str, role_code: str) -> 
             f"role {role_code} not found in {production['code']}", code="role_not_found"
         )
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["production_code"] = production["code"]
     return result
 

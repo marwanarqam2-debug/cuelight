@@ -31,7 +31,7 @@ from collections.abc import Callable
 from datetime import date, timedelta
 from typing import Any
 
-from cuelight import audit, venues
+from cuelight import audit, records, venues
 from cuelight.db import mutate, row_dict, rows_list
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
@@ -84,6 +84,33 @@ MAX_TERM_DAYS = 3653
 MAX_RENEWAL_GAP_DAYS = 366
 
 
+# Explicit allowlists for the SQL identifiers this
+# module interpolates (see cuelight.records).
+_LIST_FROM = frozenset(
+    {
+        "licensing_conditions c",
+        "licensing_inspection_actions a JOIN licensing_inspections i ON i.id = a.inspection_id",
+        "licensing_inspections",
+        "licensing_licences",
+        "licensing_notices",
+        "licensing_renewals",
+        "licensing_variations",
+    }
+)
+_LIST_ORDERS = frozenset(
+    {
+        "a.due_on, a.id",
+        "c.due_on IS NULL, c.due_on, c.id",
+        "code",
+        "effective_on, id",
+        "issued_on DESC, id DESC",
+        "term_starts_on, id",
+        "visited_on DESC, id DESC",
+    }
+)
+_LIST_ID_COLUMNS = frozenset({"a.id", "c.id", "id"})
+
+
 def _list(
     conn: sqlite3.Connection,
     from_sql: str,
@@ -93,11 +120,19 @@ def _list(
     view: Callable[[int], dict[str, Any]],
     id_column: str = "id",
 ) -> list[dict[str, Any]]:
-    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-    rows = conn.execute(
-        f"SELECT {id_column} AS id FROM {from_sql} {where} ORDER BY {order}", params
+    """List through a view; identifiers allowlisted in records."""
+    return records.list_views(
+        conn,
+        from_sql,
+        clauses,
+        params,
+        order,
+        view,
+        allowed_from=_LIST_FROM,
+        allowed_orders=_LIST_ORDERS,
+        id_column=id_column,
+        allowed_id_columns=_LIST_ID_COLUMNS,
     )
-    return [view(int(row["id"])) for row in rows.fetchall()]
 
 
 def _hours(

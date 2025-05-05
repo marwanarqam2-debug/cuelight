@@ -36,7 +36,13 @@ from typing import Any
 
 from cuelight import audit, boxoffice
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import (
     bounded_int,
     clean_code,
@@ -116,7 +122,7 @@ def _design_view(conn: sqlite3.Connection, design_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"voucher design #{design_id} not found", code="design_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["allow_partial"] = bool(result["allow_partial"])
     result["transferable"] = bool(result["transferable"])
     result["open_amount"] = int(result["face_value_cents"]) == 0
@@ -254,7 +260,7 @@ def _voucher_view(conn: sqlite3.Connection, voucher_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"voucher #{voucher_id} not found", code="voucher_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["design_allow_partial"] = bool(result["design_allow_partial"])
     result["design_transferable"] = bool(result["design_transferable"])
     result["discount_cents"] = int(result["loaded_cents"]) - int(result["paid_cents"])
@@ -812,7 +818,7 @@ def liability_report(conn: sqlite3.Connection) -> dict[str, Any]:
         """
     ).fetchone()
     summary = row_dict(totals)
-    assert summary is not None
+    summary = require_not_none(summary, "summary")
     summary["designs"] = designs
     return summary
 

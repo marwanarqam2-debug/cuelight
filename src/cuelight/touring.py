@@ -30,7 +30,13 @@ from typing import Any
 
 from cuelight import audit, people, productions, venues
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import bounded_int, clean_code, clean_text, parse_date
 from cuelight.validation import choice as _choice
 
@@ -83,7 +89,7 @@ def _leg_view(conn: sqlite3.Connection, leg_id: int, *, detail: bool = False) ->
     if row is None:
         raise NotFoundError(f"tour leg {leg_id} not found", code="tour_leg_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["days"] = _days(str(result["starts_on"]), str(result["ends_on"]))
     roster = _roster_rows(conn, leg_id)
     result["roster_count"] = sum(1 for r in roster if r["status"] in _LIVE_ROSTER)
@@ -382,7 +388,7 @@ def _shipment_view(
     if row is None:
         raise NotFoundError(f"freight shipment {shipment_id} not found", code="freight_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     items = rows_list(
         conn.execute(
             "SELECT * FROM freight_items WHERE shipment_id = ? ORDER BY category, id",

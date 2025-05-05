@@ -38,7 +38,13 @@ from typing import Any
 
 from cuelight import audit, people, productions
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import (
     apply_bp,
     bounded_int,
@@ -101,7 +107,7 @@ def _budget_view(
     if row is None:
         raise NotFoundError(f"budget {budget_id} not found", code="budget_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     planned = int(result["planned_cents"])
     contingency = apply_bp(planned, int(result["contingency_bp"]))
     result["contingency_cents"] = contingency
@@ -327,7 +333,7 @@ def _budget_line_view(conn: sqlite3.Connection, line_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"budget line {line_id} not found", code="budget_line_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["remaining_cents"] = int(result["planned_cents"]) - int(result["actual_cents"])
     result["over_budget"] = int(result["actual_cents"]) > int(result["planned_cents"])
     return result
@@ -466,7 +472,7 @@ def _invoice_view(
     if row is None:
         raise NotFoundError(f"invoice {invoice_id} not found", code="invoice_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["balance_cents"] = int(result["total_cents"]) - int(result["paid_cents"])
     if detail:
         result["lines"] = rows_list(

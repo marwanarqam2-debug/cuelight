@@ -30,7 +30,13 @@ from typing import Any
 
 from cuelight import audit, people, productions, venues
 from cuelight.db import mutate, row_dict
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import bounded_int, clean_code, clean_text, parse_date
 from cuelight.validation import choice as _choice
 
@@ -141,7 +147,7 @@ def _assessment_view(conn: sqlite3.Connection, assessment_id: int) -> dict[str, 
             f"risk assessment #{assessment_id} not found", code="assessment_not_found"
         )
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     worst = "low"
     for hazard in list_hazards(conn, assessment_id=assessment_id):
         band = str(hazard["residual_band"])
@@ -341,7 +347,7 @@ def _hazard_view(conn: sqlite3.Connection, hazard_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"hazard #{hazard_id} not found", code="hazard_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     score, band = _scores(int(result["likelihood"]), int(result["severity"]))
     result["inherent_score"] = score
     result["inherent_band"] = band
@@ -607,7 +613,7 @@ def _action_view(
     if row is None:
         raise NotFoundError(f"corrective action #{action_id} not found", code="action_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     overdue = (
         as_of is not None
         and result["status"] in ("open", "in_progress")
@@ -849,7 +855,7 @@ def _inspection_view(conn: sqlite3.Connection, inspection_id: int) -> dict[str, 
     if row is None:
         raise NotFoundError(f"inspection #{inspection_id} not found", code="inspection_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 

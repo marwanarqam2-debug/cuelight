@@ -36,7 +36,13 @@ from typing import Any
 
 from cuelight import audit, diary, pricing, productions, venues
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import (
     apply_bp,
     bounded_int,
@@ -112,7 +118,7 @@ def _performance_view(conn: sqlite3.Connection, performance_id: int) -> dict[str
             f"performance #{performance_id} not found", code="performance_not_found"
         )
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     start = parse_datetime(str(result["starts_at"]))
     minutes = performance_minutes(result)
     result["ends_at"] = format_datetime(start + timedelta(minutes=minutes))
@@ -563,7 +569,7 @@ def get_ticket_class(conn: sqlite3.Connection, production_code: str, code: str) 
             code="ticket_class_not_found",
         )
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["production_code"] = production["code"]
     return result
 
@@ -671,7 +677,7 @@ def _resolve_seats(
                 code="seat_not_found",
             )
         seat = row_dict(row)
-        assert seat is not None
+        seat = require_not_none(seat, "seat")
         if seat["status"] != "available":
             raise StateError(f"seat {ref} is {seat['status']}", code="seat_unavailable")
         seats.append(seat)
@@ -817,7 +823,7 @@ def _order_view(conn: sqlite3.Connection, order_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"order #{order_id} not found", code="order_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["tickets"] = rows_list(
         conn.execute(
             "SELECT t.*, seat.label AS seat_label, sec.code AS section_code,"

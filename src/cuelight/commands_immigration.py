@@ -7,16 +7,8 @@ from typing import Any
 
 from cuelight import immigration
 from cuelight.cli_common import Context, Result, add_command, add_group
-from cuelight.render import key_values, table
+from cuelight.render import key_values, money_field_row, table
 from cuelight.validation import format_cents, parse_cents
-
-
-def _money(row: dict[str, Any], *keys: str) -> dict[str, Any]:
-    shown = dict(row)
-    for key in keys:
-        if shown.get(key) is not None:
-            shown[key] = format_cents(int(shown[key]))
-    return shown
 
 
 def _licence_text(licence: dict[str, Any]) -> str:
@@ -39,7 +31,7 @@ def _licence_text(licence: dict[str, Any]) -> str:
 
 
 def _application_text(application: dict[str, Any]) -> str:
-    shown = _money(
+    shown = money_field_row(
         application,
         "salary_cents",
         "fees_due_cents",
@@ -200,7 +192,7 @@ def _application_show(ctx: Context, args: argparse.Namespace) -> Result:
 
 def _quote(ctx: Context, args: argparse.Namespace) -> Result:
     quote = immigration.quote_fees(ctx.conn, args.code)
-    shown = [_money(line, "amount_cents") for line in quote["lines"]]
+    shown = [money_field_row(line, "amount_cents") for line in quote["lines"]]
     text = table(shown, [("kind", "Fee"), ("amount_cents", "Amount")])
     text += f"\nTotal: {format_cents(int(quote['total_cents']))}"
     return Result(quote, text)
@@ -324,7 +316,7 @@ def _fees_charge(ctx: Context, args: argparse.Namespace) -> Result:
     rows = immigration.charge_quoted_fees(
         ctx.conn, ctx.require_actor(), args.application, due_on=args.due_on
     )
-    shown = [_money(r, "amount_cents") for r in rows]
+    shown = [money_field_row(r, "amount_cents") for r in rows]
     return Result(
         rows,
         table(
@@ -355,7 +347,7 @@ def _fee_advance(ctx: Context, args: argparse.Namespace) -> Result:
 
 def _fee_list(ctx: Context, args: argparse.Namespace) -> Result:
     rows = immigration.list_fees(ctx.conn, args.application, status=args.status)
-    shown = [_money(r, "amount_cents") for r in rows]
+    shown = [money_field_row(r, "amount_cents") for r in rows]
     return Result(
         rows,
         table(
@@ -570,7 +562,9 @@ def _pipeline(ctx: Context, _args: argparse.Namespace) -> Result:
 
 def _costs(ctx: Context, _args: argparse.Namespace) -> Result:
     rows = immigration.costs_report(ctx.conn)
-    shown = [_money(r, "paid_cents", "refunded_cents", "due_cents", "net_cents") for r in rows]
+    shown = [
+        money_field_row(r, "paid_cents", "refunded_cents", "due_cents", "net_cents") for r in rows
+    ]
     return Result(
         rows,
         table(

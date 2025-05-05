@@ -47,7 +47,13 @@ from typing import Any
 
 from cuelight import audit, boxoffice, productions, venues
 from cuelight.db import mutate, row_dict
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import (
     apply_bp,
     bounded_int,
@@ -122,7 +128,7 @@ def _provision_view(conn: sqlite3.Connection, provision_id: int) -> dict[str, An
             f"access provision #{provision_id} not found", code="provision_not_found"
         )
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["seats_remaining"] = max(0, int(result["capacity"]) - int(result["seats_taken"]))
     if result["start_offset_minutes"] is not None:
         curtain = parse_datetime(str(result["curtain"]))
@@ -333,7 +339,7 @@ def _request_view(conn: sqlite3.Connection, request_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"access request #{request_id} not found", code="request_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -585,7 +591,7 @@ def _pool_view(conn: sqlite3.Connection, pool_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"equipment pool #{pool_id} not found", code="pool_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -737,7 +743,7 @@ def _allocation_view(conn: sqlite3.Connection, allocation_id: int) -> dict[str, 
             code="allocation_not_found",
         )
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -988,7 +994,7 @@ def _provider_view(conn: sqlite3.Connection, provider_id: int) -> dict[str, Any]
     if row is None:
         raise NotFoundError(f"access provider #{provider_id} not found", code="provider_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["kinds"] = [
         str(r["kind"])
         for r in conn.execute(
@@ -1151,7 +1157,7 @@ def _booking_view(conn: sqlite3.Connection, booking_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"provider booking #{booking_id} not found", code="booking_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     owed = (
         int(result["cancellation_fee_cents"])
         if result["status"] == "cancelled"

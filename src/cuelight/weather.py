@@ -60,9 +60,15 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
-from cuelight import audit, boxoffice, diary, productions, venues
+from cuelight import audit, boxoffice, diary, productions, records, venues
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import (
     bounded_int,
     clean_code,
@@ -208,6 +214,39 @@ def _fmt_x10(value: int, unit: str) -> str:
     return f"{sign}{absolute // 10}.{absolute % 10}{unit}"
 
 
+# Explicit allowlists for the SQL identifiers this
+# module interpolates (see cuelight.records).
+_CODE_TABLES = frozenset({"weather_sources"})
+_LIST_FROM = frozenset(
+    {
+        "weather_assessments",
+        "weather_comm_tasks",
+        "weather_decisions",
+        "weather_forecasts",
+        "weather_holds",
+        "weather_limits",
+        "weather_observations",
+        "weather_reschedule_proposals",
+        "weather_sources",
+    }
+)
+_LIST_ORDERS = frozenset(
+    {
+        "assessed_at DESC, id DESC",
+        "code",
+        "decided_at DESC, id DESC",
+        "decided_at, id",
+        "due_at, id",
+        "id",
+        "observed_at DESC, id DESC",
+        "performance_id, rank, id",
+        "started_at DESC, id DESC",
+        "valid_from DESC, issued_at DESC, id DESC",
+    }
+)
+_LIST_ID_COLUMNS = frozenset({"id"})
+
+
 def _list(
     conn: sqlite3.Connection,
     from_sql: str,
@@ -216,24 +255,28 @@ def _list(
     order: str,
     view: Callable[[int], dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-    rows = conn.execute(f"SELECT id FROM {from_sql} {where} ORDER BY {order}", params)
-    return [view(int(row["id"])) for row in rows.fetchall()]
+    """List through a view; identifiers allowlisted in records."""
+    return records.list_views(
+        conn,
+        from_sql,
+        clauses,
+        params,
+        order,
+        view,
+        allowed_from=_LIST_FROM,
+        allowed_orders=_LIST_ORDERS,
+        allowed_id_columns=_LIST_ID_COLUMNS,
+    )
 
 
 def _by_code(conn: sqlite3.Connection, table: str, code: str, label: str) -> dict[str, Any]:
-    row = conn.execute(
-        f"SELECT * FROM {table} WHERE code = ?", (clean_code(code, f"{label} code"),)
-    ).fetchone()
-    view = row_dict(row)
-    if view is None:
-        raise NotFoundError(f"{label} {code} does not exist", code=f"{label}_not_found")
-    return view
+    """Fetch by code from an allowlisted table (see records)."""
+    return records.by_code(conn, table, code, label, allowed=_CODE_TABLES)
 
 
 def _check_unique(conn: sqlite3.Connection, table: str, code: str, label: str) -> None:
-    if conn.execute(f"SELECT id FROM {table} WHERE code = ?", (code,)).fetchone():
-        raise ConflictError(f"{label} {code} already exists", code=f"{label}_exists")
+    """Refuse a duplicate code in an allowlisted table."""
+    records.check_unique(conn, table, code, label, allowed=_CODE_TABLES)
 
 
 def _scaled(value: int, field: str, minimum: int, maximum: int) -> int:
@@ -2012,7 +2055,7 @@ def decide(
                 (performance_id,),
             )
         elif decision == "move_indoors":
-            assert target_stage is not None
+            target_stage = require_not_none(target_stage, "target_stage")
             capacity = venues.stage_seat_count(conn, int(target_stage["id"]))
             if capacity < int(exposure["sold_tickets"]):
                 raise StateError(

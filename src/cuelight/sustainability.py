@@ -35,7 +35,13 @@ from typing import Any
 
 from cuelight import audit, people, productions, venues
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import bounded_int, clean_code, clean_text, parse_date
 from cuelight.validation import choice as _choice
 
@@ -856,7 +862,7 @@ def set_budget(
             {"production_code": production["code"], "budget_grams": grams},
         )
     view = _budget_view(conn, int(production["id"]))
-    assert view is not None
+    view = require_not_none(view, "view")
     return view
 
 

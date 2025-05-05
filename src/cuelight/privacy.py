@@ -52,7 +52,7 @@ from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from cuelight import audit, people
+from cuelight import audit, people, records
 from cuelight.db import mutate, row_dict
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
@@ -199,6 +199,46 @@ def normalise_suppression_value(channel: str, value: str) -> str:
     return text
 
 
+# Explicit allowlists for the SQL identifiers this
+# module interpolates (see cuelight.records).
+_CODE_TABLES = frozenset(
+    {
+        "data_breaches",
+        "data_processors",
+        "disposal_reviews",
+        "legal_holds",
+        "privacy_dpias",
+        "processing_activities",
+        "subject_requests",
+    }
+)
+_LIST_FROM = frozenset(
+    {
+        "data_breaches",
+        "data_processors",
+        "disposal_reviews",
+        "legal_holds",
+        "privacy_consents",
+        "privacy_dpias",
+        "processing_activities",
+        "subject_requests",
+        "suppression_entries",
+    }
+)
+_LIST_ORDERS = frozenset(
+    {
+        "channel, value, added_on",
+        "code",
+        "due_on, code",
+        "person_id, purpose, captured_on, id",
+        "placed_on, code",
+        "regulator_deadline_at, code",
+        "reviewed_on, code",
+    }
+)
+_LIST_ID_COLUMNS = frozenset({"id"})
+
+
 def _list(
     conn: sqlite3.Connection,
     from_sql: str,
@@ -208,28 +248,31 @@ def _list(
     view: Callable[[int], dict[str, Any]],
     id_column: str = "id",
 ) -> list[dict[str, Any]]:
-    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-    rows = conn.execute(
-        f"SELECT {id_column} AS id FROM {from_sql} {where} ORDER BY {order}", params
+    """List through a view; identifiers allowlisted in records."""
+    return records.list_views(
+        conn,
+        from_sql,
+        clauses,
+        params,
+        order,
+        view,
+        allowed_from=_LIST_FROM,
+        allowed_orders=_LIST_ORDERS,
+        id_column=id_column,
+        allowed_id_columns=_LIST_ID_COLUMNS,
     )
-    return [view(int(row["id"])) for row in rows.fetchall()]
 
 
 def _by_code(
     conn: sqlite3.Connection, table: str, code: str, label: str, field: str
 ) -> dict[str, Any]:
-    row = conn.execute(
-        f"SELECT * FROM {table} WHERE code = ?", (clean_code(code, field),)
-    ).fetchone()
-    view = row_dict(row)
-    if view is None:
-        raise NotFoundError(f"{label} {code} does not exist", code=f"{label}_not_found")
-    return view
+    """Fetch by code from an allowlisted table (see records)."""
+    return records.by_code(conn, table, code, label, allowed=_CODE_TABLES, field=field)
 
 
 def _check_unique(conn: sqlite3.Connection, table: str, code: str, label: str) -> None:
-    if conn.execute(f"SELECT id FROM {table} WHERE code = ?", (code,)).fetchone():
-        raise ConflictError(f"{label} {code} already exists", code=f"{label}_exists")
+    """Refuse a duplicate code in an allowlisted table."""
+    records.check_unique(conn, table, code, label, allowed=_CODE_TABLES)
 
 
 def _country(value: str) -> str:

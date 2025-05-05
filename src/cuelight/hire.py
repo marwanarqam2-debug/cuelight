@@ -34,7 +34,13 @@ from typing import Any
 
 from cuelight import audit, venues
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import (
     apply_bp,
     bounded_int,
@@ -80,7 +86,7 @@ def _space_view(conn: sqlite3.Connection, space_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"hire space #{space_id} not found", code="hire_space_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -219,7 +225,7 @@ def _client_view(conn: sqlite3.Connection, client_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"hire client #{client_id} not found", code="hire_client_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -357,7 +363,7 @@ def _booking_view(conn: sqlite3.Connection, booking_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"hire booking #{booking_id} not found", code="booking_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["extras_cents"] = _extras_total(conn, booking_id)
     result["paid_cents"] = _paid_total(conn, booking_id)
     result["balance_cents"] = int(result["total_cents"]) - int(result["paid_cents"])

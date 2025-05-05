@@ -311,7 +311,7 @@ def register(subparsers: Any) -> None:
     overdue_drafts = add_command(group, "overdue-deliveries", "Overdue deliveries", _overdue_drafts)
     overdue_drafts.add_argument("as_of")
 
-    add_command(group, "money", "Commission money report", _money)
+    add_command(group, "money", "Commission money report", _money_report)
 
     expiring = add_command(group, "options-expiring", "Options expiring soon", _options_expiring)
     expiring.add_argument("as_of")
@@ -745,7 +745,7 @@ def _overdue_drafts(ctx: Context, args: argparse.Namespace) -> Result:
     return Result(data, text, exit_code=1 if data["count"] else 0)
 
 
-def _money(ctx: Context, _args: argparse.Namespace) -> Result:
+def _money_report(ctx: Context, _args: argparse.Namespace) -> Result:
     data = literary.commission_money_report(ctx.conn)
     shown = []
     for row in data["commissions"]:

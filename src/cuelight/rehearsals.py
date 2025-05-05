@@ -33,7 +33,13 @@ from typing import Any
 
 from cuelight import audit, diary, people, productions, venues
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import (
     bounded_int,
     clean_code,
@@ -108,7 +114,7 @@ def get_room(conn: sqlite3.Connection, venue_code: str, room_code: str) -> dict[
             f"room {room_code} not found at venue {venue_code}", code="room_not_found"
         )
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["venue_code"] = venue["code"]
     return result
 
@@ -237,7 +243,7 @@ def _rehearsal_view(conn: sqlite3.Connection, rehearsal_id: int) -> dict[str, An
     if row is None:
         raise NotFoundError(f"rehearsal #{rehearsal_id} not found", code="rehearsal_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     start = parse_datetime(str(result["starts_at"]))
     end = parse_datetime(str(result["ends_at"]))
     result["duration_minutes"] = int((end - start).total_seconds() // 60)
@@ -328,7 +334,7 @@ def _resolve_space(
         if stage["status"] != "active":
             raise StateError(f"stage {stage['code']} is {stage['status']}", code="stage_not_active")
         return int(stage["id"]), None, f"stage {stage['code']}"
-    assert room_code is not None
+    room_code = require_not_none(room_code, "room_code")
     room = get_room(conn, venue_code, room_code)
     if room["status"] != "active":
         raise StateError(f"room {room['code']} is {room['status']}", code="room_not_active")
@@ -814,7 +820,7 @@ def _call_view(conn: sqlite3.Connection, call_id: int) -> dict[str, Any]:
         (call_id,),
     ).fetchone()
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -866,7 +872,7 @@ def mark_attendance(
             code="call_not_found",
         )
     call = row_dict(row)
-    assert call is not None
+    call = require_not_none(call, "call")
     if call["attendance"] == attendance:
         raise StateError(f"{person['code']} is already marked {attendance}", code="no_change")
     if attendance in ("present", "late", "absent") and rehearsal["status"] == "scheduled":

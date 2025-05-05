@@ -7,22 +7,12 @@ from typing import Any
 
 from cuelight import hospitality
 from cuelight.cli_common import Context, Result, add_command, add_group
-from cuelight.render import table
+from cuelight.render import money_rows, table
 from cuelight.validation import format_bp, format_cents, parse_cents, parse_percent_bp
 
 
-def _money_rows(rows: list[dict[str, Any]], fields: dict[str, str]) -> list[dict[str, Any]]:
-    shown = []
-    for row in rows:
-        item = dict(row)
-        for source, target in fields.items():
-            item[target] = format_cents(int(row[source]))
-        shown.append(item)
-    return shown
-
-
 def _booking_table(rows: list[dict[str, Any]]) -> str:
-    shown = _money_rows(
+    shown = money_rows(
         rows, {"total_cents": "total", "paid_cents": "paid", "balance_cents": "balance"}
     )
     return table(
@@ -261,7 +251,7 @@ def _space_add(ctx: Context, args: argparse.Namespace) -> Result:
 
 def _space_list(ctx: Context, args: argparse.Namespace) -> Result:
     rows = hospitality.list_spaces(ctx.conn, args.venue, status=args.status)
-    shown = _money_rows(rows, {"hire_fee_cents": "hire_fee", "recognised_revenue_cents": "revenue"})
+    shown = money_rows(rows, {"hire_fee_cents": "hire_fee", "recognised_revenue_cents": "revenue"})
     return Result(
         rows,
         table(
@@ -323,7 +313,7 @@ def _package_list(ctx: Context, args: argparse.Namespace) -> Result:
     rows = hospitality.list_packages(
         ctx.conn, status=args.status, tier=args.tier, production_code=args.production
     )
-    shown = _money_rows(
+    shown = money_rows(
         rows, {"price_per_person_cents": "price", "recognised_revenue_cents": "revenue"}
     )
     return Result(
@@ -411,7 +401,7 @@ def _booking_show(ctx: Context, args: argparse.Namespace) -> Result:
     if data["addons"]:
         lines.append(
             table(
-                _money_rows(data["addons"], {"total_cents": "total"}),
+                money_rows(data["addons"], {"total_cents": "total"}),
                 [
                     ("id", "Add-on"),
                     ("kind", "Kind"),
@@ -431,7 +421,7 @@ def _booking_show(ctx: Context, args: argparse.Namespace) -> Result:
     if data["payments"]:
         lines.append(
             table(
-                _money_rows(data["payments"], {"amount_cents": "amount"}),
+                money_rows(data["payments"], {"amount_cents": "amount"}),
                 [
                     ("paid_on", "Paid"),
                     ("kind", "Kind"),
@@ -444,7 +434,7 @@ def _booking_show(ctx: Context, args: argparse.Namespace) -> Result:
     if data["invoices"]:
         lines.append(
             table(
-                _money_rows(data["invoices"], {"total_cents": "total"}),
+                money_rows(data["invoices"], {"total_cents": "total"}),
                 [
                     ("number", "Document"),
                     ("kind", "Kind"),
@@ -633,7 +623,7 @@ def _pay(ctx: Context, args: argparse.Namespace) -> Result:
 
 def _payments(ctx: Context, args: argparse.Namespace) -> Result:
     rows = hospitality.list_payments(ctx.conn, args.code, kind=args.kind)
-    shown = _money_rows(rows, {"amount_cents": "amount"})
+    shown = money_rows(rows, {"amount_cents": "amount"})
     return Result(
         rows,
         table(
@@ -682,7 +672,7 @@ def _invoice_list(ctx: Context, args: argparse.Namespace) -> Result:
     rows = hospitality.list_invoices(
         ctx.conn, status=args.status, kind=args.kind, booking_code=args.booking
     )
-    shown = _money_rows(rows, {"total_cents": "total"})
+    shown = money_rows(rows, {"total_cents": "total"})
     return Result(
         rows,
         table(
@@ -722,7 +712,7 @@ def _pipeline(ctx: Context, args: argparse.Namespace) -> Result:
 
 def _revenue(ctx: Context, _args: argparse.Namespace) -> Result:
     data = hospitality.revenue_report(ctx.conn)
-    shown = _money_rows(data["by_month"], {"total_cents": "total", "paid_cents": "paid"})
+    shown = money_rows(data["by_month"], {"total_cents": "total", "paid_cents": "paid"})
     text = table(
         shown,
         [
@@ -742,7 +732,7 @@ def _revenue(ctx: Context, _args: argparse.Namespace) -> Result:
 
 def _outstanding(ctx: Context, args: argparse.Namespace) -> Result:
     data = hospitality.outstanding_report(ctx.conn, on=args.on)
-    shown = _money_rows(
+    shown = money_rows(
         data["rows"],
         {"deposit_shortfall_cents": "deposit_short", "balance_cents": "balance"},
     )

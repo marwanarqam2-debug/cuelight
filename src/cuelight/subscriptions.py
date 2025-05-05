@@ -35,7 +35,13 @@ from typing import Any
 
 from cuelight import audit, boxoffice, productions
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import (
     apply_bp,
     bounded_int,
@@ -71,7 +77,7 @@ def _plan_view(conn: sqlite3.Connection, plan_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"subscription plan {plan_id} not found", code="plan_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -207,7 +213,7 @@ def _subscriber_view(conn: sqlite3.Connection, subscriber_id: int) -> dict[str, 
     if row is None:
         raise NotFoundError(f"subscriber {subscriber_id} not found", code="subscriber_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["credits_remaining"] = int(result["credits_total"]) - int(result["credits_used"])
     return result
 
@@ -494,7 +500,7 @@ def _redemption_view(conn: sqlite3.Connection, redemption_id: int) -> dict[str, 
     if row is None:
         raise NotFoundError(f"redemption {redemption_id} not found", code="redemption_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 

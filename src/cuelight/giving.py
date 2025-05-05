@@ -32,7 +32,13 @@ from typing import Any
 
 from cuelight import audit, productions
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import (
     apply_bp,
     bounded_int,
@@ -107,7 +113,7 @@ def _donor_view(conn: sqlite3.Connection, donor_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"donor #{donor_id} not found", code="donor_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     lifetime = (
         int(result["donations_cents"])
         + int(result["pledge_paid_cents"])
@@ -207,7 +213,7 @@ def _campaign_view(conn: sqlite3.Connection, campaign_id: int) -> dict[str, Any]
     if row is None:
         raise NotFoundError(f"campaign #{campaign_id} not found", code="campaign_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     raised = int(result["donated_cents"]) + int(result["pledge_paid_cents"])
     result["raised_cents"] = raised
     target = int(result["target_cents"])
@@ -352,7 +358,7 @@ def _donation_view(conn: sqlite3.Connection, donation_id: int) -> dict[str, Any]
     if row is None:
         raise NotFoundError(f"donation #{donation_id} not found", code="donation_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["reclaim_cents"] = (
         apply_bp(int(result["amount_cents"]), int(result["reclaim_bp"]))
         if int(result["gift_aid"])
@@ -510,7 +516,7 @@ def _pledge_view(
     if row is None:
         raise NotFoundError(f"pledge #{pledge_id} not found", code="pledge_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     schedule = _schedule(
         int(result["total_cents"]),
         int(result["instalments"]),
@@ -703,7 +709,7 @@ def _sponsorship_view(conn: sqlite3.Connection, sponsorship_id: int) -> dict[str
             f"sponsorship #{sponsorship_id} not found", code="sponsorship_not_found"
         )
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["balance_cents"] = int(result["amount_cents"]) - int(result["paid_cents"])
     payments = conn.execute(
         "SELECT * FROM sponsorship_payments WHERE sponsorship_id = ?" " ORDER BY paid_on, id",

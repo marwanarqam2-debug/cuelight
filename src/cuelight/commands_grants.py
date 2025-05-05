@@ -7,16 +7,8 @@ from typing import Any
 
 from cuelight import grants
 from cuelight.cli_common import Context, Result, add_command, add_group
-from cuelight.render import key_values, table
+from cuelight.render import key_values, money_field_row, table
 from cuelight.validation import format_bp, format_cents, parse_cents, parse_percent_bp
-
-
-def _money(row: dict[str, Any], *keys: str) -> dict[str, Any]:
-    shown = dict(row)
-    for key in keys:
-        if shown.get(key) is not None:
-            shown[key] = format_cents(int(shown[key]))
-    return shown
 
 
 def _funder_text(funder: dict[str, Any]) -> str:
@@ -37,7 +29,7 @@ def _funder_text(funder: dict[str, Any]) -> str:
 
 
 def _programme_text(programme: dict[str, Any]) -> str:
-    shown = _money(programme, "min_award_cents", "max_award_cents", "live_requested_cents")
+    shown = money_field_row(programme, "min_award_cents", "max_award_cents", "live_requested_cents")
     shown["match"] = format_bp(int(programme["match_bp"]))
     return key_values(
         shown,
@@ -61,7 +53,7 @@ def _programme_text(programme: dict[str, Any]) -> str:
 
 
 def _application_text(application: dict[str, Any]) -> str:
-    shown = _money(
+    shown = money_field_row(
         application,
         "requested_cents",
         "total_project_cents",
@@ -97,7 +89,7 @@ def _application_text(application: dict[str, Any]) -> str:
 
 
 def _award_text(award: dict[str, Any]) -> str:
-    shown = _money(
+    shown = money_field_row(
         award,
         "awarded_cents",
         "paid_cents",
@@ -221,7 +213,10 @@ def _programme_list(ctx: Context, args: argparse.Namespace) -> Result:
     rows = grants.list_programmes(
         ctx.conn, funder_code=args.funder, kind=args.kind, status=args.status
     )
-    shown = [{**_money(r, "max_award_cents"), "match": format_bp(int(r["match_bp"]))} for r in rows]
+    shown = [
+        {**money_field_row(r, "max_award_cents"), "match": format_bp(int(r["match_bp"]))}
+        for r in rows
+    ]
     return Result(
         rows,
         table(
@@ -283,7 +278,7 @@ def _application_list(ctx: Context, args: argparse.Namespace) -> Result:
         status=args.status,
         production_code=args.production,
     )
-    shown = [_money(r, "requested_cents", "match_shortfall_cents") for r in rows]
+    shown = [money_field_row(r, "requested_cents", "match_shortfall_cents") for r in rows]
     return Result(
         rows,
         table(
@@ -384,7 +379,9 @@ def _award_list(ctx: Context, args: argparse.Namespace) -> Result:
     rows = grants.list_awards(
         ctx.conn, status=args.status, funder_code=args.funder, programme_code=args.programme
     )
-    shown = [_money(r, "awarded_cents", "paid_cents", "match_shortfall_cents") for r in rows]
+    shown = [
+        money_field_row(r, "awarded_cents", "paid_cents", "match_shortfall_cents") for r in rows
+    ]
     return Result(
         rows,
         table(
@@ -532,7 +529,7 @@ def _milestone_list(ctx: Context, args: argparse.Namespace) -> Result:
 def _tranche_table(rows: list[dict[str, Any]]) -> str:
     shown = []
     for row in rows:
-        entry = _money(row, "amount_cents")
+        entry = money_field_row(row, "amount_cents")
         entry["share"] = format_bp(int(row["share_bp"])) if row["share_bp"] is not None else "-"
         shown.append(entry)
     return table(
@@ -633,7 +630,7 @@ def _spend_decide(ctx: Context, args: argparse.Namespace) -> Result:
 
 def _spend_list(ctx: Context, args: argparse.Namespace) -> Result:
     rows = grants.list_spend(ctx.conn, args.award, status=args.status, category=args.category)
-    shown = [_money(r, "amount_cents") for r in rows]
+    shown = [money_field_row(r, "amount_cents") for r in rows]
     return Result(
         rows,
         table(
@@ -683,7 +680,7 @@ def _match_advance(ctx: Context, args: argparse.Namespace) -> Result:
 
 def _match_list(ctx: Context, args: argparse.Namespace) -> Result:
     rows = grants.list_match(ctx.conn, args.award, status=args.status, kind=args.kind)
-    shown = [_money(r, "amount_cents") for r in rows]
+    shown = [money_field_row(r, "amount_cents") for r in rows]
     return Result(
         rows,
         table(
@@ -804,7 +801,7 @@ def _variation_decide(ctx: Context, args: argparse.Namespace) -> Result:
 
 def _variation_list(ctx: Context, args: argparse.Namespace) -> Result:
     rows = grants.list_variations(ctx.conn, args.award, status=args.status)
-    shown = [_money(r, "old_amount_cents", "new_amount_cents") for r in rows]
+    shown = [money_field_row(r, "old_amount_cents", "new_amount_cents") for r in rows]
     return Result(
         rows,
         table(
@@ -876,7 +873,7 @@ def _clawback_list(ctx: Context, args: argparse.Namespace) -> Result:
     rows = grants.list_clawbacks(
         ctx.conn, args.award, status=args.status, overdue_on=args.overdue_on
     )
-    shown = [_money(r, "amount_cents", "repaid_cents", "outstanding_cents") for r in rows]
+    shown = [money_field_row(r, "amount_cents", "repaid_cents", "outstanding_cents") for r in rows]
     return Result(
         rows,
         table(
@@ -900,7 +897,7 @@ def _clawback_list(ctx: Context, args: argparse.Namespace) -> Result:
 
 def _pipeline(ctx: Context, _args: argparse.Namespace) -> Result:
     rows = grants.pipeline_report(ctx.conn)
-    shown = [_money(r, "requested_cents") for r in rows]
+    shown = [money_field_row(r, "requested_cents") for r in rows]
     return Result(
         rows,
         table(
@@ -920,7 +917,7 @@ def _pipeline(ctx: Context, _args: argparse.Namespace) -> Result:
 def _portfolio(ctx: Context, _args: argparse.Namespace) -> Result:
     rows = grants.portfolio_report(ctx.conn)
     shown = [
-        _money(
+        money_field_row(
             r, "awarded_cents", "paid_cents", "match_shortfall_cents", "clawback_outstanding_cents"
         )
         for r in rows
@@ -963,7 +960,10 @@ def _obligations(ctx: Context, args: argparse.Namespace) -> Result:
 
 def _funders_report(ctx: Context, _args: argparse.Namespace) -> Result:
     rows = grants.funder_summary(ctx.conn)
-    shown = [_money(r, "awarded_cents", "paid_cents", "clawback_outstanding_cents") for r in rows]
+    shown = [
+        money_field_row(r, "awarded_cents", "paid_cents", "clawback_outstanding_cents")
+        for r in rows
+    ]
     return Result(
         rows,
         table(

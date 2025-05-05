@@ -34,7 +34,13 @@ from typing import Any
 
 from cuelight import audit, people, productions, venues
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import (
     bounded_int,
     clean_code,
@@ -78,7 +84,7 @@ def _performance(conn: sqlite3.Connection, performance_id: int) -> dict[str, Any
             f"performance #{performance_id} does not exist", code="performance_not_found"
         )
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 

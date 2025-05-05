@@ -30,7 +30,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
-from cuelight import audit, foh
+from cuelight import audit, foh, records
 from cuelight.db import SCHEMA_VERSION, mutate, rows_list
 from cuelight.errors import ConflictError, ValidationError
 from cuelight.validation import bounded_int, parse_date
@@ -493,11 +493,13 @@ class _DryRunRollback(Exception):
 
 
 def _columns(conn: sqlite3.Connection, table: str) -> list[str]:
+    records.require_identifier(table, frozenset(EXPORT_TABLES), "table")
     return [str(row["name"]) for row in conn.execute(f"PRAGMA table_info({table})").fetchall()]
 
 
 def _primary_key(conn: sqlite3.Connection, table: str) -> list[str]:
     """Primary-key columns in key order (``id`` for most tables)."""
+    records.require_identifier(table, frozenset(EXPORT_TABLES), "table")
     keyed = [
         (int(row["pk"]), str(row["name"]))
         for row in conn.execute(f"PRAGMA table_info({table})").fetchall()

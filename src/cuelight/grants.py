@@ -58,10 +58,23 @@ from collections.abc import Callable
 from datetime import date, timedelta
 from typing import Any
 
-from cuelight import audit, productions
+from cuelight import audit, productions, records
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
-from cuelight.validation import bounded_int, clean_code, clean_email, clean_text, parse_date
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
+from cuelight.validation import (
+    bounded_cents,
+    bounded_int,
+    clean_code,
+    clean_email,
+    clean_text,
+    parse_date,
+)
 from cuelight.validation import choice as _choice
 
 FUNDER_KINDS = (
@@ -133,6 +146,54 @@ IN_KIND_CAP_BP = 5_000
 MAX_AWARD_DAYS = 3_653
 
 
+# Explicit allowlists for the SQL identifiers this
+# module interpolates (see cuelight.records).
+_CODE_TABLES = frozenset(
+    {
+        "grant_applications",
+        "grant_awards",
+        "grant_clawbacks",
+        "grant_funders",
+        "grant_match_contributions",
+        "grant_programmes",
+        "grant_reports",
+        "grant_spend",
+    }
+)
+_LIST_FROM = frozenset(
+    {
+        "grant_applications",
+        (
+            "grant_awards w JOIN grant_applications a ON a.id = w.application_id "
+            "JOIN grant_programmes p ON p.id = a.programme_id"
+        ),
+        "grant_clawbacks",
+        "grant_conditions",
+        "grant_funders",
+        "grant_match_contributions",
+        "grant_milestones",
+        "grant_programmes",
+        "grant_reports",
+        "grant_spend",
+        "grant_tranches",
+        "grant_variations",
+    }
+)
+_LIST_ORDERS = frozenset(
+    {
+        "code",
+        "deadline_on, code",
+        "due_on, id",
+        "pledged_on, id",
+        "requested_on, id",
+        "sequence",
+        "spent_on, id",
+        "w.awarded_on, w.code",
+    }
+)
+_LIST_ID_COLUMNS = frozenset({"id", "w.id"})
+
+
 def _list(
     conn: sqlite3.Connection,
     from_sql: str,
@@ -142,15 +203,19 @@ def _list(
     view: Callable[[int], dict[str, Any]],
     id_column: str = "id",
 ) -> list[dict[str, Any]]:
-    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-    rows = conn.execute(
-        f"SELECT {id_column} AS id FROM {from_sql} {where} ORDER BY {order}", params
+    """List through a view; identifiers allowlisted in records."""
+    return records.list_views(
+        conn,
+        from_sql,
+        clauses,
+        params,
+        order,
+        view,
+        allowed_from=_LIST_FROM,
+        allowed_orders=_LIST_ORDERS,
+        id_column=id_column,
+        allowed_id_columns=_LIST_ID_COLUMNS,
     )
-    return [view(int(row["id"])) for row in rows.fetchall()]
-
-
-def _money(value: int, field: str, *, minimum: int = 0) -> int:
-    return bounded_int(value, field, minimum=minimum, maximum=MAX_MONEY_CENTS)
 
 
 def _ceil_share(amount_cents: int, bp: int) -> int:
@@ -194,18 +259,13 @@ def allocate_bp(amount_cents: int, shares_bp: tuple[int, ...]) -> list[int]:
 def _by_code(
     conn: sqlite3.Connection, table: str, code: str, label: str, field: str
 ) -> dict[str, Any]:
-    row = conn.execute(
-        f"SELECT * FROM {table} WHERE code = ?", (clean_code(code, field),)
-    ).fetchone()
-    view = row_dict(row)
-    if view is None:
-        raise NotFoundError(f"{label} {code} does not exist", code=f"{label}_not_found")
-    return view
+    """Fetch by code from an allowlisted table (see records)."""
+    return records.by_code(conn, table, code, label, allowed=_CODE_TABLES, field=field)
 
 
 def _check_unique(conn: sqlite3.Connection, table: str, code: str, label: str) -> None:
-    if conn.execute(f"SELECT id FROM {table} WHERE code = ?", (code,)).fetchone():
-        raise ConflictError(f"{label} {code} already exists", code=f"{label}_exists")
+    """Refuse a duplicate code in an allowlisted table."""
+    records.check_unique(conn, table, code, label, allowed=_CODE_TABLES)
 
 
 def _transition_day(current: str | None, on: str, field: str = "on") -> date:
@@ -416,8 +476,8 @@ def create_programme(
     decision = parse_date(decision_on, "decision_on") if decision_on else None
     if decision is not None and decision <= deadline:
         raise ValidationError("decision_on must fall after the deadline", code="bad_range")
-    minimum = _money(min_award_cents, "min_award_cents", minimum=1)
-    maximum = _money(max_award_cents, "max_award_cents", minimum=1)
+    minimum = bounded_cents(min_award_cents, "min_award_cents", minimum=1, maximum=MAX_MONEY_CENTS)
+    maximum = bounded_cents(max_award_cents, "max_award_cents", minimum=1, maximum=MAX_MONEY_CENTS)
     if maximum < minimum:
         raise ValidationError("max_award_cents cannot be below min_award_cents", code="bad_range")
     match = bounded_int(match_bp, "match_bp", minimum=0, maximum=MAX_MATCH_BP)
@@ -659,9 +719,13 @@ def create_application(
             code="programme_not_open",
         )
     production = productions.get_production(conn, production_code) if production_code else None
-    requested = _money(requested_cents, "requested_cents", minimum=1)
-    total = _money(total_project_cents, "total_project_cents", minimum=1)
-    pledged = _money(match_pledged_cents, "match_pledged_cents")
+    requested = bounded_cents(
+        requested_cents, "requested_cents", minimum=1, maximum=MAX_MONEY_CENTS
+    )
+    total = bounded_cents(
+        total_project_cents, "total_project_cents", minimum=1, maximum=MAX_MONEY_CENTS
+    )
+    pledged = bounded_cents(match_pledged_cents, "match_pledged_cents", maximum=MAX_MONEY_CENTS)
     if requested > total:
         raise ValidationError(
             "requested_cents cannot exceed the total project cost", code="bad_amount"
@@ -743,17 +807,19 @@ def update_application(
             code="bad_transition",
         )
     requested = (
-        _money(requested_cents, "requested_cents", minimum=1)
+        bounded_cents(requested_cents, "requested_cents", minimum=1, maximum=MAX_MONEY_CENTS)
         if requested_cents is not None
         else int(application["requested_cents"])
     )
     total = (
-        _money(total_project_cents, "total_project_cents", minimum=1)
+        bounded_cents(
+            total_project_cents, "total_project_cents", minimum=1, maximum=MAX_MONEY_CENTS
+        )
         if total_project_cents is not None
         else int(application["total_project_cents"])
     )
     pledged = (
-        _money(match_pledged_cents, "match_pledged_cents")
+        bounded_cents(match_pledged_cents, "match_pledged_cents", maximum=MAX_MONEY_CENTS)
         if match_pledged_cents is not None
         else int(application["match_pledged_cents"])
     )
@@ -1087,7 +1153,7 @@ def award_application(
             code="bad_transition",
         )
     award_code = clean_code(code, "award code")
-    awarded = _money(awarded_cents, "awarded_cents", minimum=1)
+    awarded = bounded_cents(awarded_cents, "awarded_cents", minimum=1, maximum=MAX_MONEY_CENTS)
     if awarded > int(application["requested_cents"]):
         raise ValidationError("awarded_cents cannot exceed the amount requested", code="bad_amount")
     if awarded < int(application["min_award_cents"]):
@@ -1630,10 +1696,13 @@ def schedule_tranches(
         amounts = allocate_bp(int(award["awarded_cents"]), shares_bp)
         shares: tuple[int | None, ...] = shares_bp
     else:
-        assert amounts_cents is not None
+        amounts_cents = require_not_none(amounts_cents, "amounts_cents")
         if not 1 <= len(amounts_cents) <= 24:
             raise ValidationError("a schedule holds 1 to 24 tranches", code="bad_schedule")
-        amounts = [_money(a, "amount_cents", minimum=1) for a in amounts_cents]
+        amounts = [
+            bounded_cents(a, "amount_cents", minimum=1, maximum=MAX_MONEY_CENTS)
+            for a in amounts_cents
+        ]
         if sum(amounts) != int(award["awarded_cents"]):
             raise ValidationError(
                 "tranche amounts must sum exactly to the award", code="bad_schedule"
@@ -1916,7 +1985,7 @@ def record_spend(
         raise ValidationError(
             "spent_on falls outside the award period", code="outside_award_period"
         )
-    amount = _money(amount_cents, "amount_cents", minimum=1)
+    amount = bounded_cents(amount_cents, "amount_cents", minimum=1, maximum=MAX_MONEY_CENTS)
     if amount > 2_500_000 and not evidence_reference.strip():
         raise ValidationError(
             "spend above $25,000 needs an evidence reference", code="evidence_required"
@@ -2046,7 +2115,7 @@ def record_match(
     _require_live_award(award, "match")
     match_code = clean_code(code, "match code")
     kind = _choice(kind, MATCH_KINDS, "kind")
-    amount = _money(amount_cents, "amount_cents", minimum=1)
+    amount = bounded_cents(amount_cents, "amount_cents", minimum=1, maximum=MAX_MONEY_CENTS)
     pledged = parse_date(pledged_on, "pledged_on")
     with mutate(conn):
         _check_unique(conn, "grant_match_contributions", match_code, "match")
@@ -2374,7 +2443,9 @@ def request_variation(
             raise ValidationError(
                 "an amount variation needs new_amount_cents", code="bad_variation"
             )
-        amount = _money(new_amount_cents, "new_amount_cents", minimum=1)
+        amount = bounded_cents(
+            new_amount_cents, "new_amount_cents", minimum=1, maximum=MAX_MONEY_CENTS
+        )
         if amount == int(award["awarded_cents"]):
             raise ValidationError("the amount is unchanged", code="bad_variation")
     elif kind == "dates":
@@ -2621,7 +2692,7 @@ def demand_clawback(
         )
     clawback_code = clean_code(code, "clawback code")
     reason = _choice(reason, CLAWBACK_REASONS, "reason")
-    amount = _money(amount_cents, "amount_cents", minimum=1)
+    amount = bounded_cents(amount_cents, "amount_cents", minimum=1, maximum=MAX_MONEY_CENTS)
     headroom = int(award["paid_cents"]) - int(award["clawback_demanded_cents"])
     if amount > headroom:
         raise ValidationError(
@@ -2688,7 +2759,7 @@ def repay_clawback(
             f"{clawback['code']} is {clawback['status']} and cannot be repaid",
             code="bad_transition",
         )
-    amount = _money(amount_cents, "amount_cents", minimum=1)
+    amount = bounded_cents(amount_cents, "amount_cents", minimum=1, maximum=MAX_MONEY_CENTS)
     if amount > int(clawback["outstanding_cents"]):
         raise ValidationError("repayment exceeds the outstanding clawback", code="overpayment")
     day = _transition_day(clawback["demanded_on"], paid_on, "paid_on")

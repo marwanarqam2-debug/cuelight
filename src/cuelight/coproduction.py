@@ -29,7 +29,13 @@ from typing import Any
 
 from cuelight import audit, productions
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import bounded_int, clean_code, clean_text, parse_date
 from cuelight.validation import choice as _choice
 
@@ -102,7 +108,7 @@ def _view(conn: sqlite3.Connection, coproduction_id: int) -> dict[str, Any]:
             f"co-production #{coproduction_id} not found", code="coproduction_not_found"
         )
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["pool_balance_cents"] = (
         int(result["contributions_cents"])
         + int(result["revenues_cents"])
@@ -209,7 +215,7 @@ def _partner_view(conn: sqlite3.Connection, partner_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"partner #{partner_id} not found", code="partner_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["is_lead"] = bool(result["is_lead"])
     return result
 
@@ -403,7 +409,7 @@ def _entry_view(conn: sqlite3.Connection, entry_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"entry #{entry_id} not found", code="entry_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -526,7 +532,7 @@ def _settlement_view(conn: sqlite3.Connection, settlement_id: int) -> dict[str, 
     if row is None:
         raise NotFoundError(f"settlement #{settlement_id} not found", code="settlement_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     lines = conn.execute(
         """
         SELECT l.*, p.code AS partner_code, p.name AS partner_name

@@ -35,7 +35,13 @@ from typing import Any
 
 from cuelight import audit, productions
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import (
     bounded_int,
     clean_code,
@@ -100,7 +106,7 @@ def _policy_view(conn: sqlite3.Connection, policy_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"pricing policy #{policy_id} not found", code="policy_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -310,7 +316,7 @@ def _ticket_class(
             code="ticket_class_not_found",
         )
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -328,7 +334,7 @@ def _rule_view(conn: sqlite3.Connection, rule_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"pricing rule #{rule_id} not found", code="rule_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -502,7 +508,7 @@ def _performance(conn: sqlite3.Connection, performance_id: int) -> dict[str, Any
             f"performance #{performance_id} not found", code="performance_not_found"
         )
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -654,7 +660,7 @@ def _adjustment_view(conn: sqlite3.Connection, adjustment_id: int) -> dict[str, 
             code="adjustment_not_found",
         )
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["change_cents"] = int(result["adjusted_price_cents"]) - int(result["base_price_cents"])
     return result
 
@@ -829,7 +835,7 @@ def apply_policy(
         performances = []
         for row in rows:
             performance = row_dict(row)
-            assert performance is not None
+            performance = require_not_none(performance, "performance")
             try:
                 _check_applicable(policy, performance, moment)
             except (StateError, ValidationError):

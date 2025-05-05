@@ -7,16 +7,8 @@ from typing import Any
 
 from cuelight import armoury
 from cuelight.cli_common import Context, Result, add_command, add_group
-from cuelight.render import key_values, table
-from cuelight.validation import format_cents, parse_cents
-
-
-def _money(row: dict[str, Any], *keys: str) -> dict[str, Any]:
-    shown = dict(row)
-    for key in keys:
-        if shown.get(key) is not None:
-            shown[key] = format_cents(int(shown[key]))
-    return shown
+from cuelight.render import key_values, money_field_row, table
+from cuelight.validation import parse_cents
 
 
 def _store_text(store: dict[str, Any]) -> str:
@@ -56,7 +48,7 @@ def _armourer_text(armourer: dict[str, Any]) -> str:
 
 
 def _weapon_text(weapon: dict[str, Any]) -> str:
-    shown = _money(weapon, "purchase_cents")
+    shown = money_field_row(weapon, "purchase_cents")
     return key_values(
         shown,
         [
@@ -81,7 +73,7 @@ def _weapon_text(weapon: dict[str, Any]) -> str:
 
 
 def _lot_text(lot: dict[str, Any]) -> str:
-    shown = _money(lot, "unit_cost_cents", "stock_value_cents")
+    shown = money_field_row(lot, "unit_cost_cents", "stock_value_cents")
     return key_values(
         shown,
         [
@@ -364,7 +356,7 @@ def _lot_add(ctx: Context, args: argparse.Namespace) -> Result:
 
 def _lot_list(ctx: Context, args: argparse.Namespace) -> Result:
     rows = armoury.list_lots(ctx.conn, calibre=args.calibre, status=args.status)
-    shown = [_money(r, "stock_value_cents") for r in rows]
+    shown = [money_field_row(r, "stock_value_cents") for r in rows]
     return Result(
         rows,
         table(
@@ -537,7 +529,7 @@ def _maintenance_record(ctx: Context, args: argparse.Namespace) -> Result:
 
 def _maintenance_list(ctx: Context, args: argparse.Namespace) -> Result:
     rows = armoury.list_maintenance(ctx.conn, args.weapon)
-    shown = [_money(r, "cost_cents") for r in rows]
+    shown = [money_field_row(r, "cost_cents") for r in rows]
     return Result(
         rows,
         table(
@@ -558,7 +550,7 @@ def _maintenance_list(ctx: Context, args: argparse.Namespace) -> Result:
 def _stock(ctx: Context, args: argparse.Namespace) -> Result:
     if args.by_calibre:
         rows = armoury.calibre_report(ctx.conn)
-        shown = [_money(r, "stock_value_cents") for r in rows]
+        shown = [money_field_row(r, "stock_value_cents") for r in rows]
         return Result(
             rows,
             table(
@@ -578,7 +570,7 @@ def _stock(ctx: Context, args: argparse.Namespace) -> Result:
             ),
         )
     rows = armoury.stock_report(ctx.conn)
-    shown = [_money(r, "stock_value_cents") for r in rows]
+    shown = [money_field_row(r, "stock_value_cents") for r in rows]
     return Result(
         rows,
         table(

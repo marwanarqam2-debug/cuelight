@@ -47,7 +47,7 @@ from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from cuelight import audit, venues
+from cuelight import audit, records, venues
 from cuelight.db import mutate, row_dict, rows_list
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
@@ -164,6 +164,39 @@ def _choice(value: str, allowed: tuple[str, ...], field: str) -> str:
     return value
 
 
+_MEMBERSHIP_TABLES = frozenset({("volunteer_roles", "role"), ("volunteer_skills", "skill")})
+
+# Explicit allowlists for the SQL identifiers this
+# module interpolates (see cuelight.records).
+_LIST_FROM = frozenset(
+    {
+        "volunteer_expense_claims c JOIN volunteer_signups s ON s.id = c.signup_id",
+        "volunteer_opportunities o",
+        "volunteer_references",
+        (
+            "volunteer_signups s JOIN volunteer_opportunity_roles r ON r.id = "
+            "s.opportunity_role_id JOIN volunteer_opportunities o ON o.id = "
+            "r.opportunity_id"
+        ),
+        "volunteer_training_completions c JOIN volunteer_training_courses t ON t.id = c.course_id",
+        "volunteer_training_courses",
+        "volunteers v",
+    }
+)
+_LIST_ORDERS = frozenset(
+    {
+        "c.completed_on DESC, c.id DESC",
+        "c.submitted_on, c.id",
+        "kind, code",
+        "o.starts_at, o.code",
+        "o.starts_at, s.id",
+        "requested_on, id",
+        "v.code",
+    }
+)
+_LIST_ID_COLUMNS = frozenset({"c.id", "id", "o.id", "s.id", "v.id"})
+
+
 def _list(
     conn: sqlite3.Connection,
     from_sql: str,
@@ -173,11 +206,19 @@ def _list(
     view: Callable[[int], dict[str, Any]],
     id_column: str = "id",
 ) -> list[dict[str, Any]]:
-    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-    rows = conn.execute(
-        f"SELECT {id_column} AS id FROM {from_sql} {where} ORDER BY {order}", params
+    """List through a view; identifiers allowlisted in records."""
+    return records.list_views(
+        conn,
+        from_sql,
+        clauses,
+        params,
+        order,
+        view,
+        allowed_from=_LIST_FROM,
+        allowed_orders=_LIST_ORDERS,
+        id_column=id_column,
+        allowed_id_columns=_LIST_ID_COLUMNS,
     )
-    return [view(int(row["id"])) for row in rows.fetchall()]
 
 
 def _add_months(day: date, months: int) -> date:
@@ -475,6 +516,8 @@ def _membership(
     allowed: tuple[str, ...],
     add: bool,
 ) -> dict[str, Any]:
+    if (table, column) not in _MEMBERSHIP_TABLES:
+        raise ValidationError(f"cannot write {table}.{column}", code="bad_identifier")
     volunteer = get_volunteer(conn, code)
     chosen = _choice(value, allowed, column)
     volunteer_id = int(volunteer["id"])

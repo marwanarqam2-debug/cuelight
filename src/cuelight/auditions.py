@@ -33,7 +33,13 @@ from typing import Any
 
 from cuelight import audit, people, productions
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import (
     bounded_int,
     clean_code,
@@ -94,7 +100,7 @@ def _session_view(conn: sqlite3.Connection, session_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"audition session #{session_id} not found", code="session_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     taken = int(result["booked"]) + int(result["checked_in"])
     result["places_taken"] = taken
     result["places_free"] = max(0, int(result["capacity"]) - taken)
@@ -269,7 +275,7 @@ def _slot_view(conn: sqlite3.Connection, slot_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"audition slot #{slot_id} not found", code="slot_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["places_free"] = max(0, int(result["capacity"]) - int(result["taken"]))
     return result
 
@@ -410,7 +416,7 @@ def _application_view(conn: sqlite3.Connection, application_id: int) -> dict[str
             f"audition application #{application_id} not found", code="application_not_found"
         )
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     average = result.pop("average_x2")
     result["average_score"] = round(float(average) / 2, 2) if average is not None else None
     return result
@@ -570,7 +576,7 @@ def _booking_view(conn: sqlite3.Connection, booking_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"audition booking #{booking_id} not found", code="booking_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 

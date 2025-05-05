@@ -208,7 +208,7 @@ def register(subparsers: Any) -> None:
     hygiene = add_command(group, "hygiene", "Hygiene report", _hygiene)
     hygiene.add_argument("as_of")
 
-    add_command(group, "money", "Wig & makeup money report", _money)
+    add_command(group, "money", "Wig & makeup money report", _money_report)
 
 
 def _piece_add(ctx: Context, args: argparse.Namespace) -> Result:
@@ -514,7 +514,7 @@ def _hygiene(ctx: Context, args: argparse.Namespace) -> Result:
     return Result(data, text, exit_code=1 if problems else 0)
 
 
-def _money(ctx: Context, args: argparse.Namespace) -> Result:
+def _money_report(ctx: Context, args: argparse.Namespace) -> Result:
     data = wigs.money_report(ctx.conn)
     return Result(
         data,

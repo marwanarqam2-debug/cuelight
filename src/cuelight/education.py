@@ -29,7 +29,13 @@ from typing import Any
 
 from cuelight import audit, people, productions, rehearsals
 from cuelight.db import mutate, row_dict
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import (
     apply_bp,
     bounded_int,
@@ -86,7 +92,7 @@ def _programme_view(conn: sqlite3.Connection, programme_id: int) -> dict[str, An
             code="programme_not_found",
         )
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["seats_remaining"] = max(0, int(result["capacity"]) - int(result["seats_taken"]))
     result["fill_percent"] = round(100.0 * int(result["seats_taken"]) / int(result["capacity"]), 1)
     return result
@@ -277,7 +283,7 @@ def _session_view(conn: sqlite3.Connection, session_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"education session #{session_id} not found", code="session_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     minutes = parse_datetime(str(result["ends_at"])) - parse_datetime(str(result["starts_at"]))
     result["minutes"] = int(minutes.total_seconds() // 60)
     result["space"] = (
@@ -558,7 +564,7 @@ def _enrolment_view(conn: sqlite3.Connection, enrolment_id: int) -> dict[str, An
     if row is None:
         raise NotFoundError(f"enrolment #{enrolment_id} not found", code="enrolment_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["balance_cents"] = max(
         0, int(result["amount_due_cents"]) - int(result["amount_paid_cents"])
     )

@@ -43,7 +43,13 @@ from typing import Any
 
 from cuelight import audit, boxoffice, people, productions
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import apply_bp, bounded_int, clean_code, clean_text, parse_date
 from cuelight.validation import choice as _choice
 
@@ -79,7 +85,7 @@ def _rate_view(conn: sqlite3.Connection, rate_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"pay rate #{rate_id} not found", code="rate_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -169,7 +175,7 @@ def rate_from_contract(
     if row is None:
         raise NotFoundError(f"contract #{contract_id} not found", code="contract_not_found")
     contract = row_dict(row)
-    assert contract is not None
+    contract = require_not_none(contract, "contract")
     if int(contract["weekly_fee_cents"]) <= 0:
         raise ValidationError(
             "contract has no weekly fee to seed a rate from", code="no_weekly_fee"
@@ -228,7 +234,7 @@ def _entry_view(conn: sqlite3.Connection, entry_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"timesheet entry #{entry_id} not found", code="entry_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["hours"] = round(int(result["minutes"]) / 60, 2)
     return result
 
@@ -447,7 +453,7 @@ def weekly_summary(conn: sqlite3.Connection, person_code: str, *, any_date: str)
     billed = 0
     for row in rows:
         entry = row_dict(row)
-        assert entry is not None
+        entry = require_not_none(entry, "entry")
         rate = resolve_rate(
             conn,
             int(person["id"]),
@@ -562,7 +568,7 @@ def _run_view(conn: sqlite3.Connection, run_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"pay run #{run_id} not found", code="run_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     totals = conn.execute(
         "SELECT COALESCE(SUM(gross_cents), 0) AS gross, COALESCE(SUM(entries), 0) AS entries,"
         " COUNT(DISTINCT person_id) AS people FROM pay_run_lines WHERE pay_run_id = ?",

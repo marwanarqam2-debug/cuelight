@@ -30,7 +30,13 @@ from typing import Any
 from cuelight import audit, people, productions
 from cuelight.coproduction import allocate
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import bounded_int, clean_code, clean_text, parse_date
 from cuelight.validation import choice as _choice
 
@@ -95,7 +101,7 @@ def _capture_view(conn: sqlite3.Connection, capture_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"capture #{capture_id} not found", code="capture_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -276,7 +282,7 @@ def _consent_view(conn: sqlite3.Connection, consent_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"consent #{consent_id} not found", code="consent_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -410,7 +416,7 @@ def _release_view(conn: sqlite3.Connection, release_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"release #{release_id} not found", code="release_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["net_cents"] = (
         int(result["gross_cents"])
         - int(result["refunds_cents"])
@@ -611,7 +617,7 @@ def record_sales(
         )
     row = conn.execute("SELECT * FROM streaming_sales WHERE id = ?", (sale_id,)).fetchone()
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["net_cents"] = net
     return result
 

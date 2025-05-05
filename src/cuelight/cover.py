@@ -38,7 +38,13 @@ from typing import Any
 
 from cuelight import audit, people, productions
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import (
     bounded_int,
     clean_text,
@@ -86,7 +92,7 @@ def _performance(conn: sqlite3.Connection, performance_id: int) -> dict[str, Any
             f"performance #{performance_id} not found", code="performance_not_found"
         )
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -169,7 +175,7 @@ def set_terms(
             ),
         )
         terms = _terms_view(conn, int(production["id"]))
-        assert terms is not None
+        terms = require_not_none(terms, "terms")
         audit.record(
             conn,
             actor,
@@ -207,7 +213,7 @@ def _absence_view(conn: sqlite3.Connection, absence_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"absence #{absence_id} not found", code="absence_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -382,7 +388,7 @@ def _assignment_view(conn: sqlite3.Connection, assignment_id: int) -> dict[str, 
             code="assignment_not_found",
         )
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["paid"] = result["paid_on"] is not None
     return result
 

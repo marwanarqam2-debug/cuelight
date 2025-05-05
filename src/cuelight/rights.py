@@ -37,7 +37,13 @@ from typing import Any
 
 from cuelight import audit, productions
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import (
     apply_bp,
     bounded_int,
@@ -97,7 +103,7 @@ def get_licensor(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"licensor {code} not found", code="licensor_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -165,7 +171,7 @@ def _licence_view(conn: sqlite3.Connection, licence_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"licence {licence_id} not found", code="licence_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     performed = conn.execute(
         "SELECT COUNT(*) AS n FROM performances"
         " WHERE production_id = ? AND status = 'performed'"
@@ -397,7 +403,7 @@ def _statement_view(conn: sqlite3.Connection, statement_id: int) -> dict[str, An
             f"royalty statement {statement_id} not found", code="statement_not_found"
         )
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     lines = conn.execute(
         "SELECT sl.*, pf.starts_at FROM royalty_statement_lines sl"
         " JOIN performances pf ON pf.id = sl.performance_id"

@@ -7,19 +7,12 @@ from typing import Any
 
 from cuelight import finance
 from cuelight.cli_common import Context, Result, add_command, add_group
-from cuelight.render import key_values, table
+from cuelight.render import key_values, money_suffix_row, table
 from cuelight.validation import format_bp, format_cents, parse_cents, parse_percent_bp
 
 
-def _money(row: dict[str, Any], *fields: str) -> dict[str, Any]:
-    shown = dict(row)
-    for field in fields:
-        shown[field.removesuffix("_cents")] = format_cents(int(row[field]))
-    return shown
-
-
 def _budget_text(budget: dict[str, Any]) -> str:
-    shown = _money(
+    shown = money_suffix_row(
         budget,
         "planned_cents",
         "contingency_cents",
@@ -49,7 +42,9 @@ def _budget_text(budget: dict[str, Any]) -> str:
     ]
     if budget.get("lines"):
         rows = [
-            _money(line, "planned_cents", "committed_cents", "actual_cents", "remaining_cents")
+            money_suffix_row(
+                line, "planned_cents", "committed_cents", "actual_cents", "remaining_cents"
+            )
             for line in budget["lines"]
         ]
         lines.append(
@@ -71,7 +66,7 @@ def _budget_text(budget: dict[str, Any]) -> str:
 
 
 def _invoice_text(invoice: dict[str, Any]) -> str:
-    shown = _money(
+    shown = money_suffix_row(
         invoice, "subtotal_cents", "tax_cents", "total_cents", "paid_cents", "balance_cents"
     )
     shown["tax_rate"] = format_bp(int(invoice["tax_bp"]))
@@ -97,7 +92,7 @@ def _invoice_text(invoice: dict[str, Any]) -> str:
         )
     ]
     if invoice.get("lines"):
-        rows = [_money(line, "unit_cents", "amount_cents") for line in invoice["lines"]]
+        rows = [money_suffix_row(line, "unit_cents", "amount_cents") for line in invoice["lines"]]
         lines.append(
             table(
                 rows,
@@ -112,7 +107,7 @@ def _invoice_text(invoice: dict[str, Any]) -> str:
             )
         )
     if invoice.get("payments"):
-        rows = [_money(p, "amount_cents") for p in invoice["payments"]]
+        rows = [money_suffix_row(p, "amount_cents") for p in invoice["payments"]]
         lines.append(
             table(
                 rows,
@@ -219,7 +214,7 @@ def _budget_add(ctx: Context, args: argparse.Namespace) -> Result:
 
 def _budget_list(ctx: Context, args: argparse.Namespace) -> Result:
     rows = finance.list_budgets(ctx.conn, production_code=args.production, status=args.status)
-    shown = [_money(r, "planned_cents", "actual_cents", "remaining_cents") for r in rows]
+    shown = [money_suffix_row(r, "planned_cents", "actual_cents", "remaining_cents") for r in rows]
     text = table(
         shown,
         [
@@ -270,7 +265,9 @@ def _budget_line_add(ctx: Context, args: argparse.Namespace) -> Result:
         actual_cents=parse_cents(args.actual, "actual"),
         description=args.description,
     )
-    shown = _money(line, "planned_cents", "committed_cents", "actual_cents", "remaining_cents")
+    shown = money_suffix_row(
+        line, "planned_cents", "committed_cents", "actual_cents", "remaining_cents"
+    )
     text = table(
         [shown],
         [
@@ -296,7 +293,9 @@ def _budget_line_update(ctx: Context, args: argparse.Namespace) -> Result:
         actual_cents=parse_cents(args.actual, "actual") if args.actual else None,
         description=args.description,
     )
-    shown = _money(line, "planned_cents", "committed_cents", "actual_cents", "remaining_cents")
+    shown = money_suffix_row(
+        line, "planned_cents", "committed_cents", "actual_cents", "remaining_cents"
+    )
     text = table(
         [shown],
         [
@@ -316,7 +315,9 @@ def _variance(ctx: Context, args: argparse.Namespace) -> Result:
     report = finance.budget_variance(ctx.conn, args.code)
     rows = []
     for entry in report["categories"]:
-        shown = _money(entry, "planned_cents", "committed_cents", "actual_cents", "remaining_cents")
+        shown = money_suffix_row(
+            entry, "planned_cents", "committed_cents", "actual_cents", "remaining_cents"
+        )
         shown["spent"] = format_bp(int(entry["spent_bp"]))
         rows.append(shown)
     lines = [
@@ -406,7 +407,7 @@ def _invoice_list(ctx: Context, args: argparse.Namespace) -> Result:
     rows = finance.list_invoices(
         ctx.conn, status=args.status, production_code=args.production, budget_code=args.budget
     )
-    shown = [_money(r, "total_cents", "paid_cents", "balance_cents") for r in rows]
+    shown = [money_suffix_row(r, "total_cents", "paid_cents", "balance_cents") for r in rows]
     text = table(
         shown,
         [
@@ -425,7 +426,7 @@ def _invoice_list(ctx: Context, args: argparse.Namespace) -> Result:
 
 def _overdue(ctx: Context, args: argparse.Namespace) -> Result:
     rows = finance.mark_overdue(ctx.conn, ctx.require_actor(), as_of=args.as_of)
-    shown = [_money(r, "balance_cents") for r in rows]
+    shown = [money_suffix_row(r, "balance_cents") for r in rows]
     text = f"{len(rows)} invoice(s) swept to overdue as of {args.as_of}.\n" + table(
         shown,
         [
@@ -440,7 +441,7 @@ def _overdue(ctx: Context, args: argparse.Namespace) -> Result:
 
 def _aging(ctx: Context, args: argparse.Namespace) -> Result:
     report = finance.aging_report(ctx.conn, as_of=args.as_of)
-    bucket_rows = [_money(b, "balance_cents") for b in report["buckets"]]
+    bucket_rows = [money_suffix_row(b, "balance_cents") for b in report["buckets"]]
     lines = [
         f"Aging as of {report['as_of']}: outstanding"
         f" {format_cents(int(report['outstanding_cents']))}.",
@@ -450,7 +451,7 @@ def _aging(ctx: Context, args: argparse.Namespace) -> Result:
         ),
     ]
     if report["invoices"]:
-        rows = [_money(i, "balance_cents") for i in report["invoices"]]
+        rows = [money_suffix_row(i, "balance_cents") for i in report["invoices"]]
         lines.append(
             table(
                 rows,

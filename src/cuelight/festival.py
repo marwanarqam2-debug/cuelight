@@ -60,6 +60,7 @@ from cuelight.db import mutate, rows_list
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
     apply_bp,
+    bounded_cents,
     bounded_int,
     choice,
     clean_code,
@@ -233,11 +234,6 @@ def _settlement_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
     return dict(row)
 
 
-def _money(value: int, field: str) -> int:
-    """Bound one non-negative cents amount for this module."""
-    return bounded_int(value, field, minimum=0, maximum=MAX_MONEY_CENTS)
-
-
 def _slot_minutes(starts: datetime, ends: datetime) -> int:
     return int((ends - starts).total_seconds()) // 60
 
@@ -304,7 +300,7 @@ def create_festival(
         )
     bounded_int(default_turnaround_minutes, "default_turnaround_minutes", minimum=0, maximum=480)
     bounded_int(default_split_bp, "default_split_bp", minimum=0, maximum=10_000)
-    _money(default_slot_fee_cents, "default_slot_fee_cents")
+    bounded_cents(default_slot_fee_cents, "default_slot_fee_cents", maximum=MAX_MONEY_CENTS)
     with mutate(conn):
         if conn.execute("SELECT id FROM festivals WHERE code = ?", (festival_code,)).fetchone():
             raise ConflictError(f"festival {festival_code} already exists", code="festival_exists")
@@ -428,7 +424,9 @@ def set_festival_defaults(
             default_split_bp, "default_split_bp", minimum=0, maximum=10_000
         )
     if default_slot_fee_cents is not None:
-        updates["default_slot_fee_cents"] = _money(default_slot_fee_cents, "default_slot_fee_cents")
+        updates["default_slot_fee_cents"] = bounded_cents(
+            default_slot_fee_cents, "default_slot_fee_cents", maximum=MAX_MONEY_CENTS
+        )
     if not updates:
         raise ValidationError("nothing to change", code="no_change_requested")
     with mutate(conn):
@@ -781,7 +779,7 @@ def submit_show(
     show_title = clean_text(title, "title")
     bounded_int(runtime_minutes, "runtime_minutes", minimum=1, maximum=720)
     bounded_int(company_size, "company_size", minimum=1, maximum=500)
-    _money(asking_guarantee_cents, "asking_guarantee_cents")
+    bounded_cents(asking_guarantee_cents, "asking_guarantee_cents", maximum=MAX_MONEY_CENTS)
     with mutate(conn):
         if conn.execute(
             "SELECT id FROM festival_submissions WHERE code = ?", (submission_code,)
@@ -945,7 +943,9 @@ def transition_submission(
         agreed = (
             int(submission["asking_guarantee_cents"])
             if agreed_guarantee_cents is None
-            else _money(agreed_guarantee_cents, "agreed_guarantee_cents")
+            else bounded_cents(
+                agreed_guarantee_cents, "agreed_guarantee_cents", maximum=MAX_MONEY_CENTS
+            )
         )
     with mutate(conn):
         if state == "withdrawn" and int(submission["live_slots"]):
@@ -1188,11 +1188,11 @@ def schedule_slot(
     )
     _check_slot_window(festival, submission, starts, ends, turnaround)
     resolved_capacity = _resolve_capacity(capacity, stage)
-    _money(ticket_price_cents, "ticket_price_cents")
+    bounded_cents(ticket_price_cents, "ticket_price_cents", maximum=MAX_MONEY_CENTS)
     fee = (
         int(festival["default_slot_fee_cents"])
         if slot_fee_cents is None
-        else _money(slot_fee_cents, "slot_fee_cents")
+        else bounded_cents(slot_fee_cents, "slot_fee_cents", maximum=MAX_MONEY_CENTS)
     )
     split = (
         int(festival["default_split_bp"])
@@ -1406,9 +1406,13 @@ def set_slot_terms(
         stage = venues.get_stage(conn, str(slot["venue_code"]), str(slot["stage_code"]))
         updates["capacity"] = _resolve_capacity(capacity, stage)
     if ticket_price_cents is not None:
-        updates["ticket_price_cents"] = _money(ticket_price_cents, "ticket_price_cents")
+        updates["ticket_price_cents"] = bounded_cents(
+            ticket_price_cents, "ticket_price_cents", maximum=MAX_MONEY_CENTS
+        )
     if slot_fee_cents is not None:
-        updates["slot_fee_cents"] = _money(slot_fee_cents, "slot_fee_cents")
+        updates["slot_fee_cents"] = bounded_cents(
+            slot_fee_cents, "slot_fee_cents", maximum=MAX_MONEY_CENTS
+        )
     if split_bp is not None:
         updates["split_bp"] = bounded_int(split_bp, "split_bp", minimum=0, maximum=10_000)
     new_turnaround = int(slot["turnaround_minutes"])
@@ -1552,8 +1556,8 @@ def record_boxoffice(
             " box office needs a confirmed or performed slot",
             code="slot_not_performed",
         )
-    _money(gross_cents, "gross_cents")
-    _money(refunds_cents, "refunds_cents")
+    bounded_cents(gross_cents, "gross_cents", maximum=MAX_MONEY_CENTS)
+    bounded_cents(refunds_cents, "refunds_cents", maximum=MAX_MONEY_CENTS)
     bounded_int(tickets_sold, "tickets_sold", minimum=0, maximum=100_000)
     if tickets_sold > int(slot["capacity"]):
         raise ValidationError(
@@ -1778,7 +1782,7 @@ def create_settlement(
     guarantee = (
         _default_guarantee(conn, int(festival["id"]), int(company["id"]))
         if guarantee_cents is None
-        else _money(guarantee_cents, "guarantee_cents")
+        else bounded_cents(guarantee_cents, "guarantee_cents", maximum=MAX_MONEY_CENTS)
     )
     settlement_code = clean_code(code, "settlement code")
     with mutate(conn):
@@ -1914,7 +1918,7 @@ def recompute_settlement(
     guarantee = (
         int(settlement["guarantee_cents"])
         if guarantee_cents is None
-        else _money(guarantee_cents, "guarantee_cents")
+        else bounded_cents(guarantee_cents, "guarantee_cents", maximum=MAX_MONEY_CENTS)
     )
     with mutate(conn):
         _check_settleable(conn, festival, company, as_of_date)

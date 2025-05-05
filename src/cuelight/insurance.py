@@ -46,10 +46,10 @@ from collections.abc import Callable
 from datetime import date, timedelta
 from typing import Any
 
-from cuelight import audit, venues
+from cuelight import audit, records, venues
 from cuelight.db import mutate, row_dict, rows_list
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
-from cuelight.validation import bounded_int, clean_code, clean_text, parse_date
+from cuelight.validation import bounded_cents, bounded_int, clean_code, clean_text, parse_date
 from cuelight.validation import choice as _choice
 
 POLICY_KINDS = (
@@ -92,6 +92,13 @@ LAPSE_GRACE_DAYS = 14
 REOPEN_WINDOW_DAYS = 366
 
 
+# Explicit allowlists for the SQL identifiers this
+# module interpolates (see cuelight.records).
+_LIST_FROM = frozenset({"insurance_claims", "insurance_endorsements", "insurance_policies"})
+_LIST_ORDERS = frozenset({"effective_on, id", "incident_on, code", "starts_on, code"})
+_LIST_ID_COLUMNS = frozenset({"id"})
+
+
 def _list(
     conn: sqlite3.Connection,
     from_sql: str,
@@ -101,15 +108,19 @@ def _list(
     view: Callable[[int], dict[str, Any]],
     id_column: str = "id",
 ) -> list[dict[str, Any]]:
-    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-    rows = conn.execute(
-        f"SELECT {id_column} AS id FROM {from_sql} {where} ORDER BY {order}", params
+    """List through a view; identifiers allowlisted in records."""
+    return records.list_views(
+        conn,
+        from_sql,
+        clauses,
+        params,
+        order,
+        view,
+        allowed_from=_LIST_FROM,
+        allowed_orders=_LIST_ORDERS,
+        id_column=id_column,
+        allowed_id_columns=_LIST_ID_COLUMNS,
     )
-    return [view(int(row["id"])) for row in rows.fetchall()]
-
-
-def _money(value: int, field: str, *, minimum: int = 0) -> int:
-    return bounded_int(value, field, minimum=minimum, maximum=MAX_MONEY_CENTS)
 
 
 def _add_months(day: date, months: int) -> date:
@@ -297,11 +308,13 @@ def _create_policy(
     starts = parse_date(starts_on, "starts_on")
     ends = parse_date(ends_on, "ends_on")
     _check_period(starts, ends)
-    sum_insured = _money(sum_insured_cents, "sum_insured_cents", minimum=1)
-    excess = _money(excess_cents, "excess_cents")
+    sum_insured = bounded_cents(
+        sum_insured_cents, "sum_insured_cents", minimum=1, maximum=MAX_MONEY_CENTS
+    )
+    excess = bounded_cents(excess_cents, "excess_cents", maximum=MAX_MONEY_CENTS)
     if excess > sum_insured:
         raise ValidationError("the excess cannot exceed the sum insured", code="bad_excess")
-    premium = _money(premium_cents, "premium_cents", minimum=1)
+    premium = bounded_cents(premium_cents, "premium_cents", minimum=1, maximum=MAX_MONEY_CENTS)
     count = bounded_int(instalment_count, "instalment_count", minimum=1, maximum=24)
     window = bounded_int(notification_days, "notification_days", minimum=1, maximum=365)
     insurer_name = clean_text(insurer, "insurer", max_length=120)
@@ -660,7 +673,7 @@ def _premium_entry(
     reference: str,
 ) -> dict[str, Any]:
     policy = get_policy(conn, code)
-    amount = _money(amount_cents, "amount_cents", minimum=1)
+    amount = bounded_cents(amount_cents, "amount_cents", minimum=1, maximum=MAX_MONEY_CENTS)
     paid = parse_date(paid_on, "paid_on")
     if kind == "premium":
         if policy["status"] == "declined":
@@ -831,12 +844,16 @@ def endorse_policy(
     old_sum = int(policy["sum_insured_cents"])
     old_excess = int(policy["excess_cents"])
     new_sum = (
-        _money(new_sum_insured_cents, "new_sum_insured_cents", minimum=1)
+        bounded_cents(
+            new_sum_insured_cents, "new_sum_insured_cents", minimum=1, maximum=MAX_MONEY_CENTS
+        )
         if new_sum_insured_cents is not None
         else old_sum
     )
     new_excess = (
-        _money(new_excess_cents, "new_excess_cents") if new_excess_cents is not None else old_excess
+        bounded_cents(new_excess_cents, "new_excess_cents", maximum=MAX_MONEY_CENTS)
+        if new_excess_cents is not None
+        else old_excess
     )
     if new_excess > new_sum:
         raise ValidationError("the excess cannot exceed the sum insured", code="bad_excess")
@@ -1292,7 +1309,7 @@ def notify_claim(
             f"notification was due by {deadline.isoformat()};" " a late_reason is required",
             code="late_notification",
         )
-    estimated = _money(estimated_cents, "estimated_cents")
+    estimated = bounded_cents(estimated_cents, "estimated_cents", maximum=MAX_MONEY_CENTS)
     with mutate(conn):
         if conn.execute("SELECT id FROM insurance_claims WHERE code = ?", (claim_code,)).fetchone():
             raise ConflictError(f"claim {claim_code} already exists", code="claim_exists")
@@ -1556,7 +1573,7 @@ def set_reserve(
             code="bad_transition",
         )
     day = _claim_day(claim, on)
-    reserve = _money(reserve_cents, "reserve_cents")
+    reserve = bounded_cents(reserve_cents, "reserve_cents", maximum=MAX_MONEY_CENTS)
     policy = _policy_view(conn, int(claim["policy_id"]))
     ceiling = (
         int(policy["sum_insured_cents"])
@@ -1628,7 +1645,7 @@ def _claim_payment(
     reference: str,
 ) -> dict[str, Any]:
     claim = get_claim(conn, code)
-    amount = _money(amount_cents, "amount_cents", minimum=1)
+    amount = bounded_cents(amount_cents, "amount_cents", minimum=1, maximum=MAX_MONEY_CENTS)
     paid = parse_date(paid_on, "paid_on")
     if paid.isoformat() < claim["incident_on"]:
         raise ValidationError("claim money cannot move before the incident", code="bad_range")
@@ -1834,7 +1851,12 @@ def cover_gate(
     day = parse_date(on, "on")
     kind = _choice(kind, POLICY_KINDS, "kind")
     minimum = (
-        _money(minimum_sum_insured_cents, "minimum_sum_insured_cents", minimum=1)
+        bounded_cents(
+            minimum_sum_insured_cents,
+            "minimum_sum_insured_cents",
+            minimum=1,
+            maximum=MAX_MONEY_CENTS,
+        )
         if minimum_sum_insured_cents is not None
         else None
     )

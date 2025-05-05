@@ -7,19 +7,12 @@ from typing import Any
 
 from cuelight import touring
 from cuelight.cli_common import Context, Result, add_command, add_group
-from cuelight.render import key_values, table
-from cuelight.validation import format_cents, parse_cents
-
-
-def _money(row: dict[str, Any], *fields: str) -> dict[str, Any]:
-    shown = dict(row)
-    for field in fields:
-        shown[field.removesuffix("_cents")] = format_cents(int(row[field]))
-    return shown
+from cuelight.render import key_values, money_suffix_row, table
+from cuelight.validation import parse_cents
 
 
 def _leg_text(leg: dict[str, Any]) -> str:
-    shown = _money(
+    shown = money_suffix_row(
         leg,
         "venue_fee_cents",
         "guarantee_cents",
@@ -52,7 +45,10 @@ def _leg_text(leg: dict[str, Any]) -> str:
         )
     ]
     if leg.get("roster"):
-        rows = [_money(r, "daily_allowance_cents", "allowance_total_cents") for r in leg["roster"]]
+        rows = [
+            money_suffix_row(r, "daily_allowance_cents", "allowance_total_cents")
+            for r in leg["roster"]
+        ]
         lines.append(
             table(
                 rows,
@@ -73,7 +69,7 @@ def _leg_text(leg: dict[str, Any]) -> str:
 
 
 def _freight_table(rows: list[dict[str, Any]]) -> str:
-    shown = [_money(r, "cost_cents") for r in rows]
+    shown = [money_suffix_row(r, "cost_cents") for r in rows]
     for row in shown:
         row["weight_kg"] = f"{int(row['weight_grams']) / 1000:.1f}"
     return table(
@@ -94,7 +90,7 @@ def _freight_table(rows: list[dict[str, Any]]) -> str:
 
 
 def _shipment_text(shipment: dict[str, Any]) -> str:
-    shown = _money(shipment, "cost_cents")
+    shown = money_suffix_row(shipment, "cost_cents")
     shown["weight_kg"] = f"{int(shipment['weight_grams']) / 1000:.1f}"
     lines = [
         key_values(
@@ -237,7 +233,7 @@ def _leg_list(ctx: Context, args: argparse.Namespace) -> Result:
     rows = touring.list_legs(
         ctx.conn, production_code=args.production, venue_code=args.venue, status=args.status
     )
-    shown = [_money(r, "total_cost_cents", "net_cents") for r in rows]
+    shown = [money_suffix_row(r, "total_cost_cents", "net_cents") for r in rows]
     text = table(
         shown,
         [
@@ -345,7 +341,7 @@ def _roster_add(ctx: Context, args: argparse.Namespace) -> Result:
         accommodation=args.accommodation,
         note=args.note,
     )
-    shown = _money(member, "daily_allowance_cents", "allowance_total_cents")
+    shown = money_suffix_row(member, "daily_allowance_cents", "allowance_total_cents")
     text = key_values(
         shown,
         [
@@ -368,7 +364,7 @@ def _roster_status(ctx: Context, args: argparse.Namespace) -> Result:
 
 def _roster_list(ctx: Context, args: argparse.Namespace) -> Result:
     rows = touring.list_roster(ctx.conn, args.leg)
-    shown = [_money(r, "daily_allowance_cents", "allowance_total_cents") for r in rows]
+    shown = [money_suffix_row(r, "daily_allowance_cents", "allowance_total_cents") for r in rows]
     text = table(
         shown,
         [
@@ -386,7 +382,7 @@ def _roster_list(ctx: Context, args: argparse.Namespace) -> Result:
 
 def _summary(ctx: Context, args: argparse.Namespace) -> Result:
     summary = touring.tour_summary(ctx.conn, args.production)
-    shown = _money(
+    shown = money_suffix_row(
         summary,
         "venue_fees_cents",
         "allowances_cents",
@@ -420,7 +416,7 @@ def _summary(ctx: Context, args: argparse.Namespace) -> Result:
         )
     ]
     if summary["legs"]:
-        rows = [_money(leg, "total_cost_cents", "net_cents") for leg in summary["legs"]]
+        rows = [money_suffix_row(leg, "total_cost_cents", "net_cents") for leg in summary["legs"]]
         lines.append(
             table(
                 rows,

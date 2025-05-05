@@ -183,7 +183,7 @@ def register(subparsers: Any) -> None:
     overdue = add_command(group, "overdue", "Overdue milestones", _overdue)
     overdue.add_argument("as_of")
 
-    add_command(group, "money", "Committed vs approved vs paid", _money)
+    add_command(group, "money", "Committed vs approved vs paid", _money_report)
 
     digest = add_command(group, "digest", "Commissioning digest", _digest)
     digest.add_argument("as_of")
@@ -598,7 +598,7 @@ def _overdue(ctx: Context, args: argparse.Namespace) -> Result:
     return Result(rows, text, exit_code=1 if rows else 0)
 
 
-def _money(ctx: Context, _args: argparse.Namespace) -> Result:
+def _money_report(ctx: Context, _args: argparse.Namespace) -> Result:
     data = commissioning.money_report(ctx.conn)
     shown = money_rows(
         data["by_commissioner"],

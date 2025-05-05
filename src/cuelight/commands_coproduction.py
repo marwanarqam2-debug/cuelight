@@ -8,20 +8,15 @@ from typing import Any
 from cuelight import coproduction
 from cuelight.cli_common import Context, Result, add_command, add_group
 from cuelight.errors import ValidationError
-from cuelight.render import table
+from cuelight.render import money_suffix_row, table
 from cuelight.validation import format_cents, parse_cents
-
-
-def _money(row: dict[str, Any], *fields: str) -> dict[str, Any]:
-    shown = dict(row)
-    for field in fields:
-        shown[field.removesuffix("_cents")] = format_cents(int(row[field]))
-    return shown
 
 
 def _deal_table(rows: list[dict[str, Any]]) -> str:
     shown = [
-        _money(r, "contributions_cents", "costs_cents", "revenues_cents", "pool_balance_cents")
+        money_suffix_row(
+            r, "contributions_cents", "costs_cents", "revenues_cents", "pool_balance_cents"
+        )
         for r in rows
     ]
     return table(
@@ -43,7 +38,7 @@ def _deal_table(rows: list[dict[str, Any]]) -> str:
 
 
 def _partner_table(rows: list[dict[str, Any]]) -> str:
-    shown = [_money(r, "contributions_cents") for r in rows]
+    shown = [money_suffix_row(r, "contributions_cents") for r in rows]
     return table(
         shown,
         [
@@ -57,7 +52,7 @@ def _partner_table(rows: list[dict[str, Any]]) -> str:
 
 
 def _entry_table(rows: list[dict[str, Any]]) -> str:
-    shown = [_money(r, "amount_cents") for r in rows]
+    shown = [money_suffix_row(r, "amount_cents") for r in rows]
     return table(
         shown,
         [
@@ -87,7 +82,7 @@ def _settlement_text(settlement: dict[str, Any]) -> str:
         return head
     shown = []
     for line in settlement["lines"]:
-        row = _money(
+        row = money_suffix_row(
             line,
             "contributions_cents",
             "cost_share_cents",

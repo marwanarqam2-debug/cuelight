@@ -51,10 +51,11 @@ import sqlite3
 from datetime import date
 from typing import Any
 
-from cuelight import audit
+from cuelight import audit, records
 from cuelight.db import mutate, row_dict, rows_list
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
+    bounded_cents,
     bounded_int,
     clean_code,
     clean_email,
@@ -132,18 +133,26 @@ _MAX_CENTS = 10_000_000_000
 _CHECKSUM_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
-def _money(value: int, field: str) -> int:
-    return bounded_int(value, field, minimum=0, maximum=_MAX_CENTS)
+_LIVE_CHECK_TABLES = frozenset(
+    {"archive_access_requests", "archive_conservation", "archive_digitisation", "archive_loans"}
+)
+_LIVE_CHECK_CONDITIONS = frozenset(
+    {
+        "status = 'approved'",
+        "status IN ('proposed', 'approved', 'in_progress')",
+        "status IN ('queued', 'in_progress')",
+        "status IN ('requested', 'approved', 'out')",
+    }
+)
+
+# Explicit allowlists for the SQL identifiers this
+# module interpolates (see cuelight.records).
+_LOOKUP_TABLES = frozenset({"archive_locations", "productions", "seasons", "venues"})
 
 
 def _lookup_id(conn: sqlite3.Connection, table: str, code: str, label: str) -> int:
-    """Resolve a code in an internal table name to its id."""
-    row = conn.execute(
-        f"SELECT id FROM {table} WHERE code = ?", (clean_code(code, f"{label} code"),)
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"{label} {code} does not exist", code=f"{label}_not_found")
-    return int(row["id"])
+    """Resolve a code in an allowlisted table to its id."""
+    return records.lookup_id(conn, table, code, label, allowed=_LOOKUP_TABLES)
 
 
 def _optional_id(conn: sqlite3.Connection, table: str, code: str | None, label: str) -> int | None:
@@ -382,8 +391,12 @@ def add_item(
     condition_grade = _choice(condition_grade, CONDITION_GRADES, "condition_grade")
     access_level = _choice(access_level, ACCESS_LEVELS, "access_level")
     acquired = parse_date(acquired_on, "acquired_on")
-    appraisal = _money(appraisal_cents, "appraisal_cents")
-    insurance = appraisal if insurance_cents is None else _money(insurance_cents, "insurance_cents")
+    appraisal = bounded_cents(appraisal_cents, "appraisal_cents", maximum=_MAX_CENTS)
+    insurance = (
+        appraisal
+        if insurance_cents is None
+        else bounded_cents(insurance_cents, "insurance_cents", maximum=_MAX_CENTS)
+    )
     donor = clean_text(donor_name, "donor_name", allow_empty=True)
     if source_kind in ("donation", "bequest") and not donor:
         raise ValidationError(f"a {source_kind} must name its donor", code="donor_required")
@@ -613,8 +626,12 @@ def appraise_item(
     appraised = _date_not_before(
         appraised_on, "appraised_on", str(item["acquired_on"]), "acquisition"
     )
-    value = _money(value_cents, "value_cents")
-    insurance = value if insurance_cents is None else _money(insurance_cents, "insurance_cents")
+    value = bounded_cents(value_cents, "value_cents", maximum=_MAX_CENTS)
+    insurance = (
+        value
+        if insurance_cents is None
+        else bounded_cents(insurance_cents, "insurance_cents", maximum=_MAX_CENTS)
+    )
     appraiser_name = clean_text(appraiser, "appraiser")
     with mutate(conn):
         cursor = conn.execute(
@@ -709,7 +726,7 @@ def propose_treatment(
     _require_held(item, "be treated")
     kind = _choice(kind, TREATMENT_KINDS, "kind")
     proposed = _date_not_before(proposed_on, "proposed_on", str(item["acquired_on"]), "acquisition")
-    estimate = _money(estimated_cost_cents, "estimated_cost_cents")
+    estimate = bounded_cents(estimated_cost_cents, "estimated_cost_cents", maximum=_MAX_CENTS)
     with mutate(conn):
         live = conn.execute(
             "SELECT id FROM archive_conservation WHERE item_id = ?"
@@ -869,7 +886,7 @@ def complete_treatment(
     completed = _date_not_before(
         completed_on, "completed_on", str(treatment["started_on"]), "the start"
     )
-    cost = _money(actual_cost_cents, "actual_cost_cents")
+    cost = bounded_cents(actual_cost_cents, "actual_cost_cents", maximum=_MAX_CENTS)
     with mutate(conn):
         conn.execute(
             "UPDATE archive_conservation SET status = 'completed',"
@@ -1002,7 +1019,7 @@ def request_loan(
     due = _date_not_before(due_on, "due_on", planned.isoformat(), "the planned out date")
     if (due - planned).days > MAX_LOAN_DAYS:
         raise ValidationError(f"a loan may run at most {MAX_LOAN_DAYS} days", code="loan_too_long")
-    fee = _money(fee_cents, "fee_cents")
+    fee = bounded_cents(fee_cents, "fee_cents", maximum=_MAX_CENTS)
     email = clean_email(contact_email) if contact_email.strip() else ""
     with mutate(conn):
         clash = conn.execute(
@@ -1102,7 +1119,7 @@ def approve_loan(
     request may have been approved into the same weeks meanwhile.
     """
     loan = _loan_transition(conn, loan_id, from_status=("requested",), action="be approved")
-    cover = _money(insurance_cents, "insurance_cents")
+    cover = bounded_cents(insurance_cents, "insurance_cents", maximum=_MAX_CENTS)
     reference = clean_text(
         insurance_reference, "insurance_reference", max_length=120, allow_empty=True
     )
@@ -1758,6 +1775,8 @@ def propose_deaccession(
     )
     with mutate(conn):
         for table, condition, label in live_checks:
+            records.require_identifier(table, _LIVE_CHECK_TABLES, "table")
+            records.require_identifier(condition, _LIVE_CHECK_CONDITIONS, "condition")
             live = conn.execute(
                 f"SELECT id FROM {table} WHERE item_id = ? AND {condition}",
                 (item["id"],),
@@ -1888,7 +1907,7 @@ def complete_deaccession(
             code="bad_transition",
         )
     method = _choice(method, DEACCESSION_METHODS, "method")
-    proceeds = _money(proceeds_cents, "proceeds_cents")
+    proceeds = bounded_cents(proceeds_cents, "proceeds_cents", maximum=_MAX_CENTS)
     recipient_name = clean_text(recipient, "recipient", allow_empty=True)
     if method == "sale" and proceeds <= 0:
         raise ValidationError("a sale must record its proceeds", code="proceeds_required")

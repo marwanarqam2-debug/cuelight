@@ -36,7 +36,13 @@ from typing import Any
 
 from cuelight import audit, boxoffice, people, productions
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import (
     apply_bp,
     bounded_int,
@@ -90,7 +96,7 @@ def _chair_view(conn: sqlite3.Connection, chair_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"orchestra chair #{chair_id} not found", code="chair_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["is_principal"] = bool(result["is_principal"])
     result["doubling"] = [d for d in str(result["doubling"]).split(",") if d]
     result["performance_cost_cents"] = (
@@ -376,7 +382,7 @@ def end_assignment(
             {"person": row["person_code"], "ends_on": end.isoformat()},
         )
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["ends_on"] = end.isoformat()
     result["status"] = "ended"
     return result
@@ -439,7 +445,7 @@ def _roster_view(conn: sqlite3.Connection, roster_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"roster #{roster_id} not found", code="roster_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     lines = conn.execute(
         """
         SELECT l.*, c.instrument, c.chair_no, c.is_principal,
@@ -743,7 +749,7 @@ def _part_view(conn: sqlite3.Connection, part_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"music part #{part_id} not found", code="part_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["available"] = (
         int(result["copies"]) - int(result["out_count"]) - int(result["lost_count"])
     )

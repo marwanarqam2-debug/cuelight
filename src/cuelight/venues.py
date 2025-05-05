@@ -22,7 +22,13 @@ from typing import Any
 
 from cuelight import audit
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import bounded_int, clean_code, clean_text
 from cuelight.validation import choice as _choice
 
@@ -39,7 +45,7 @@ def get_venue(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"venue {code} not found", code="venue_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -55,7 +61,7 @@ def get_stage(conn: sqlite3.Connection, venue_code: str, stage_code: str) -> dic
             f"stage {stage_code} not found at venue {venue_code}", code="stage_not_found"
         )
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["venue_code"] = venue["code"]
     return result
 
@@ -75,7 +81,7 @@ def get_section(
             code="section_not_found",
         )
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["venue_code"] = venue_code.upper()
     result["stage_code"] = stage["code"]
     return result
@@ -456,7 +462,7 @@ def set_seat_status(
             f"seat {label} not found in section {section['code']}", code="seat_not_found"
         )
     seat = row_dict(row)
-    assert seat is not None
+    seat = require_not_none(seat, "seat")
     if seat["status"] == status:
         raise StateError(f"seat {label} is already {status}", code="no_change")
     if status == "available":
@@ -479,7 +485,7 @@ def set_seat_status(
         )
     updated = conn.execute("SELECT * FROM seats WHERE id = ?", (seat["id"],)).fetchone()
     result = row_dict(updated)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["section_code"] = section["code"]
     return result
 

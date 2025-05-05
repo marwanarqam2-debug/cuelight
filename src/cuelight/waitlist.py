@@ -38,7 +38,7 @@ from typing import Any
 
 from cuelight import audit, boxoffice, productions
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError
+from cuelight.errors import ConflictError, NotFoundError, StateError, require_not_none
 from cuelight.validation import (
     apply_bp,
     bounded_int,
@@ -180,7 +180,7 @@ def _return_view(conn: sqlite3.Connection, return_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"ticket return #{return_id} not found", code="return_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["seat_ref"] = f"{result['section_code']}:{result['seat_label']}"
     return result
 
@@ -212,7 +212,7 @@ def return_ticket(
     if ticket_row is None:
         raise NotFoundError(f"ticket #{ticket_id} not found", code="ticket_not_found")
     ticket = row_dict(ticket_row)
-    assert ticket is not None
+    ticket = require_not_none(ticket, "ticket")
     if ticket["status"] != "sold":
         raise StateError(
             f"ticket #{ticket_id} is {ticket['status']}; only a sold ticket can be returned",
@@ -355,7 +355,7 @@ def _entry_view(conn: sqlite3.Connection, entry_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"waitlist entry #{entry_id} not found", code="entry_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -509,7 +509,7 @@ def _offer_view(conn: sqlite3.Connection, offer_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"waitlist offer #{offer_id} not found", code="offer_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["returns"] = [
         _return_view(conn, int(r["return_id"]))
         for r in conn.execute(

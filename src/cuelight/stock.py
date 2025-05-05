@@ -38,7 +38,13 @@ from typing import Any
 
 from cuelight import audit, boxoffice, people, productions
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import (
     apply_bp,
     bounded_int,
@@ -87,7 +93,7 @@ def get_item(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"stock item {code} not found", code="item_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     assignment = conn.execute(
         "SELECT a.id, pr.code AS production_code, r.code AS role_code,"
         " p.code AS person_code, a.due_back_on FROM stock_assignments a"
@@ -390,7 +396,7 @@ def _assignment_view(conn: sqlite3.Connection, assignment_id: int) -> dict[str, 
     if row is None:
         raise NotFoundError(f"assignment #{assignment_id} not found", code="assignment_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -610,7 +616,7 @@ def _fitting_view(conn: sqlite3.Connection, fitting_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"fitting #{fitting_id} not found", code="fitting_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -832,7 +838,7 @@ def _care_view(conn: sqlite3.Connection, care_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"care event #{care_id} not found", code="care_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -1011,7 +1017,7 @@ def _checkout_view(conn: sqlite3.Connection, checkout_id: int) -> dict[str, Any]
     if row is None:
         raise NotFoundError(f"checkout #{checkout_id} not found", code="checkout_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -1042,7 +1048,7 @@ def checkin_item(
     if row is None:
         raise StateError(f"item {item['code']} is not checked out", code="not_checked_out")
     checkout = row_dict(row)
-    assert checkout is not None
+    checkout = require_not_none(checkout, "checkout")
     returned = parse_datetime(returned_at, "returned_at")
     if format_datetime(returned) < str(checkout["checked_out_at"]):
         raise ValidationError("returned_at is before checked_out_at", code="bad_date_range")

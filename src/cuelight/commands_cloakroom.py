@@ -209,7 +209,7 @@ def register(subparsers: Any) -> None:
     inventory = add_command(group, "inventory", "Lost-property inventory", _inventory)
     inventory.add_argument("as_of")
 
-    add_command(group, "money", "Fees and proceeds report", _money)
+    add_command(group, "money", "Fees and proceeds report", _money_report)
 
 
 def _point_add(ctx: Context, args: argparse.Namespace) -> Result:
@@ -444,7 +444,7 @@ def _inventory(ctx: Context, args: argparse.Namespace) -> Result:
     return Result(data, text, exit_code=1 if data["overdue_count"] else 0)
 
 
-def _money(ctx: Context, args: argparse.Namespace) -> Result:
+def _money_report(ctx: Context, args: argparse.Namespace) -> Result:
     data = cloakroom.money_report(ctx.conn)
     return Result(
         data,

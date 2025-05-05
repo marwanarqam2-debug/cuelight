@@ -37,7 +37,13 @@ from typing import Any
 
 from cuelight import audit, boxoffice, people
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import (
     bounded_int,
     clean_text,
@@ -116,7 +122,7 @@ def _shift_view(conn: sqlite3.Connection, shift_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"FOH shift {shift_id} not found", code="shift_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     planned = parse_datetime(str(result["ends_at"])) - parse_datetime(str(result["starts_at"]))
     result["planned_minutes"] = int(planned.total_seconds() // 60)
     result["shortfall"] = max(0, int(result["needed_count"]) - int(result["confirmed_count"]))
@@ -318,7 +324,7 @@ def _assignment_view(conn: sqlite3.Connection, assignment_id: int) -> dict[str, 
             f"FOH assignment {assignment_id} not found", code="assignment_not_found"
         )
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     planned = parse_datetime(str(result["ends_at"])) - parse_datetime(str(result["starts_at"]))
     result["planned_minutes"] = int(planned.total_seconds() // 60)
     return result

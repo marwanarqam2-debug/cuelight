@@ -42,10 +42,11 @@ from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from cuelight import audit, people, productions, venues
+from cuelight import audit, people, productions, records, venues
 from cuelight.db import mutate, row_dict
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
+    bounded_cents,
     bounded_int,
     clean_code,
     clean_text,
@@ -99,6 +100,34 @@ PROOF_INTERVAL_DAYS = 365
 INSPECTION_INTERVAL_DAYS = 182
 
 
+# Explicit allowlists for the SQL identifiers this
+# module interpolates (see cuelight.records).
+_CODE_TABLES = frozenset({"armourers", "armoury_stores", "blank_lots", "stage_weapons"})
+_LIST_FROM = frozenset(
+    {
+        "armourers",
+        "armoury_stores",
+        "blank_lots",
+        "stage_weapons",
+        "store_inspections",
+        "weapon_custody",
+        "weapon_incidents",
+        "weapon_maintenance",
+    }
+)
+_LIST_ORDERS = frozenset(
+    {
+        "code",
+        "expires_on, code",
+        "inspected_on DESC, id DESC",
+        "issued_at, id",
+        "occurred_at, id",
+        "performed_on DESC, id DESC",
+    }
+)
+_LIST_ID_COLUMNS = frozenset({"id"})
+
+
 def _list(
     conn: sqlite3.Connection,
     from_sql: str,
@@ -108,32 +137,31 @@ def _list(
     view: Callable[[int], dict[str, Any]],
     id_column: str = "id",
 ) -> list[dict[str, Any]]:
-    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-    rows = conn.execute(
-        f"SELECT {id_column} AS id FROM {from_sql} {where} ORDER BY {order}", params
+    """List through a view; identifiers allowlisted in records."""
+    return records.list_views(
+        conn,
+        from_sql,
+        clauses,
+        params,
+        order,
+        view,
+        allowed_from=_LIST_FROM,
+        allowed_orders=_LIST_ORDERS,
+        id_column=id_column,
+        allowed_id_columns=_LIST_ID_COLUMNS,
     )
-    return [view(int(row["id"])) for row in rows.fetchall()]
-
-
-def _money(value: int, field: str, *, minimum: int = 0) -> int:
-    return bounded_int(value, field, minimum=minimum, maximum=MAX_MONEY_CENTS)
 
 
 def _by_code(
     conn: sqlite3.Connection, table: str, code: str, label: str, field: str
 ) -> dict[str, Any]:
-    row = conn.execute(
-        f"SELECT * FROM {table} WHERE code = ?", (clean_code(code, field),)
-    ).fetchone()
-    view = row_dict(row)
-    if view is None:
-        raise NotFoundError(f"{label} {code} does not exist", code=f"{label}_not_found")
-    return view
+    """Fetch by code from an allowlisted table (see records)."""
+    return records.by_code(conn, table, code, label, allowed=_CODE_TABLES, field=field)
 
 
 def _check_unique(conn: sqlite3.Connection, table: str, code: str, label: str) -> None:
-    if conn.execute(f"SELECT id FROM {table} WHERE code = ?", (code,)).fetchone():
-        raise ConflictError(f"{label} {code} already exists", code=f"{label}_exists")
+    """Refuse a duplicate code in an allowlisted table."""
+    records.check_unique(conn, table, code, label, allowed=_CODE_TABLES)
 
 
 # ---------------------------------------------------------------------- stores
@@ -610,7 +638,7 @@ def register_weapon(
         proof_due = acquired + timedelta(days=PROOF_INTERVAL_DAYS)
     if acquired is not None and proof_due is not None and proof_due < acquired:
         raise ValidationError("proof_due_on precedes acquired_on", code="bad_range")
-    purchase = _money(purchase_cents, "purchase_cents")
+    purchase = bounded_cents(purchase_cents, "purchase_cents", maximum=MAX_MONEY_CENTS)
     with mutate(conn):
         _check_unique(conn, "stage_weapons", weapon_code, "weapon")
         if conn.execute(
@@ -881,7 +909,7 @@ def receive_lot(
     expires = parse_date(expires_on, "expires_on")
     if expires <= received:
         raise ValidationError("expires_on must follow received_on", code="bad_range")
-    unit_cost = _money(unit_cost_cents, "unit_cost_cents")
+    unit_cost = bounded_cents(unit_cost_cents, "unit_cost_cents", maximum=MAX_MONEY_CENTS)
     with mutate(conn):
         _check_unique(conn, "blank_lots", lot_code, "lot")
         cursor = conn.execute(
@@ -1586,7 +1614,7 @@ def record_maintenance(
             code="open_incidents",
         )
     day = parse_date(on, "on")
-    cost = _money(cost_cents, "cost_cents")
+    cost = bounded_cents(cost_cents, "cost_cents", maximum=MAX_MONEY_CENTS)
     # Only proof/inspection resets the proof clock; a service or repair
     # leaves the existing proof due date standing.
     next_due = day + timedelta(days=PROOF_INTERVAL_DAYS) if kind in PROOF_KINDS else None

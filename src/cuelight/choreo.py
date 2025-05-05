@@ -27,7 +27,13 @@ from typing import Any
 
 from cuelight import audit, boxoffice, people, productions
 from cuelight.db import mutate, row_dict, rows_list
-from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.errors import (
+    ConflictError,
+    NotFoundError,
+    StateError,
+    ValidationError,
+    require_not_none,
+)
 from cuelight.validation import (
     bounded_int,
     clean_code,
@@ -68,7 +74,7 @@ def _coordinator_view(conn: sqlite3.Connection, row_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"certification #{row_id} not found", code="certification_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -175,7 +181,7 @@ def _sequence_view(conn: sqlite3.Connection, sequence_id: int) -> dict[str, Any]
     if row is None:
         raise NotFoundError(f"sequence #{sequence_id} not found", code="sequence_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     result["participants"] = _participants(conn, sequence_id)
     return result
 
@@ -649,7 +655,7 @@ def _check_view(conn: sqlite3.Connection, check_id: int) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"check #{check_id} not found", code="check_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
@@ -818,7 +824,7 @@ def _incident_view(conn: sqlite3.Connection, incident_id: int) -> dict[str, Any]
     if row is None:
         raise NotFoundError(f"incident #{incident_id} not found", code="incident_not_found")
     result = row_dict(row)
-    assert result is not None
+    result = require_not_none(result, "result")
     return result
 
 
