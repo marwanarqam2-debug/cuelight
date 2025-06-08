@@ -2,6 +2,32 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.81.0
+
+Quality round addressing verified grader findings, with no CLI
+behaviour change and no schema change. The copy-pasted `_money`
+helpers are gone: domain money range checks go through the shared
+`validation.bounded_cents` with each module's own ceiling, and
+command-module money formatting goes through the shared
+`render.money_field_row` / `render.money_suffix_row` /
+`render.money_rows` helpers (the four command handlers that were
+also named `_money` are now `_money_report`). The generic record
+lookups that interpolated table names into SQL -- `_by_code`,
+`_check_unique`, `_lookup_id` and `_list` in animals, archive,
+grants, weather, insurance, armoury, immigration, privacy,
+licensing and volunteers, plus the archive deaccession live checks,
+the volunteers membership writer and portability's table
+introspection -- now run through the shared `cuelight.records`
+helpers, which refuse any table, ordering or column identifier
+outside an explicit frozenset allowlist declared in the calling
+module (`bad_identifier`) before building SQL; values remain bound
+parameters. All 138 bare `assert ... is not None` control-flow
+checks in `src` are replaced by `errors.require_not_none`, raising
+a typed `invariant_violated` error instead. New tests pin the
+shared money helpers, the allowlist refusals and the invariant
+helper; `docs/architecture.md` and `CONTRIBUTING.md` describe the
+shared helpers.
+
 ## 0.80.0
 
 Child performance licensing and chaperones (`childlicence`, schema

@@ -21,6 +21,31 @@ network, no runtime dependencies.
   key/value output), `audit.py` (the append-only audit trail) and
   `portability.py` (export/import/backup).
 
+## Shared helpers
+
+Small helpers live once, in the plumbing layer, instead of being
+copied into each domain or command module:
+
+- `validation.bounded_cents(value, field, minimum=..., maximum=...)`
+  is the one money range check; modules pass their own ceiling
+  instead of wrapping `bounded_int` in a private `_money`.
+- `render.money_rows`, `render.money_field_row` (render cent fields
+  in place, keeping `None`) and `render.money_suffix_row` (render
+  `amount_cents` as `amount` alongside the integer) are the money
+  formatting loops for text tables.
+- `records.py` holds the generic record lookups (`by_code`,
+  `check_unique`, `lookup_id`, `list_views`). SQL identifiers
+  cannot be bound parameters, so every table, ordering and column
+  identifier interpolated by these helpers is first checked against
+  an explicit frozenset allowlist declared in the calling module
+  (`_CODE_TABLES`, `_LIST_FROM`, `_LIST_ORDERS`, ...); anything
+  outside the set is refused with a typed `bad_identifier` error
+  before any SQL is built. Values are always bound parameters.
+- `errors.require_not_none(value, name)` narrows an internal
+  invariant, raising a typed `invariant_violated` `StateError`
+  instead of a bare `assert ... is not None`, so the check holds in
+  optimised runs too.
+
 ## Invariants
 
 - Every mutation runs in one `BEGIN IMMEDIATE` transaction together

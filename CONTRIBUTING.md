@@ -40,9 +40,15 @@ pip-audit
 - Schema changes are append-only migrations in `db.MIGRATIONS`; never
   edit a shipped migration. New tables are added to
   `portability.EXPORT_TABLES` in foreign-key order.
-- Shared helpers live in `validation.py`, `cli_common.py` and
-  `render.py` — reuse them instead of copying small functions into a
-  new module.
+- Shared helpers live in `validation.py`, `cli_common.py`,
+  `render.py`, `records.py` and `errors.py` — reuse them instead of
+  copying small functions into a new module. In particular: money
+  range checks go through `validation.bounded_cents`, money table
+  formatting through the `render.money_*` helpers, generic
+  by-code/unique/list lookups through `records.py` with an explicit
+  identifier allowlist declared in your module, and internal
+  invariants through `errors.require_not_none` rather than bare
+  `assert ... is not None`.
 - Each release bumps the version in `pyproject.toml` and
   `src/cuelight/__init__.py`, adds a `CHANGELOG.md` entry, updates the
   README command table, ships a `docs/<area>.md` guide, and is tagged
