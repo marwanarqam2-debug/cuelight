@@ -10379,6 +10379,116 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON child_assignments (production_id, starts_at);
         """,
     ),
+    (
+        80,
+        """
+        CREATE TABLE rf_licences (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            holder TEXT NOT NULL,
+            authority TEXT NOT NULL,
+            licence_number TEXT NOT NULL,
+            band_low_khz INTEGER NOT NULL
+                CHECK (band_low_khz BETWEEN 1000 AND 6000000),
+            band_high_khz INTEGER NOT NULL
+                CHECK (band_high_khz BETWEEN 1000 AND 6000000),
+            valid_from_on TEXT NOT NULL,
+            valid_to_on TEXT NOT NULL,
+            max_channels INTEGER NOT NULL
+                CHECK (max_channels BETWEEN 1 AND 512),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'suspended', 'revoked')),
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (band_high_khz > band_low_khz),
+            CHECK (valid_to_on >= valid_from_on),
+            UNIQUE (authority, licence_number)
+        );
+        CREATE INDEX idx_rf_licences_status
+            ON rf_licences (status, valid_to_on);
+        CREATE INDEX idx_rf_licences_band
+            ON rf_licences (band_low_khz, band_high_khz);
+
+        CREATE TABLE rf_channels (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            licence_id INTEGER NOT NULL REFERENCES rf_licences (id),
+            frequency_khz INTEGER NOT NULL
+                CHECK (frequency_khz BETWEEN 1000 AND 6000000),
+            label TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'planned'
+                CHECK (status IN ('planned', 'active', 'retired'))
+        );
+        CREATE INDEX idx_rf_channels_licence
+            ON rf_channels (licence_id, status, frequency_khz);
+
+        CREATE TABLE rf_devices (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('bodypack', 'handheld', 'iem', 'comms')),
+            serial TEXT NOT NULL UNIQUE,
+            battery_type TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'available'
+                CHECK (status IN ('available', 'in_service', 'faulty',
+                                  'retired')),
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_rf_devices_status
+            ON rf_devices (status, kind);
+
+        CREATE TABLE rf_assignments (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            device_id INTEGER NOT NULL REFERENCES rf_devices (id),
+            channel_id INTEGER NOT NULL REFERENCES rf_channels (id),
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            wearer TEXT NOT NULL,
+            role_label TEXT NOT NULL DEFAULT '',
+            starts_at TEXT NOT NULL,
+            ends_at TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'scheduled'
+                CHECK (status IN ('scheduled', 'completed', 'no_show',
+                                  'cancelled')),
+            cancel_reason TEXT NOT NULL DEFAULT '',
+            closed_at TEXT,
+            CHECK (ends_at > starts_at),
+            CHECK (status NOT IN ('completed', 'no_show')
+                   OR closed_at IS NOT NULL),
+            CHECK (status NOT IN ('scheduled', 'cancelled')
+                   OR closed_at IS NULL)
+        );
+        CREATE INDEX idx_rf_assignments_device
+            ON rf_assignments (device_id, status, starts_at);
+        CREATE INDEX idx_rf_assignments_channel
+            ON rf_assignments (channel_id, status, starts_at);
+        CREATE INDEX idx_rf_assignments_production
+            ON rf_assignments (production_id, status, starts_at);
+
+        CREATE TABLE rf_incidents (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            channel_id INTEGER NOT NULL REFERENCES rf_channels (id),
+            assignment_id INTEGER REFERENCES rf_assignments (id),
+            severity TEXT NOT NULL
+                CHECK (severity IN ('low', 'medium', 'high', 'critical')),
+            description TEXT NOT NULL,
+            reported_at TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'investigating', 'resolved')),
+            resolution TEXT NOT NULL DEFAULT '',
+            resolved_at TEXT,
+            CHECK (status <> 'resolved'
+                   OR (resolution <> '' AND resolved_at IS NOT NULL
+                       AND resolved_at >= reported_at)),
+            CHECK (status = 'resolved'
+                   OR (resolution = '' AND resolved_at IS NULL))
+        );
+        CREATE INDEX idx_rf_incidents_channel
+            ON rf_incidents (channel_id, status, reported_at);
+        CREATE INDEX idx_rf_incidents_status
+            ON rf_incidents (status, severity, reported_at);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
