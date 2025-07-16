@@ -2,6 +2,33 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.82.0
+
+Licensed spectrum and RF coordination (`rf`, schema 80): spectrum
+licences with holder, authority, band edges in kHz, a validity
+window and a simultaneous-channel cap, suspend/reactivate/revoke
+transitions, and band arithmetic (width, carriers that fit at the
+400 kHz coordination spacing, effective capacity). Channels are
+coordinated inside a band with the spacing floor enforced against
+every live carrier on the licence; planned/active/retired lifecycle,
+activation only under an active licence, retirement refused while
+scheduled assignments remain and freeing the spectrum afterwards.
+Devices (bodypack, handheld, IEM, comms) register by unique serial
+and walk available/in-service/faulty/retired. Assignments of a
+device on a channel to a wearer in a production enforce every rule
+with a typed refusal naming it: licence active and covering the
+whole window, channel active, device serviceable, no overlapping
+device, channel or wearer (within the production), no live carrier
+anywhere in the building inside the spacing floor, and the licence
+cap at the busiest overlapping moment; cancellation frees
+everything, completion and no-show close a call out. Interference
+incidents log against a channel and assignment and walk
+open/investigating/resolved with a written resolution. Reports cover
+licence expiries, a production's dated channel plan with spacing
+checks, per-licence utilisation against the cap, and a digest
+flagging expiring licences, unresolved incidents, faulty devices and
+assignments stranded on non-active licences.
+
 ## 0.81.0
 
 Quality round addressing verified grader findings, with no CLI

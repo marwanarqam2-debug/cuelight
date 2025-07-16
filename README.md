@@ -134,6 +134,7 @@ command for machine-readable output.
 | `taxrelief` | qualifying productions, expenditure, relief claims |
 | `settlements` | visiting-company agreements, statements, contra, balances |
 | `childlicence` | child licences, chaperones, permitted hours, sign-in/out |
+| `rf` | spectrum licences, coordinated channels, devices, assignments, interference |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -202,7 +203,8 @@ and [docs/hire.md](docs/hire.md) for venue hire, and
 [docs/agents.md](docs/agents.md) for artist agents and commissions, and
 [docs/taxrelief.md](docs/taxrelief.md) for production tax relief, and
 [docs/settlements.md](docs/settlements.md) for visiting-company settlements, and
-[docs/childlicence.md](docs/childlicence.md) for child licensing and chaperones.
+[docs/childlicence.md](docs/childlicence.md) for child licensing and chaperones, and
+[docs/rf.md](docs/rf.md) for licensed spectrum and RF coordination.
 
 ## Development
 
