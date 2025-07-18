@@ -10489,6 +10489,157 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON rf_incidents (status, severity, reported_at);
         """,
     ),
+    (
+        81,
+        """
+        CREATE TABLE contractor_companies (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            trade TEXT NOT NULL
+                CHECK (trade IN ('electrical', 'mechanical', 'building',
+                                 'rigging', 'scenic', 'cleaning',
+                                 'catering', 'security', 'other')),
+            contact_name TEXT NOT NULL DEFAULT '',
+            contact_email TEXT NOT NULL DEFAULT '',
+            contact_phone TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'approved'
+                CHECK (status IN ('approved', 'suspended', 'removed')),
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_contractor_companies_status
+            ON contractor_companies (status, trade);
+
+        CREATE TABLE contractor_documents (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            company_id INTEGER NOT NULL
+                REFERENCES contractor_companies (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('public_liability_insurance',
+                                'employers_liability', 'risk_assessment',
+                                'method_statement', 'licence')),
+            reference TEXT NOT NULL,
+            valid_from_on TEXT NOT NULL,
+            valid_to_on TEXT NOT NULL,
+            coverage_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (coverage_cents BETWEEN 0 AND 10000000000),
+            status TEXT NOT NULL DEFAULT 'current'
+                CHECK (status IN ('current', 'superseded')),
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (valid_to_on >= valid_from_on),
+            CHECK ((kind IN ('public_liability_insurance',
+                             'employers_liability')
+                    AND coverage_cents > 0)
+                   OR (kind NOT IN ('public_liability_insurance',
+                                    'employers_liability')
+                       AND coverage_cents = 0))
+        );
+        CREATE INDEX idx_contractor_documents_company
+            ON contractor_documents (company_id, kind, status);
+        CREATE INDEX idx_contractor_documents_expiry
+            ON contractor_documents (status, valid_to_on);
+
+        CREATE TABLE contractor_workers (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            company_id INTEGER NOT NULL
+                REFERENCES contractor_companies (id),
+            name TEXT NOT NULL,
+            role TEXT NOT NULL DEFAULT '',
+            card_number TEXT NOT NULL DEFAULT '',
+            card_expires_on TEXT,
+            induction_on TEXT,
+            induction_expires_on TEXT,
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'suspended', 'left')),
+            CHECK ((card_number = '' AND card_expires_on IS NULL)
+                   OR (card_number <> '' AND card_expires_on IS NOT NULL)),
+            CHECK ((induction_on IS NULL
+                    AND induction_expires_on IS NULL)
+                   OR (induction_on IS NOT NULL
+                       AND induction_expires_on IS NOT NULL
+                       AND induction_expires_on > induction_on))
+        );
+        CREATE INDEX idx_contractor_workers_company
+            ON contractor_workers (company_id, status, name);
+        CREATE INDEX idx_contractor_workers_induction
+            ON contractor_workers (status, induction_expires_on);
+
+        CREATE TABLE contractor_permits (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            company_id INTEGER NOT NULL
+                REFERENCES contractor_companies (id),
+            area TEXT NOT NULL,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('hot_works', 'working_at_height',
+                                'electrical', 'confined_space',
+                                'general')),
+            description TEXT NOT NULL,
+            starts_at TEXT NOT NULL,
+            ends_at TEXT NOT NULL,
+            isolations TEXT NOT NULL DEFAULT '',
+            precautions TEXT NOT NULL DEFAULT '',
+            fire_watch_minutes INTEGER NOT NULL DEFAULT 0
+                CHECK (fire_watch_minutes BETWEEN 0 AND 480),
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'issued', 'active',
+                                  'completed', 'cancelled', 'expired')),
+            issued_at TEXT,
+            issued_by TEXT NOT NULL DEFAULT '',
+            completed_at TEXT,
+            actual_ends_at TEXT,
+            cancel_reason TEXT NOT NULL DEFAULT '',
+            CHECK (ends_at > starts_at),
+            CHECK ((kind = 'hot_works' AND fire_watch_minutes >= 30)
+                   OR (kind <> 'hot_works' AND fire_watch_minutes = 0)),
+            CHECK (status IN ('draft', 'cancelled')
+                   OR issued_at IS NOT NULL),
+            CHECK (status <> 'completed'
+                   OR (completed_at IS NOT NULL
+                       AND actual_ends_at IS NOT NULL
+                       AND completed_at >= actual_ends_at)),
+            CHECK (status = 'completed'
+                   OR (completed_at IS NULL AND actual_ends_at IS NULL))
+        );
+        CREATE INDEX idx_contractor_permits_company
+            ON contractor_permits (company_id, status, starts_at);
+        CREATE INDEX idx_contractor_permits_area
+            ON contractor_permits (area, status, starts_at);
+        CREATE INDEX idx_contractor_permits_window
+            ON contractor_permits (status, starts_at, ends_at);
+
+        CREATE TABLE contractor_permit_workers (
+            id INTEGER PRIMARY KEY,
+            permit_id INTEGER NOT NULL
+                REFERENCES contractor_permits (id),
+            worker_id INTEGER NOT NULL
+                REFERENCES contractor_workers (id),
+            attendance TEXT NOT NULL DEFAULT 'named'
+                CHECK (attendance IN ('named', 'signed_in',
+                                      'signed_out', 'no_show')),
+            signed_in_at TEXT,
+            signed_out_at TEXT,
+            UNIQUE (permit_id, worker_id),
+            CHECK (attendance <> 'named'
+                   OR (signed_in_at IS NULL AND signed_out_at IS NULL)),
+            CHECK (attendance <> 'signed_in'
+                   OR (signed_in_at IS NOT NULL
+                       AND signed_out_at IS NULL)),
+            CHECK (attendance <> 'signed_out'
+                   OR (signed_in_at IS NOT NULL
+                       AND signed_out_at IS NOT NULL
+                       AND signed_out_at > signed_in_at)),
+            CHECK (attendance <> 'no_show'
+                   OR (signed_in_at IS NULL AND signed_out_at IS NULL))
+        );
+        CREATE INDEX idx_contractor_permit_workers_permit
+            ON contractor_permit_workers (permit_id, attendance);
+        CREATE INDEX idx_contractor_permit_workers_worker
+            ON contractor_permit_workers (worker_id, attendance);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
