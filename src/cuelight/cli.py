@@ -33,6 +33,7 @@ from cuelight import (
     commands_cloakroom,
     commands_commissioning,
     commands_concessions,
+    commands_contractors,
     commands_coproduction,
     commands_cover,
     commands_cues,
@@ -205,6 +206,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands_settlements.register(subparsers)
     commands_childlicence.register(subparsers)
     commands_rf.register(subparsers)
+    commands_contractors.register(subparsers)
     return parser
 
 
