@@ -321,7 +321,7 @@ def set_performance_status(
                 code="not_started",
             )
         if status == "cancelled":
-            refunded_total = _cancel_performance_tickets(conn, performance_id)
+            refunded_total = cancel_performance_tickets(conn, performance_id)
         conn.execute("UPDATE performances SET status = ? WHERE id = ?", (status, performance_id))
         audit.record(
             conn,
@@ -340,8 +340,18 @@ def set_performance_status(
     return result
 
 
-def _cancel_performance_tickets(conn: sqlite3.Connection, performance_id: int) -> int:
-    """Refund sold tickets in full and void holds; return cents refunded."""
+def cancel_performance_tickets(conn: sqlite3.Connection, performance_id: int) -> int:
+    """Refund a cancelled performance's tickets in full; return cents.
+
+    The shared cancellation primitive for every path that cancels a
+    performance (the box-office lifecycle and the weather decision
+    alike): sold tickets refund price less discount, holds void, open
+    orders cancel, and completed orders refund with the booking fee
+    returned once, because the house cancelled. The caller owns the
+    surrounding transaction (``db.mutate``), the performance's own
+    status change, and the audit row; this function only settles the
+    orders and tickets.
+    """
     total = 0
     orders = rows_list(
         conn.execute(

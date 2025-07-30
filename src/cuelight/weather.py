@@ -2049,7 +2049,7 @@ def decide(
                 (performance_id,),
             )
         elif decision == "cancel":
-            refunded = boxoffice._cancel_performance_tickets(conn, performance_id)
+            refunded = boxoffice.cancel_performance_tickets(conn, performance_id)
             conn.execute(
                 "UPDATE performances SET status = 'cancelled' WHERE id = ?",
                 (performance_id,),
