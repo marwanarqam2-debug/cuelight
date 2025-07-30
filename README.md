@@ -135,76 +135,80 @@ command for machine-readable output.
 | `settlements` | visiting-company agreements, statements, contra, balances |
 | `childlicence` | child licences, chaperones, permitted hours, sign-in/out |
 | `rf` | spectrum licences, coordinated channels, devices, assignments, interference |
+| `contractor` | contractor companies, compliance documents, workers, permits to work |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
-See [docs/venues.md](docs/venues.md) for the seating-plan rules and
-[docs/productions.md](docs/productions.md) for seasons and productions,
-[docs/people.md](docs/people.md) for contracts and casting, [docs/rehearsals.md](docs/rehearsals.md) for scheduling and attendance,
-[docs/boxoffice.md](docs/boxoffice.md) for sales, holds and refunds,
-[docs/stock.md](docs/stock.md) for props and costumes, and
-[docs/cues.md](docs/cues.md) for cue sheets,
-[docs/subscriptions.md](docs/subscriptions.md) for passes and memberships, and
-[docs/show.md](docs/show.md) for show reports and call sheets, and
-[docs/foh.md](docs/foh.md) for front-of-house staffing, and
-[docs/finance.md](docs/finance.md) for budgets and invoicing, and
-[docs/touring.md](docs/touring.md) for touring and freight, and
-[docs/portability.md](docs/portability.md) for export, import, backup,
-audit queries and the digest, and
-[docs/safety.md](docs/safety.md) for safety and compliance, and
-[docs/access.md](docs/access.md) for accessibility services, and
-[docs/education.md](docs/education.md) for education and outreach,
-and [docs/hire.md](docs/hire.md) for venue hire, and
-[docs/giving.md](docs/giving.md) for fundraising, and
-[docs/marketing.md](docs/marketing.md) for marketing, and
-[docs/pricing.md](docs/pricing.md) for dynamic pricing, and
-[docs/cover.md](docs/cover.md) for understudy and swing cover,
-[docs/waitlist.md](docs/waitlist.md) for ticket returns and the waitlist,
-[docs/choreo.md](docs/choreo.md) for choreography safety, and
-[docs/musichire.md](docs/musichire.md) for music hire agreements, and
-[docs/notes.md](docs/notes.md) for production notes, and
-[docs/rig.md](docs/rig.md) for the lighting rig and patch, and
-[docs/travel.md](docs/travel.md) for company travel and lodging, and
-[docs/groups.md](docs/groups.md) for group sales contracts, and
-[docs/patron.md](docs/patron.md) for patron services cases, and
-[docs/press.md](docs/press.md) for press nights and reviews, and
-[docs/dressing.md](docs/dressing.md) for dressing rooms,
-[docs/fx.md](docs/fx.md) for special effects, and
-[docs/sound.md](docs/sound.md) for sound and RF, and
-[docs/projection.md](docs/projection.md) for projection and video, and
-[docs/health.md](docs/health.md) for company health, and
-[docs/automation.md](docs/automation.md) for stage automation, and
-[docs/sustainability.md](docs/sustainability.md) for sustainability, and
-[docs/archive.md](docs/archive.md) for the production archive, and
-[docs/licensing.md](docs/licensing.md) for venue licensing, and
-[docs/insurance.md](docs/insurance.md) for insurance and claims, and
-[docs/volunteers.md](docs/volunteers.md) for the volunteer programme, and
-[docs/grants.md](docs/grants.md) for grants and funding agreements, and
-[docs/immigration.md](docs/immigration.md) for artist immigration, and
-[docs/privacy.md](docs/privacy.md) for privacy governance, and
-[docs/armoury.md](docs/armoury.md) for the stage armoury, and
-[docs/animals.md](docs/animals.md) for animal performers and welfare, and
-[docs/weather.md](docs/weather.md) for outdoor weather operations, and
-[docs/surtitles.md](docs/surtitles.md) for surtitles and captions, and
-[docs/cloakroom.md](docs/cloakroom.md) for cloakroom and lost property, and
-[docs/wigs.md](docs/wigs.md) for the wig, hair and makeup department, and
-[docs/merch.md](docs/merch.md) for merchandise and programme retail, and
-[docs/literary.md](docs/literary.md) for literary management and new writing, and
-[docs/hospitality.md](docs/hospitality.md) for corporate hospitality and premium packages, and
-[docs/sponsorship.md](docs/sponsorship.md) for corporate sponsorship, and
-[docs/festival.md](docs/festival.md) for festival programming and settlements, and
-[docs/commissioning.md](docs/commissioning.md) for new-work commissioning, and
-[docs/residency.md](docs/residency.md) for artist and company residencies, and
-[docs/governance.md](docs/governance.md) for charity and board governance, and
-[docs/parking.md](docs/parking.md) for venue car-park operations, and
-[docs/cashoffice.md](docs/cashoffice.md) for the box-office cash office, and
-[docs/security.md](docs/security.md) for venue security, and
-[docs/pyro.md](docs/pyro.md) for pyrotechnics and stage effects, and
-[docs/agents.md](docs/agents.md) for artist agents and commissions, and
-[docs/taxrelief.md](docs/taxrelief.md) for production tax relief, and
-[docs/settlements.md](docs/settlements.md) for visiting-company settlements, and
-[docs/childlicence.md](docs/childlicence.md) for child licensing and chaperones, and
-[docs/rf.md](docs/rf.md) for licensed spectrum and RF coordination.
+## Documentation
+
+- [docs/venues.md](docs/venues.md) — the seating-plan rules
+- [docs/productions.md](docs/productions.md) — seasons and productions
+- [docs/people.md](docs/people.md) — contracts and casting
+- [docs/rehearsals.md](docs/rehearsals.md) — scheduling and attendance
+- [docs/boxoffice.md](docs/boxoffice.md) — sales, holds and refunds
+- [docs/stock.md](docs/stock.md) — props and costumes
+- [docs/cues.md](docs/cues.md) — cue sheets
+- [docs/subscriptions.md](docs/subscriptions.md) — passes and memberships
+- [docs/show.md](docs/show.md) — show reports and call sheets
+- [docs/foh.md](docs/foh.md) — front-of-house staffing
+- [docs/finance.md](docs/finance.md) — budgets and invoicing
+- [docs/touring.md](docs/touring.md) — touring and freight
+- [docs/portability.md](docs/portability.md) — export, import, backup, audit queries and the digest
+- [docs/safety.md](docs/safety.md) — safety and compliance
+- [docs/access.md](docs/access.md) — accessibility services
+- [docs/education.md](docs/education.md) — education and outreach
+- [docs/hire.md](docs/hire.md) — venue hire
+- [docs/giving.md](docs/giving.md) — fundraising
+- [docs/marketing.md](docs/marketing.md) — marketing
+- [docs/pricing.md](docs/pricing.md) — dynamic pricing
+- [docs/cover.md](docs/cover.md) — understudy and swing cover
+- [docs/waitlist.md](docs/waitlist.md) — ticket returns and the waitlist
+- [docs/choreo.md](docs/choreo.md) — choreography safety
+- [docs/musichire.md](docs/musichire.md) — music hire agreements
+- [docs/notes.md](docs/notes.md) — production notes
+- [docs/rig.md](docs/rig.md) — the lighting rig and patch
+- [docs/travel.md](docs/travel.md) — company travel and lodging
+- [docs/groups.md](docs/groups.md) — group sales contracts
+- [docs/patron.md](docs/patron.md) — patron services cases
+- [docs/press.md](docs/press.md) — press nights and reviews
+- [docs/dressing.md](docs/dressing.md) — dressing rooms
+- [docs/fx.md](docs/fx.md) — special effects
+- [docs/sound.md](docs/sound.md) — sound and RF
+- [docs/projection.md](docs/projection.md) — projection and video
+- [docs/health.md](docs/health.md) — company health
+- [docs/automation.md](docs/automation.md) — stage automation
+- [docs/sustainability.md](docs/sustainability.md) — sustainability
+- [docs/archive.md](docs/archive.md) — the production archive
+- [docs/licensing.md](docs/licensing.md) — venue licensing
+- [docs/insurance.md](docs/insurance.md) — insurance and claims
+- [docs/volunteers.md](docs/volunteers.md) — the volunteer programme
+- [docs/grants.md](docs/grants.md) — grants and funding agreements
+- [docs/immigration.md](docs/immigration.md) — artist immigration
+- [docs/privacy.md](docs/privacy.md) — privacy governance
+- [docs/armoury.md](docs/armoury.md) — the stage armoury
+- [docs/animals.md](docs/animals.md) — animal performers and welfare
+- [docs/weather.md](docs/weather.md) — outdoor weather operations
+- [docs/surtitles.md](docs/surtitles.md) — surtitles and captions
+- [docs/cloakroom.md](docs/cloakroom.md) — cloakroom and lost property
+- [docs/wigs.md](docs/wigs.md) — the wig, hair and makeup department
+- [docs/merch.md](docs/merch.md) — merchandise and programme retail
+- [docs/literary.md](docs/literary.md) — literary management and new writing
+- [docs/hospitality.md](docs/hospitality.md) — corporate hospitality and premium packages
+- [docs/sponsorship.md](docs/sponsorship.md) — corporate sponsorship
+- [docs/festival.md](docs/festival.md) — festival programming and settlements
+- [docs/commissioning.md](docs/commissioning.md) — new-work commissioning
+- [docs/residency.md](docs/residency.md) — artist and company residencies
+- [docs/governance.md](docs/governance.md) — charity and board governance
+- [docs/parking.md](docs/parking.md) — venue car-park operations
+- [docs/cashoffice.md](docs/cashoffice.md) — the box-office cash office
+- [docs/security.md](docs/security.md) — venue security
+- [docs/pyro.md](docs/pyro.md) — pyrotechnics and stage effects
+- [docs/agents.md](docs/agents.md) — artist agents and commissions
+- [docs/taxrelief.md](docs/taxrelief.md) — production tax relief
+- [docs/settlements.md](docs/settlements.md) — visiting-company settlements
+- [docs/childlicence.md](docs/childlicence.md) — child licensing and chaperones
+- [docs/rf.md](docs/rf.md) — licensed spectrum and RF coordination
+- [docs/contractors.md](docs/contractors.md) — contractors and permit-to-work
 
 ## Development
 
