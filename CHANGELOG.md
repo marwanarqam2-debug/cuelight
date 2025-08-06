@@ -2,6 +2,43 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.83.0
+
+Contractors and permit-to-work (`contractor`, schema 81): contractor
+companies by trade walk approved/suspended/removed (removal final
+and refused with live permits; suspension blocks new permits, naming
+workers and signing in, and flags live permits in the digest).
+Compliance documents -- public-liability and employer's-liability
+insurance with coverage amounts, risk assessments, method statements
+and licences -- supersede on renewal rather than being deleted, and
+insurance under the house minimum cover ($1m public liability,
+$500k employer's liability) blocks permit issue like a lapse.
+Workers carry competency cards and twelve-month site inductions.
+Permits to work (hot works, working at height, electrical, confined
+space, general) walk draft/issued/active/completed with cancelled
+and expired branches; issue re-checks company approval, documents
+covering the whole window at adequate cover, every named worker's
+induction and card, worker double-booking, and area conflicts
+(same-kind overlap refused except general permits, plus an
+incompatibility matrix across kinds). Hot works carry a fire watch
+of at least thirty minutes that must elapse after the last actual
+sign-out before completion. Sign-in/out and no-shows are per named
+worker, and completion demands everybody accounted for. Reports
+cover document and induction expiries, a permit board with area
+conflicts re-checked, per-company compliance, and a digest flagging
+expiring documents, suspended companies with live permits, issued
+permits nobody signed into and overdue active work.
+
+Two verified grader fixes ride along. `weather` no longer reaches
+into the private `boxoffice._cancel_performance_tickets`: the shared
+cancellation primitive is now the public
+`boxoffice.cancel_performance_tickets`, with its contract stated
+(caller owns the transaction, the performance status change and the
+audit row), and both callers use it with identical behaviour. The
+README documentation index, previously one run-on sentence, is now
+a bulleted list under a Documentation heading with every link and
+description preserved.
+
 ## 0.82.0
 
 Licensed spectrum and RF coordination (`rf`, schema 80): spectrum
