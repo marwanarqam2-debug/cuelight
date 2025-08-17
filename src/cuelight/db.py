@@ -10640,6 +10640,125 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON contractor_permit_workers (worker_id, attendance);
         """,
     ),
+    (
+        82,
+        """
+        CREATE TABLE working_rules (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            turnaround_minutes INTEGER NOT NULL DEFAULT 660
+                CHECK (turnaround_minutes BETWEEN 0 AND 2880),
+            meal_after_minutes INTEGER NOT NULL DEFAULT 300
+                CHECK (meal_after_minutes BETWEEN 60 AND 960),
+            meal_break_minutes INTEGER NOT NULL DEFAULT 30
+                CHECK (meal_break_minutes BETWEEN 5 AND 240),
+            meal_penalty_cents INTEGER NOT NULL DEFAULT 2500
+                CHECK (meal_penalty_cents >= 0),
+            daily_contracted_minutes INTEGER NOT NULL DEFAULT 480
+                CHECK (daily_contracted_minutes BETWEEN 60 AND 1440),
+            weekly_contracted_minutes INTEGER NOT NULL DEFAULT 2400
+                CHECK (weekly_contracted_minutes BETWEEN 60 AND 10080),
+            overtime_multiplier_bp INTEGER NOT NULL DEFAULT 15000
+                CHECK (overtime_multiplier_bp BETWEEN 10000 AND 40000),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'retired')),
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (weekly_contracted_minutes >= daily_contracted_minutes)
+        );
+
+        CREATE TABLE call_terms (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            production_id INTEGER REFERENCES productions (id),
+            rule_id INTEGER NOT NULL REFERENCES working_rules (id),
+            hourly_rate_cents INTEGER NOT NULL
+                CHECK (hourly_rate_cents >= 0),
+            starts_on TEXT NOT NULL,
+            ends_on TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'ended')),
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (ends_on >= starts_on)
+        );
+        CREATE INDEX idx_call_terms_person
+            ON call_terms (person_id, status, starts_on, ends_on);
+        CREATE INDEX idx_call_terms_production
+            ON call_terms (production_id, status);
+
+        CREATE TABLE call_sheets (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            sheet_date TEXT NOT NULL,
+            title TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'issued', 'cancelled')),
+            revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+            issued_at TEXT,
+            cancel_reason TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (status <> 'issued' OR issued_at IS NOT NULL),
+            CHECK (status <> 'cancelled' OR cancel_reason <> '')
+        );
+        CREATE INDEX idx_call_sheets_production
+            ON call_sheets (production_id, sheet_date, status);
+        CREATE INDEX idx_call_sheets_date
+            ON call_sheets (sheet_date, status);
+
+        CREATE TABLE production_calls (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            sheet_id INTEGER NOT NULL REFERENCES call_sheets (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('rehearsal', 'performance', 'fitting',
+                                'travel', 'tech', 'other')),
+            starts_at TEXT NOT NULL,
+            ends_at TEXT NOT NULL,
+            location TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'scheduled'
+                CHECK (status IN ('scheduled', 'completed', 'cancelled',
+                                  'no_show')),
+            meal_break_minutes INTEGER NOT NULL DEFAULT 0
+                CHECK (meal_break_minutes BETWEEN 0 AND 480),
+            meal_break_starts_at TEXT,
+            turnaround_waiver_reason TEXT NOT NULL DEFAULT '',
+            cancel_reason TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (ends_at > starts_at),
+            CHECK (meal_break_minutes = 0
+                   OR meal_break_starts_at IS NOT NULL),
+            CHECK (meal_break_starts_at IS NULL
+                   OR (meal_break_starts_at >= starts_at
+                       AND meal_break_starts_at < ends_at)),
+            CHECK (status <> 'cancelled' OR cancel_reason <> '')
+        );
+        CREATE INDEX idx_production_calls_sheet
+            ON production_calls (sheet_id, status, starts_at);
+        CREATE INDEX idx_production_calls_person
+            ON production_calls (person_id, status, starts_at, ends_at);
+
+        CREATE TABLE call_acknowledgements (
+            id INTEGER PRIMARY KEY,
+            sheet_id INTEGER NOT NULL REFERENCES call_sheets (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            revision INTEGER NOT NULL CHECK (revision >= 1),
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'acknowledged')),
+            acknowledged_at TEXT,
+            UNIQUE (sheet_id, person_id, revision),
+            CHECK (status <> 'acknowledged'
+                   OR acknowledged_at IS NOT NULL),
+            CHECK (status <> 'pending' OR acknowledged_at IS NULL)
+        );
+        CREATE INDEX idx_call_acknowledgements_sheet
+            ON call_acknowledgements (sheet_id, revision, status);
+        CREATE INDEX idx_call_acknowledgements_person
+            ON call_acknowledgements (person_id, status);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
