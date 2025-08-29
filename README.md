@@ -136,6 +136,7 @@ command for machine-readable output.
 | `childlicence` | child licences, chaperones, permitted hours, sign-in/out |
 | `rf` | spectrum licences, coordinated channels, devices, assignments, interference |
 | `contractor` | contractor companies, compliance documents, workers, permits to work |
+| `callsheet` | call sheets, working rules, turnaround, meal penalties, overtime |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -209,6 +210,7 @@ command for machine-readable output.
 - [docs/childlicence.md](docs/childlicence.md) — child licensing and chaperones
 - [docs/rf.md](docs/rf.md) — licensed spectrum and RF coordination
 - [docs/contractors.md](docs/contractors.md) — contractors and permit-to-work
+- [docs/callsheet.md](docs/callsheet.md) — call sheets and working rules
 
 ## Development
 
