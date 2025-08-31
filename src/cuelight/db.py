@@ -10759,6 +10759,223 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON call_acknowledgements (person_id, status);
         """,
     ),
+    (
+        83,
+        """
+        CREATE TABLE makeup_ops_designs (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            role_id INTEGER REFERENCES roles (id),
+            character_name TEXT NOT NULL,
+            designer_person_id INTEGER REFERENCES people (id),
+            application_minutes INTEGER NOT NULL
+                CHECK (application_minutes BETWEEN 1 AND 480),
+            removal_minutes INTEGER NOT NULL DEFAULT 0
+                CHECK (removal_minutes BETWEEN 0 AND 480),
+            prosthetic INTEGER NOT NULL DEFAULT 0
+                CHECK (prosthetic IN (0, 1)),
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'approved', 'archived')),
+            approved_by TEXT NOT NULL DEFAULT '',
+            allergen_notes TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (status <> 'approved' OR approved_by <> '')
+        );
+        CREATE INDEX idx_makeup_ops_designs_production
+            ON makeup_ops_designs (production_id, status);
+
+        CREATE TABLE makeup_ops_products (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            category TEXT NOT NULL
+                CHECK (category IN ('foundation', 'powder', 'paint',
+                                    'adhesive', 'remover',
+                                    'prosthetic_material', 'single_use',
+                                    'other')),
+            unit TEXT NOT NULL DEFAULT 'unit',
+            requires_patch_test INTEGER NOT NULL DEFAULT 0
+                CHECK (requires_patch_test IN (0, 1)),
+            single_use INTEGER NOT NULL DEFAULT 0
+                CHECK (single_use IN (0, 1)),
+            reorder_level INTEGER NOT NULL DEFAULT 0
+                CHECK (reorder_level >= 0),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'discontinued')),
+            notes TEXT NOT NULL DEFAULT ''
+        );
+
+        CREATE TABLE makeup_ops_batches (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            product_id INTEGER NOT NULL REFERENCES makeup_ops_products (id),
+            lot TEXT NOT NULL,
+            received_on TEXT NOT NULL,
+            expires_on TEXT NOT NULL,
+            quantity_on_hand INTEGER NOT NULL DEFAULT 0
+                CHECK (quantity_on_hand >= 0),
+            unit_cost_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (unit_cost_cents >= 0),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'quarantined', 'discarded')),
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (expires_on >= received_on),
+            UNIQUE (product_id, lot)
+        );
+        CREATE INDEX idx_makeup_ops_batches_product
+            ON makeup_ops_batches (product_id, status, expires_on);
+        CREATE INDEX idx_makeup_ops_batches_expiry
+            ON makeup_ops_batches (status, expires_on);
+
+        CREATE TABLE makeup_ops_patch_tests (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            product_id INTEGER NOT NULL REFERENCES makeup_ops_products (id),
+            tested_on TEXT NOT NULL,
+            result TEXT NOT NULL CHECK (result IN ('pass', 'fail')),
+            valid_days INTEGER NOT NULL DEFAULT 180
+                CHECK (valid_days BETWEEN 1 AND 730),
+            expires_on TEXT NOT NULL,
+            tester TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (expires_on >= tested_on)
+        );
+        CREATE INDEX idx_makeup_ops_patch_tests_person
+            ON makeup_ops_patch_tests (person_id, product_id, tested_on);
+
+        CREATE TABLE makeup_ops_sessions (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            performance_id INTEGER REFERENCES performances (id),
+            design_id INTEGER REFERENCES makeup_ops_designs (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            artist_id INTEGER NOT NULL REFERENCES people (id),
+            chair TEXT NOT NULL,
+            starts_at TEXT NOT NULL,
+            ends_at TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'scheduled'
+                CHECK (status IN ('scheduled', 'in_progress', 'completed',
+                                  'cancelled', 'no_show')),
+            started_at TEXT,
+            completed_at TEXT,
+            cancel_reason TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (ends_at > starts_at),
+            CHECK (person_id <> artist_id),
+            CHECK (status <> 'cancelled' OR cancel_reason <> ''),
+            CHECK (status NOT IN ('in_progress', 'completed')
+                   OR started_at IS NOT NULL),
+            CHECK (status <> 'completed' OR completed_at IS NOT NULL)
+        );
+        CREATE INDEX idx_makeup_ops_sessions_production
+            ON makeup_ops_sessions (production_id, status, starts_at);
+        CREATE INDEX idx_makeup_ops_sessions_performance
+            ON makeup_ops_sessions (performance_id, starts_at);
+        CREATE INDEX idx_makeup_ops_sessions_artist
+            ON makeup_ops_sessions (artist_id, status, starts_at);
+        CREATE INDEX idx_makeup_ops_sessions_person
+            ON makeup_ops_sessions (person_id, status, starts_at);
+
+        CREATE TABLE makeup_ops_applications (
+            id INTEGER PRIMARY KEY,
+            session_id INTEGER NOT NULL REFERENCES makeup_ops_sessions (id),
+            product_id INTEGER NOT NULL REFERENCES makeup_ops_products (id),
+            batch_id INTEGER NOT NULL REFERENCES makeup_ops_batches (id),
+            quantity INTEGER NOT NULL CHECK (quantity >= 1),
+            returned_quantity INTEGER NOT NULL DEFAULT 0
+                CHECK (returned_quantity >= 0),
+            unit_cost_cents INTEGER NOT NULL CHECK (unit_cost_cents >= 0),
+            applied_at TEXT NOT NULL,
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (returned_quantity <= quantity)
+        );
+        CREATE INDEX idx_makeup_ops_applications_session
+            ON makeup_ops_applications (session_id);
+        CREATE INDEX idx_makeup_ops_applications_batch
+            ON makeup_ops_applications (batch_id);
+
+        CREATE TABLE makeup_ops_tools (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('brush', 'sponge', 'applicator', 'palette',
+                                'airbrush', 'other')),
+            single_use INTEGER NOT NULL DEFAULT 0
+                CHECK (single_use IN (0, 1)),
+            status TEXT NOT NULL DEFAULT 'clean'
+                CHECK (status IN ('clean', 'in_use', 'dirty', 'discarded',
+                                  'retired')),
+            last_cleaned_at TEXT,
+            uses INTEGER NOT NULL DEFAULT 0 CHECK (uses >= 0),
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_makeup_ops_tools_status ON makeup_ops_tools (status, kind);
+
+        CREATE TABLE makeup_ops_tool_checkouts (
+            id INTEGER PRIMARY KEY,
+            tool_id INTEGER NOT NULL REFERENCES makeup_ops_tools (id),
+            session_id INTEGER NOT NULL REFERENCES makeup_ops_sessions (id),
+            checked_out_at TEXT NOT NULL,
+            returned_at TEXT,
+            CHECK (returned_at IS NULL OR returned_at >= checked_out_at)
+        );
+        CREATE INDEX idx_makeup_ops_tool_checkouts_tool
+            ON makeup_ops_tool_checkouts (tool_id, returned_at);
+        CREATE INDEX idx_makeup_ops_tool_checkouts_session
+            ON makeup_ops_tool_checkouts (session_id, returned_at);
+
+        CREATE TABLE makeup_ops_cleaning_log (
+            id INTEGER PRIMARY KEY,
+            tool_id INTEGER NOT NULL REFERENCES makeup_ops_tools (id),
+            cleaned_at TEXT NOT NULL,
+            method TEXT NOT NULL,
+            result TEXT NOT NULL CHECK (result IN ('pass', 'fail')),
+            cleaned_by TEXT NOT NULL,
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_makeup_ops_cleaning_log_tool
+            ON makeup_ops_cleaning_log (tool_id, cleaned_at);
+
+        CREATE TABLE makeup_ops_quick_changes (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            performance_id INTEGER REFERENCES performances (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            from_label TEXT NOT NULL,
+            to_label TEXT NOT NULL,
+            starts_at TEXT NOT NULL,
+            available_seconds INTEGER NOT NULL
+                CHECK (available_seconds BETWEEN 1 AND 7200),
+            status TEXT NOT NULL DEFAULT 'planned'
+                CHECK (status IN ('planned', 'verified', 'cancelled')),
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_makeup_ops_quick_changes_production
+            ON makeup_ops_quick_changes (production_id, status, starts_at);
+        CREATE INDEX idx_makeup_ops_quick_changes_person
+            ON makeup_ops_quick_changes (person_id, status, starts_at);
+
+        CREATE TABLE makeup_ops_quick_change_steps (
+            id INTEGER PRIMARY KEY,
+            change_id INTEGER NOT NULL
+                REFERENCES makeup_ops_quick_changes (id),
+            sequence INTEGER NOT NULL CHECK (sequence >= 1),
+            description TEXT NOT NULL,
+            seconds INTEGER NOT NULL CHECK (seconds BETWEEN 1 AND 3600),
+            artist_id INTEGER REFERENCES people (id),
+            UNIQUE (change_id, sequence)
+        );
+        CREATE INDEX idx_makeup_ops_quick_change_steps_change
+            ON makeup_ops_quick_change_steps (change_id, sequence);
+        CREATE INDEX idx_makeup_ops_quick_change_steps_artist
+            ON makeup_ops_quick_change_steps (artist_id);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
