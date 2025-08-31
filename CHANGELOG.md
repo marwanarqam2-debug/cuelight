@@ -2,6 +2,32 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.84.0
+
+Call sheets and working rules (`callsheet`, schema 82): working-rules
+profiles carry turnaround (eleven hours by default), meal-break and
+meal-penalty terms, contracted day/week minutes and an overtime
+multiplier in basis points; terms bind a person, optionally for one
+production, to a profile and an hourly rate for a window, with
+same-scope overlaps refused. One live call sheet per production per
+date walks draft/issued/cancelled; calls (rehearsal, performance,
+fitting, travel, tech) refuse double-booking across every sheet and
+refuse unwaived turnaround breaches between working dates, while a
+written waiver records the call and flags the breach in reports.
+Issue re-checks overlaps and turnaround and opens a pending
+acknowledgement per person called; amending an issued sheet returns
+it to draft at the next revision and re-issuing opens fresh
+acknowledgements, the old revision's staying on record. Meal
+penalties accrue per started half hour of continuous work beyond
+the limit, short breaks and short gaps not resetting the clock.
+Weekly overtime is the greater of summed daily overtime and weekly
+excess, never double-counted, paid from the hourly rate in exact
+cents with meal penalties on top; people without terms are flagged
+with minutes but no invented money. Reports cover the day's sheet
+(with acknowledgement and contract cover), turnaround breaches, the
+weekly hours/overtime summary, and a digest of unacknowledged
+sheets and upcoming breaches.
+
 ## 0.83.0
 
 Contractors and permit-to-work (`contractor`, schema 81): contractor
