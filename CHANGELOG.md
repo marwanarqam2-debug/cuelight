@@ -2,6 +2,34 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.85.0
+
+Makeup and prosthetics (`makeup`, schema 83): designs per production
+and character (optionally a scripted role) walk draft/approved/
+archived, approval being a separation-of-duties step the designer
+cannot perform and only approved designs being bookable. Products
+carry batches by lot with expiry dates and unit costs; applying
+product in a running session deducts stock first-expiry, first-out
+across live batches, never expired or quarantined, refusing the
+whole application when usable stock falls short, with cost in exact
+cents per batch touched. Patch-gated products apply only to a person
+whose latest patch test is a pass inside its validity window -- a
+later fail overrides an earlier pass and an expired pass is no pass.
+Sessions book subject, artist and chair with each refused
+double-booking, optionally anchored to a performance they must end
+before curtain-up, and walk scheduled/in-progress/completed with
+cancelled and no-show branches. Tools walk clean/in-use/dirty/clean
+through the cleaning log (a failed clean leaves a tool dirty),
+single-use tools are discarded on return and single-use product can
+never be returned or reissued. Quick changes plot ordered timed
+steps against an available window; verification refuses step gaps,
+negative margins, and artists or subjects already committed to an
+overlapping verified change. Reports cover patch-test expiries and
+failures, stock expiry/low stock with shelf value, the makeup plot
+for one performance, and a digest. (Tables are prefixed
+`makeup_ops_` because the earlier wig department already owns the
+`makeup_designs`/`makeup_patch_tests` names.)
+
 ## 0.84.0
 
 Call sheets and working rules (`callsheet`, schema 82): working-rules
