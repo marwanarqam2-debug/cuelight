@@ -511,6 +511,17 @@ EXPORT_TABLES: tuple[str, ...] = (
     "makeup_ops_cleaning_log",
     "makeup_ops_quick_changes",
     "makeup_ops_quick_change_steps",
+    "intimacy_scenes",
+    "intimacy_participants",
+    "intimacy_boundaries",
+    "intimacy_steps",
+    "intimacy_rehearsals",
+    "intimacy_rehearsal_attendees",
+    "intimacy_riders",
+    "intimacy_garments",
+    "intimacy_garment_loans",
+    "intimacy_checkins",
+    "intimacy_incidents",
 )
 
 

@@ -10976,6 +10976,238 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON makeup_ops_quick_change_steps (artist_id);
         """,
     ),
+    (
+        84,
+        """
+        CREATE TABLE intimacy_scenes (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            title TEXT NOT NULL,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('kiss', 'embrace', 'simulated_sex', 'nudity',
+                                'intimate_violence', 'other')),
+            act_scene TEXT NOT NULL DEFAULT '',
+            coordinator_person_id INTEGER REFERENCES people (id),
+            nudity_level TEXT NOT NULL DEFAULT 'none'
+                CHECK (nudity_level IN ('none', 'partial', 'full')),
+            closed_rehearsal INTEGER NOT NULL DEFAULT 1
+                CHECK (closed_rehearsal IN (0, 1)),
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'assessed', 'choreographed',
+                                  'approved', 'retired')),
+            approved_by TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (status <> 'approved' OR approved_by <> '')
+        );
+        CREATE INDEX idx_intimacy_scenes_production
+            ON intimacy_scenes (production_id, status);
+        CREATE INDEX idx_intimacy_scenes_coordinator
+            ON intimacy_scenes (coordinator_person_id, status);
+        CREATE INDEX idx_intimacy_scenes_status
+            ON intimacy_scenes (status, kind);
+
+        CREATE TABLE intimacy_participants (
+            id INTEGER PRIMARY KEY,
+            scene_id INTEGER NOT NULL REFERENCES intimacy_scenes (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            role_name TEXT NOT NULL DEFAULT '',
+            consent_status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (consent_status IN ('pending', 'consented', 'declined',
+                                          'withdrawn')),
+            consent_on TEXT,
+            consent_valid_days INTEGER NOT NULL DEFAULT 180
+                CHECK (consent_valid_days BETWEEN 1 AND 730),
+            boundaries TEXT NOT NULL DEFAULT '',
+            understudy_person_id INTEGER REFERENCES people (id),
+            notes TEXT NOT NULL DEFAULT '',
+            UNIQUE (scene_id, person_id),
+            CHECK (understudy_person_id IS NULL
+                   OR person_id <> understudy_person_id),
+            CHECK (consent_status <> 'consented' OR consent_on IS NOT NULL)
+        );
+        CREATE INDEX idx_intimacy_participants_scene
+            ON intimacy_participants (scene_id, consent_status);
+        CREATE INDEX idx_intimacy_participants_person
+            ON intimacy_participants (person_id, consent_status);
+        CREATE INDEX idx_intimacy_participants_understudy
+            ON intimacy_participants (understudy_person_id);
+
+        CREATE TABLE intimacy_boundaries (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            category TEXT NOT NULL
+                CHECK (category IN ('kissing', 'touch_torso', 'touch_legs',
+                                    'touch_face', 'nudity', 'simulated_sex',
+                                    'language', 'other')),
+            level TEXT NOT NULL
+                CHECK (level IN ('allowed', 'ask_first', 'not_allowed')),
+            declared_on TEXT NOT NULL,
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_intimacy_boundaries_person_production
+            ON intimacy_boundaries (person_id, production_id, category, declared_on);
+        CREATE INDEX idx_intimacy_boundaries_production
+            ON intimacy_boundaries (production_id, category);
+
+        CREATE TABLE intimacy_steps (
+            id INTEGER PRIMARY KEY,
+            scene_id INTEGER NOT NULL REFERENCES intimacy_scenes (id),
+            sequence INTEGER NOT NULL CHECK (sequence >= 1),
+            description TEXT NOT NULL,
+            contact_category TEXT NOT NULL
+                CHECK (contact_category IN ('kissing', 'touch_torso', 'touch_legs',
+                                            'touch_face', 'nudity', 'simulated_sex',
+                                            'language', 'other')),
+            duration_seconds INTEGER NOT NULL
+                CHECK (duration_seconds BETWEEN 1 AND 3600),
+            consent_checkpoint INTEGER NOT NULL DEFAULT 0
+                CHECK (consent_checkpoint IN (0, 1)),
+            notes TEXT NOT NULL DEFAULT '',
+            UNIQUE (scene_id, sequence)
+        );
+        CREATE INDEX idx_intimacy_steps_scene
+            ON intimacy_steps (scene_id, sequence);
+
+        CREATE TABLE intimacy_rehearsals (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            scene_id INTEGER NOT NULL REFERENCES intimacy_scenes (id),
+            starts_at TEXT NOT NULL,
+            ends_at TEXT NOT NULL,
+            room TEXT NOT NULL,
+            closed INTEGER NOT NULL DEFAULT 1 CHECK (closed IN (0, 1)),
+            status TEXT NOT NULL DEFAULT 'scheduled'
+                CHECK (status IN ('scheduled', 'completed', 'cancelled')),
+            cancel_reason TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (ends_at > starts_at),
+            CHECK (status <> 'cancelled' OR cancel_reason <> '')
+        );
+        CREATE INDEX idx_intimacy_rehearsals_scene
+            ON intimacy_rehearsals (scene_id, status, starts_at);
+        CREATE INDEX idx_intimacy_rehearsals_room
+            ON intimacy_rehearsals (room, status, starts_at);
+        CREATE INDEX idx_intimacy_rehearsals_starts
+            ON intimacy_rehearsals (status, starts_at);
+
+        CREATE TABLE intimacy_rehearsal_attendees (
+            id INTEGER PRIMARY KEY,
+            rehearsal_id INTEGER NOT NULL REFERENCES intimacy_rehearsals (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            essential INTEGER NOT NULL DEFAULT 1 CHECK (essential IN (0, 1)),
+            notes TEXT NOT NULL DEFAULT '',
+            UNIQUE (rehearsal_id, person_id)
+        );
+        CREATE INDEX idx_intimacy_rehearsal_attendees_rehearsal
+            ON intimacy_rehearsal_attendees (rehearsal_id, essential);
+        CREATE INDEX idx_intimacy_rehearsal_attendees_person
+            ON intimacy_rehearsal_attendees (person_id);
+
+        CREATE TABLE intimacy_riders (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            version INTEGER NOT NULL CHECK (version >= 1),
+            terms TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'signed', 'superseded')),
+            signed_on TEXT,
+            notes TEXT NOT NULL DEFAULT '',
+            UNIQUE (production_id, person_id, version),
+            CHECK (status <> 'signed' OR signed_on IS NOT NULL)
+        );
+        CREATE INDEX idx_intimacy_riders_production_person
+            ON intimacy_riders (production_id, person_id, status, version);
+        CREATE INDEX idx_intimacy_riders_person
+            ON intimacy_riders (person_id, status);
+
+        CREATE TABLE intimacy_garments (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('modesty_garment', 'barrier', 'robe', 'other')),
+            size TEXT NOT NULL DEFAULT '',
+            quantity INTEGER NOT NULL CHECK (quantity >= 0),
+            unit_cost_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (unit_cost_cents >= 0),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'retired')),
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_intimacy_garments_kind
+            ON intimacy_garments (kind, status);
+
+        CREATE TABLE intimacy_garment_loans (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            garment_id INTEGER NOT NULL REFERENCES intimacy_garments (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            scene_id INTEGER REFERENCES intimacy_scenes (id),
+            quantity INTEGER NOT NULL CHECK (quantity >= 1),
+            loaned_at TEXT NOT NULL,
+            returned_at TEXT,
+            laundry_status TEXT NOT NULL DEFAULT 'out'
+                CHECK (laundry_status IN ('out', 'in_laundry', 'clean', 'lost')),
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (returned_at IS NULL OR returned_at >= loaned_at)
+        );
+        CREATE INDEX idx_intimacy_garment_loans_garment
+            ON intimacy_garment_loans (garment_id, laundry_status);
+        CREATE INDEX idx_intimacy_garment_loans_person
+            ON intimacy_garment_loans (person_id, laundry_status);
+        CREATE INDEX idx_intimacy_garment_loans_scene
+            ON intimacy_garment_loans (scene_id, laundry_status);
+        CREATE INDEX idx_intimacy_garment_loans_loaned
+            ON intimacy_garment_loans (laundry_status, loaned_at);
+
+        CREATE TABLE intimacy_checkins (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            scene_id INTEGER NOT NULL REFERENCES intimacy_scenes (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            performance_id INTEGER REFERENCES performances (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('pre_show', 'post_show', 'rehearsal')),
+            status TEXT NOT NULL
+                CHECK (status IN ('ok', 'concern', 'withdrawn')),
+            checked_at TEXT NOT NULL,
+            notes TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_intimacy_checkins_scene_person
+            ON intimacy_checkins (scene_id, person_id, checked_at);
+        CREATE INDEX idx_intimacy_checkins_performance
+            ON intimacy_checkins (performance_id, kind);
+        CREATE INDEX idx_intimacy_checkins_status
+            ON intimacy_checkins (status, checked_at);
+
+        CREATE TABLE intimacy_incidents (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            scene_id INTEGER NOT NULL REFERENCES intimacy_scenes (id),
+            reported_by_person_id INTEGER REFERENCES people (id),
+            reported_by TEXT NOT NULL,
+            severity TEXT NOT NULL
+                CHECK (severity IN ('low', 'medium', 'high', 'critical')),
+            description TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'under_review', 'resolved')),
+            resolution TEXT NOT NULL DEFAULT '',
+            resolved_by TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (status <> 'resolved'
+                   OR (resolution <> '' AND resolved_by <> ''))
+        );
+        CREATE INDEX idx_intimacy_incidents_scene
+            ON intimacy_incidents (scene_id, status, severity);
+        CREATE INDEX idx_intimacy_incidents_status
+            ON intimacy_incidents (status, severity);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
