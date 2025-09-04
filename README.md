@@ -137,6 +137,7 @@ command for machine-readable output.
 | `rf` | spectrum licences, coordinated channels, devices, assignments, interference |
 | `contractor` | contractor companies, compliance documents, workers, permits to work |
 | `callsheet` | call sheets, working rules, turnaround, meal penalties, overtime |
+| `makeup` | makeup/prosthetic designs, patch tests, sessions, tools, quick changes |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -211,6 +212,7 @@ command for machine-readable output.
 - [docs/rf.md](docs/rf.md) — licensed spectrum and RF coordination
 - [docs/contractors.md](docs/contractors.md) — contractors and permit-to-work
 - [docs/callsheet.md](docs/callsheet.md) — call sheets and working rules
+- [docs/makeup.md](docs/makeup.md) — makeup and prosthetics
 
 ## Development
 
