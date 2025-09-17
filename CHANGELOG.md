@@ -2,6 +2,32 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.86.0
+
+Intimacy coordination (`intimacy`, schema 84): scenes per production
+walk draft/assessed/choreographed/approved with no skipping,
+assessment needing a coordinator and a participant, choreography
+needing steps contiguous from 1, and approval running the full
+readiness gate — current consent for every participant, no step
+crossing a `not_allowed` boundary, a consent-checkpoint step for
+simulated-sex/nudity scenes, a signed rider per participant when
+there is nudity, no open incident and no outstanding concern
+check-in. The coordinator may never participate in their own scene.
+Consent is revocable and expires: withdrawal (direct or via a
+`withdrawn` check-in) and critical incidents drop an approved scene
+back to choreographed. Boundaries are latest-declaration-governs
+per person/production/category, with `ask_first` steps flagged as
+warnings. Riders are versioned and signing supersedes the previous
+signed rider. Closed rehearsals admit only participants,
+understudies, the coordinator and explicitly essential attendees,
+with room and coordinator double-booking refused. Modesty garments
+loan from counted stock (scene loans only to currently consented
+participants), return through laundry, and losses permanently
+reduce stock, all money in exact cents. Incidents block approval
+and are resolved only by someone other than the reporter. Reports
+cover readiness, consent expiries and a digest, exiting 1 while
+blockers or open critical incidents exist.
+
 ## 0.85.0
 
 Makeup and prosthetics (`makeup`, schema 83): designs per production
