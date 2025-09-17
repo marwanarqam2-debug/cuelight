@@ -11208,6 +11208,183 @@ MIGRATIONS: list[tuple[int, str]] = [
             ON intimacy_incidents (status, severity);
         """,
     ),
+    (
+        85,
+        """
+        CREATE TABLE puppets (
+                    id INTEGER PRIMARY KEY,
+                    code TEXT NOT NULL UNIQUE,
+                    name TEXT NOT NULL,
+                    kind TEXT NOT NULL
+                        CHECK (kind IN ('rod', 'hand', 'marionette', 'shadow',
+                                        'bunraku', 'tabletop', 'giant', 'other')),
+                    production_id INTEGER REFERENCES productions (id),
+                    builder_person_id INTEGER REFERENCES people (id),
+                    status TEXT NOT NULL DEFAULT 'in_build'
+                        CHECK (status IN ('in_build', 'ready', 'in_repair', 'retired')),
+                    operators_required INTEGER NOT NULL DEFAULT 1
+                        CHECK (operators_required BETWEEN 1 AND 10),
+                    weight_grams INTEGER NOT NULL DEFAULT 0 CHECK (weight_grams >= 0),
+                    value_cents INTEGER NOT NULL DEFAULT 0 CHECK (value_cents >= 0),
+                    inspection_interval_days INTEGER NOT NULL DEFAULT 90
+                        CHECK (inspection_interval_days BETWEEN 1 AND 730),
+                    last_inspected_on TEXT,
+                    notes TEXT NOT NULL DEFAULT ''
+                );
+                CREATE INDEX idx_puppets_production_status
+                    ON puppets (production_id, status);
+
+                CREATE TABLE puppet_operators (
+                    id INTEGER PRIMARY KEY,
+                    puppet_id INTEGER NOT NULL REFERENCES puppets (id),
+                    person_id INTEGER NOT NULL REFERENCES people (id),
+                    role TEXT NOT NULL DEFAULT 'lead'
+                        CHECK (role IN ('lead', 'assistant', 'voice')),
+                    trained_on TEXT,
+                    certified INTEGER NOT NULL DEFAULT 0 CHECK (certified IN (0, 1)),
+                    notes TEXT NOT NULL DEFAULT '',
+                    UNIQUE (puppet_id, person_id, role)
+                );
+                CREATE INDEX idx_puppet_operators_puppet
+                    ON puppet_operators (puppet_id, role, certified);
+                CREATE INDEX idx_puppet_operators_person
+                    ON puppet_operators (person_id, role, certified);
+
+                CREATE TABLE puppet_controls (
+                    id INTEGER PRIMARY KEY,
+                    puppet_id INTEGER NOT NULL REFERENCES puppets (id),
+                    name TEXT NOT NULL,
+                    kind TEXT NOT NULL
+                        CHECK (kind IN ('string', 'rod', 'trigger', 'cable',
+                                        'mouth', 'eye', 'other')),
+                    status TEXT NOT NULL DEFAULT 'ok'
+                        CHECK (status IN ('ok', 'worn', 'broken', 'replaced')),
+                    notes TEXT NOT NULL DEFAULT '',
+                    UNIQUE (puppet_id, name)
+                );
+                CREATE INDEX idx_puppet_controls_puppet
+                    ON puppet_controls (puppet_id, status);
+
+                CREATE TABLE puppet_assignments (
+                    id INTEGER PRIMARY KEY,
+                    code TEXT NOT NULL UNIQUE,
+                    puppet_id INTEGER NOT NULL REFERENCES puppets (id),
+                    performance_id INTEGER NOT NULL REFERENCES performances (id),
+                    lead_operator_person_id INTEGER REFERENCES people (id),
+                    status TEXT NOT NULL DEFAULT 'planned'
+                        CHECK (status IN ('planned', 'confirmed', 'cancelled',
+                                          'performed')),
+                    notes TEXT NOT NULL DEFAULT ''
+                );
+                CREATE INDEX idx_puppet_assignments_puppet_status
+                    ON puppet_assignments (puppet_id, status);
+                CREATE INDEX idx_puppet_assignments_performance
+                    ON puppet_assignments (performance_id, status);
+                CREATE INDEX idx_puppet_assignments_lead
+                    ON puppet_assignments (lead_operator_person_id, status);
+
+                CREATE TABLE puppet_maintenance (
+                    id INTEGER PRIMARY KEY,
+                    code TEXT NOT NULL UNIQUE,
+                    puppet_id INTEGER NOT NULL REFERENCES puppets (id),
+                    kind TEXT NOT NULL
+                        CHECK (kind IN ('repair', 'cleaning', 'stringing', 'repaint',
+                                        'inspection', 'mechanism')),
+                    status TEXT NOT NULL DEFAULT 'scheduled'
+                        CHECK (status IN ('scheduled', 'in_progress', 'done',
+                                          'cancelled')),
+                    technician_person_id INTEGER REFERENCES people (id),
+                    scheduled_on TEXT NOT NULL,
+                    started_on TEXT,
+                    completed_on TEXT,
+                    cost_cents INTEGER NOT NULL DEFAULT 0 CHECK (cost_cents >= 0),
+                    notes TEXT NOT NULL DEFAULT '',
+                    CHECK (completed_on IS NULL OR started_on IS NOT NULL),
+                    CHECK (status <> 'done' OR completed_on IS NOT NULL)
+                );
+                CREATE INDEX idx_puppet_maintenance_puppet
+                    ON puppet_maintenance (puppet_id, status, scheduled_on);
+
+                CREATE TABLE puppet_rehearsals (
+                    id INTEGER PRIMARY KEY,
+                    code TEXT NOT NULL UNIQUE,
+                    puppet_id INTEGER NOT NULL REFERENCES puppets (id),
+                    starts_at TEXT NOT NULL,
+                    ends_at TEXT NOT NULL,
+                    room TEXT NOT NULL,
+                    focus TEXT NOT NULL DEFAULT 'manipulation'
+                        CHECK (focus IN ('manipulation', 'voice', 'sync', 'fight',
+                                         'dance', 'other')),
+                    status TEXT NOT NULL DEFAULT 'scheduled'
+                        CHECK (status IN ('scheduled', 'completed', 'cancelled')),
+                    cancel_reason TEXT NOT NULL DEFAULT '',
+                    notes TEXT NOT NULL DEFAULT '',
+                    CHECK (ends_at > starts_at),
+                    CHECK (status <> 'cancelled' OR cancel_reason <> '')
+                );
+                CREATE INDEX idx_puppet_rehearsals_puppet
+                    ON puppet_rehearsals (puppet_id, starts_at);
+                CREATE INDEX idx_puppet_rehearsals_room
+                    ON puppet_rehearsals (room, status, starts_at);
+
+                CREATE TABLE puppet_rehearsal_attendees (
+                    id INTEGER PRIMARY KEY,
+                    rehearsal_id INTEGER NOT NULL REFERENCES puppet_rehearsals (id),
+                    person_id INTEGER NOT NULL REFERENCES people (id),
+                    notes TEXT NOT NULL DEFAULT '',
+                    UNIQUE (rehearsal_id, person_id)
+                );
+                CREATE INDEX idx_puppet_rehearsal_attendees_rehearsal
+                    ON puppet_rehearsal_attendees (rehearsal_id);
+                CREATE INDEX idx_puppet_rehearsal_attendees_person
+                    ON puppet_rehearsal_attendees (person_id);
+
+                CREATE TABLE puppet_damage (
+                    id INTEGER PRIMARY KEY,
+                    code TEXT NOT NULL UNIQUE,
+                    puppet_id INTEGER NOT NULL REFERENCES puppets (id),
+                    performance_id INTEGER REFERENCES performances (id),
+                    reported_by TEXT NOT NULL,
+                    severity TEXT NOT NULL
+                        CHECK (severity IN ('minor', 'major', 'critical')),
+                    description TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'open'
+                        CHECK (status IN ('open', 'in_repair', 'repaired',
+                                          'written_off')),
+                    repair_cost_cents INTEGER NOT NULL DEFAULT 0
+                        CHECK (repair_cost_cents >= 0),
+                    resolved_on TEXT,
+                    notes TEXT NOT NULL DEFAULT '',
+                    CHECK (status NOT IN ('repaired', 'written_off')
+                           OR resolved_on IS NOT NULL)
+                );
+                CREATE INDEX idx_puppet_damage_puppet_status
+                    ON puppet_damage (puppet_id, status, severity);
+
+                CREATE TABLE puppet_transport (
+                    id INTEGER PRIMARY KEY,
+                    code TEXT NOT NULL UNIQUE,
+                    puppet_id INTEGER NOT NULL REFERENCES puppets (id),
+                    from_location TEXT NOT NULL,
+                    to_location TEXT NOT NULL,
+                    crate_code TEXT NOT NULL DEFAULT '',
+                    departs_at TEXT NOT NULL,
+                    arrives_at TEXT NOT NULL,
+                    condition_out TEXT NOT NULL DEFAULT 'good'
+                        CHECK (condition_out IN ('good', 'worn', 'damaged')),
+                    condition_in TEXT
+                        CHECK (condition_in IS NULL
+                               OR condition_in IN ('good', 'worn', 'damaged')),
+                    status TEXT NOT NULL DEFAULT 'planned'
+                        CHECK (status IN ('planned', 'in_transit', 'arrived',
+                                          'cancelled')),
+                    notes TEXT NOT NULL DEFAULT '',
+                    CHECK (arrives_at >= departs_at)
+                );
+                CREATE INDEX idx_puppet_transport_puppet
+                    ON puppet_transport (puppet_id, status, departs_at);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]

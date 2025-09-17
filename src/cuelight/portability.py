@@ -522,6 +522,15 @@ EXPORT_TABLES: tuple[str, ...] = (
     "intimacy_garment_loans",
     "intimacy_checkins",
     "intimacy_incidents",
+    "puppets",
+    "puppet_operators",
+    "puppet_controls",
+    "puppet_assignments",
+    "puppet_maintenance",
+    "puppet_rehearsals",
+    "puppet_rehearsal_attendees",
+    "puppet_damage",
+    "puppet_transport",
 )
 
 
