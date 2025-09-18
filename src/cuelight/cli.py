@@ -74,6 +74,7 @@ from cuelight import (
     commands_privacy,
     commands_productions,
     commands_projection,
+    commands_puppetry,
     commands_pyro,
     commands_rehearsals,
     commands_residency,
@@ -213,6 +214,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands_callsheet.register(subparsers)
     commands_makeup.register(subparsers)
     commands_intimacy.register(subparsers)
+    commands_puppetry.register(subparsers)
     return parser
 
 
