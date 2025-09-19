@@ -2,6 +2,38 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.87.0
+
+
+Puppetry (`puppetry`, schema 85): puppets walk in-build/ready/
+in-repair/retired behind a ready gate -- enough distinct certified
+lead/assistant operators (a certified voice never counts, one
+person in two roles counts once), a certified lead, no broken
+controls, no open major/critical damage, and an inspection inside
+its interval. Operators are active people whose certification
+requires a training date; controls (strings, rods, triggers,
+mechanisms) block confirmation while broken and only warn while
+worn. Assignments bind a puppet to a performance window (curtain
+plus runtime, 120 minutes unadvertised) with puppet and lead
+refused double-booking; confirmation demands a ready puppet, a
+certified lead, current inspection and no overlapping transport.
+Maintenance walks scheduled/in-progress/done: starting a repair
+takes a ready puppet off stage, completing an inspection stamps
+the inspection date, and completing a repair returns the puppet to
+in-build (never straight to ready) once damage and other repairs
+clear, with completed costs accumulating per puppet and per kind
+in exact cents. Critical damage moves a puppet to in-repair at
+once and confirmed assignments are flagged rather than cancelled;
+major/critical repairs must record their cost and write-off
+retires the puppet. Rehearsals single-book puppet and room and
+admit only the puppet's operators or builder. Transport crates
+giant/marionette kinds, refuses departure across a confirmed
+performance, and arriving damaged auto-files a major damage report
+and sends the puppet to repair. Reports cover per-performance
+readiness blockers/warnings, inspection due/overdue, and a digest
+of fleet value, repair spend, open damage and diary risks, exiting
+1 when attention is needed.
+
 ## 0.86.0
 
 Intimacy coordination (`intimacy`, schema 84): scenes per production

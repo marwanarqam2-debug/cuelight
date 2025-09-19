@@ -139,6 +139,7 @@ command for machine-readable output.
 | `callsheet` | call sheets, working rules, turnaround, meal penalties, overtime |
 | `makeup` | makeup/prosthetic designs, patch tests, sessions, tools, quick changes |
 | `intimacy` | intimacy scenes, consent, boundaries, riders, closed rehearsals, garments |
+| `puppetry` | puppets, certified operators, controls, assignments, maintenance, damage, transport |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -215,6 +216,7 @@ command for machine-readable output.
 - [docs/callsheet.md](docs/callsheet.md) — call sheets and working rules
 - [docs/makeup.md](docs/makeup.md) — makeup and prosthetics
 - [docs/intimacy.md](docs/intimacy.md) — intimacy coordination
+- [docs/puppetry.md](docs/puppetry.md) — the puppetry department
 
 ## Development
 
