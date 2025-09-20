@@ -531,6 +531,16 @@ EXPORT_TABLES: tuple[str, ...] = (
     "puppet_rehearsal_attendees",
     "puppet_damage",
     "puppet_transport",
+    "laser_units",
+    "laser_operators",
+    "laser_shows",
+    "laser_cues",
+    "laser_zones",
+    "laser_measurements",
+    "laser_checks",
+    "laser_incidents",
+    "laser_maintenance",
+    "laser_hires",
 )
 
 

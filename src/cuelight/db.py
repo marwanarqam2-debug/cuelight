@@ -11385,6 +11385,225 @@ MIGRATIONS: list[tuple[int, str]] = [
                     ON puppet_transport (puppet_id, status, departs_at);
         """,
     ),
+    (
+        86,
+        """
+        CREATE TABLE laser_units (
+                            id INTEGER PRIMARY KEY,
+                            code TEXT NOT NULL UNIQUE,
+                            name TEXT NOT NULL,
+                            laser_class TEXT NOT NULL
+                                CHECK (laser_class IN ('3R', '3B', '4')),
+                            wavelength_nm INTEGER NOT NULL
+                                CHECK (wavelength_nm BETWEEN 380 AND 1400),
+                            max_power_mw INTEGER NOT NULL
+                                CHECK (max_power_mw BETWEEN 1 AND 100000),
+                            scan_capable INTEGER NOT NULL DEFAULT 1
+                                CHECK (scan_capable IN (0, 1)),
+                            status TEXT NOT NULL DEFAULT 'active'
+                                CHECK (status IN ('active', 'maintenance', 'retired')),
+                            purchase_cost_cents INTEGER NOT NULL DEFAULT 0
+                                CHECK (purchase_cost_cents >= 0),
+                            notes TEXT NOT NULL DEFAULT ''
+                        );
+                        CREATE INDEX idx_laser_units_status
+                            ON laser_units (status, laser_class);
+
+                        CREATE TABLE laser_operators (
+                            id INTEGER PRIMARY KEY,
+                            code TEXT NOT NULL UNIQUE,
+                            person_id INTEGER NOT NULL REFERENCES people (id),
+                            role TEXT NOT NULL DEFAULT 'operator'
+                                CHECK (role IN ('lso', 'operator')),
+                            certified_on TEXT NOT NULL,
+                            expires_on TEXT NOT NULL,
+                            status TEXT NOT NULL DEFAULT 'active'
+                                CHECK (status IN ('active', 'suspended', 'expired')),
+                            notes TEXT NOT NULL DEFAULT '',
+                            CHECK (expires_on > certified_on),
+                            UNIQUE (person_id, role)
+                        );
+                        CREATE INDEX idx_laser_operators_person
+                            ON laser_operators (person_id, role, status);
+                        CREATE INDEX idx_laser_operators_expiry
+                            ON laser_operators (status, expires_on);
+
+                        CREATE TABLE laser_shows (
+                            id INTEGER PRIMARY KEY,
+                            code TEXT NOT NULL UNIQUE,
+                            production_id INTEGER NOT NULL REFERENCES productions (id),
+                            title TEXT NOT NULL,
+                            status TEXT NOT NULL DEFAULT 'draft'
+                                CHECK (status IN ('draft', 'risk_assessed',
+                                                  'approved', 'retired')),
+                            lso_person_id INTEGER REFERENCES people (id),
+                            audience_scanning INTEGER NOT NULL DEFAULT 0
+                                CHECK (audience_scanning IN (0, 1)),
+                            approved_by TEXT NOT NULL DEFAULT '',
+                            notes TEXT NOT NULL DEFAULT '',
+                            CHECK (status <> 'approved' OR approved_by <> '')
+                        );
+                        CREATE INDEX idx_laser_shows_production_status
+                            ON laser_shows (production_id, status);
+                        CREATE INDEX idx_laser_shows_lso
+                            ON laser_shows (lso_person_id, status);
+
+                        CREATE TABLE laser_cues (
+                            id INTEGER PRIMARY KEY,
+                            show_id INTEGER NOT NULL REFERENCES laser_shows (id),
+                            unit_id INTEGER NOT NULL REFERENCES laser_units (id),
+                            sequence INTEGER NOT NULL CHECK (sequence >= 1),
+                            description TEXT NOT NULL,
+                            effect TEXT NOT NULL
+                                CHECK (effect IN ('beam', 'fan', 'tunnel',
+                                                  'liquid_sky', 'cone', 'other')),
+                            power_mw INTEGER NOT NULL CHECK (power_mw >= 1),
+                            scan_angle_deg INTEGER NOT NULL DEFAULT 30
+                                CHECK (scan_angle_deg BETWEEN 1 AND 180),
+                            dwell_ms INTEGER NOT NULL DEFAULT 0 CHECK (dwell_ms >= 0),
+                            target_zone TEXT NOT NULL DEFAULT 'stage'
+                                CHECK (target_zone IN ('stage', 'above_audience',
+                                                       'audience', 'other')),
+                            notes TEXT NOT NULL DEFAULT '',
+                            UNIQUE (show_id, sequence)
+                        );
+                        CREATE INDEX idx_laser_cues_show
+                            ON laser_cues (show_id, sequence);
+                        CREATE INDEX idx_laser_cues_unit
+                            ON laser_cues (unit_id, show_id);
+
+                        CREATE TABLE laser_zones (
+                            id INTEGER PRIMARY KEY,
+                            code TEXT NOT NULL UNIQUE,
+                            show_id INTEGER NOT NULL REFERENCES laser_shows (id),
+                            name TEXT NOT NULL,
+                            kind TEXT NOT NULL
+                                CHECK (kind IN ('audience', 'stage', 'performer',
+                                                'exclusion')),
+                            min_distance_m_x10 INTEGER NOT NULL DEFAULT 0
+                                CHECK (min_distance_m_x10 >= 0),
+                            notes TEXT NOT NULL DEFAULT ''
+                        );
+                        CREATE INDEX idx_laser_zones_show
+                            ON laser_zones (show_id, kind, min_distance_m_x10);
+
+                        CREATE TABLE laser_measurements (
+                            id INTEGER PRIMARY KEY,
+                            code TEXT NOT NULL UNIQUE,
+                            show_id INTEGER NOT NULL REFERENCES laser_shows (id),
+                            cue_id INTEGER REFERENCES laser_cues (id),
+                            zone_id INTEGER REFERENCES laser_zones (id),
+                            measured_on TEXT NOT NULL,
+                            measured_by TEXT NOT NULL,
+                            irradiance_uw_cm2 INTEGER NOT NULL
+                                CHECK (irradiance_uw_cm2 >= 0),
+                            limit_uw_cm2 INTEGER NOT NULL CHECK (limit_uw_cm2 >= 1),
+                            instrument TEXT NOT NULL DEFAULT '',
+                            notes TEXT NOT NULL DEFAULT ''
+                        );
+                        CREATE INDEX idx_laser_measurements_show
+                            ON laser_measurements (show_id, measured_on, id);
+                        CREATE INDEX idx_laser_measurements_cue
+                            ON laser_measurements (cue_id, measured_on, id);
+                        CREATE INDEX idx_laser_measurements_zone
+                            ON laser_measurements (zone_id, measured_on, id);
+
+                        CREATE TABLE laser_checks (
+                            id INTEGER PRIMARY KEY,
+                            code TEXT NOT NULL UNIQUE,
+                            show_id INTEGER NOT NULL REFERENCES laser_shows (id),
+                            performance_id INTEGER REFERENCES performances (id),
+                            kind TEXT NOT NULL
+                                CHECK (kind IN ('pre_show', 'alignment',
+                                                'scan_fail_test', 'interlock_test',
+                                                'e_stop_test')),
+                            result TEXT NOT NULL CHECK (result IN ('pass', 'fail')),
+                            checked_at TEXT NOT NULL,
+                            checked_by TEXT NOT NULL,
+                            notes TEXT NOT NULL DEFAULT ''
+                        );
+                        CREATE INDEX idx_laser_checks_show
+                            ON laser_checks (show_id, kind, checked_at, id);
+                        CREATE INDEX idx_laser_checks_performance
+                            ON laser_checks (performance_id, kind, checked_at, id);
+
+                        CREATE TABLE laser_incidents (
+                            id INTEGER PRIMARY KEY,
+                            code TEXT NOT NULL UNIQUE,
+                            show_id INTEGER REFERENCES laser_shows (id),
+                            unit_id INTEGER REFERENCES laser_units (id),
+                            reported_by TEXT NOT NULL,
+                            severity TEXT NOT NULL
+                                CHECK (severity IN ('low', 'medium', 'high',
+                                                    'critical')),
+                            description TEXT NOT NULL,
+                            status TEXT NOT NULL DEFAULT 'open'
+                                CHECK (status IN ('open', 'under_review', 'resolved')),
+                            resolution TEXT NOT NULL DEFAULT '',
+                            resolved_by TEXT NOT NULL DEFAULT '',
+                            notes TEXT NOT NULL DEFAULT '',
+                            CHECK (status <> 'resolved'
+                                   OR (resolution <> '' AND resolved_by <> ''))
+                        );
+                        CREATE INDEX idx_laser_incidents_show
+                            ON laser_incidents (show_id, status, severity);
+                        CREATE INDEX idx_laser_incidents_unit
+                            ON laser_incidents (unit_id, status, severity);
+                        CREATE INDEX idx_laser_incidents_status
+                            ON laser_incidents (status, severity);
+
+                        CREATE TABLE laser_maintenance (
+                            id INTEGER PRIMARY KEY,
+                            code TEXT NOT NULL UNIQUE,
+                            unit_id INTEGER NOT NULL REFERENCES laser_units (id),
+                            kind TEXT NOT NULL
+                                CHECK (kind IN ('alignment', 'optics_clean',
+                                                'scan_fail_calibration', 'repair',
+                                                'inspection')),
+                            status TEXT NOT NULL DEFAULT 'scheduled'
+                                CHECK (status IN ('scheduled', 'in_progress', 'done',
+                                                  'cancelled')),
+                            scheduled_on TEXT NOT NULL,
+                            completed_on TEXT,
+                            cost_cents INTEGER NOT NULL DEFAULT 0
+                                CHECK (cost_cents >= 0),
+                            technician TEXT NOT NULL DEFAULT '',
+                            notes TEXT NOT NULL DEFAULT '',
+                            CHECK (status <> 'done' OR completed_on IS NOT NULL)
+                        );
+                        CREATE INDEX idx_laser_maintenance_unit
+                            ON laser_maintenance (unit_id, status, scheduled_on);
+                        CREATE INDEX idx_laser_maintenance_kind
+                            ON laser_maintenance (kind, status, completed_on);
+
+                        CREATE TABLE laser_hires (
+                            id INTEGER PRIMARY KEY,
+                            code TEXT NOT NULL UNIQUE,
+                            unit_id INTEGER NOT NULL REFERENCES laser_units (id),
+                            hirer TEXT NOT NULL,
+                            starts_on TEXT NOT NULL,
+                            ends_on TEXT NOT NULL,
+                            fee_cents INTEGER NOT NULL DEFAULT 0
+                                CHECK (fee_cents >= 0),
+                            deposit_cents INTEGER NOT NULL DEFAULT 0
+                                CHECK (deposit_cents >= 0),
+                            status TEXT NOT NULL DEFAULT 'booked'
+                                CHECK (status IN ('booked', 'out', 'returned',
+                                                  'cancelled')),
+                            condition_out TEXT NOT NULL DEFAULT 'good'
+                                CHECK (condition_out IN ('good', 'worn', 'damaged')),
+                            condition_in TEXT
+                                CHECK (condition_in IS NULL
+                                       OR condition_in IN ('good', 'worn', 'damaged')),
+                            notes TEXT NOT NULL DEFAULT '',
+                            CHECK (ends_on >= starts_on)
+                        );
+                        CREATE INDEX idx_laser_hires_unit
+                            ON laser_hires (unit_id, status, starts_on, ends_on);
+                        CREATE INDEX idx_laser_hires_status
+                            ON laser_hires (status, ends_on);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
