@@ -2,6 +2,32 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.88.0
+
+Lasers (`lasers`, schema 86): units (class 3R/3B/4, wavelength,
+maximum power, NOHD under a stated house exposure model -- 1.0
+mrad divergence, 3 mm aperture, audience/performer limit 2500
+uW/cm2, stage 10000, exclusion zones pass only at zero) and
+people certified as LSO or operator for a window, suspension and
+expiry enforced at every gate. Shows walk draft/risk-assessed/
+approved behind a readiness gate -- current LSO, contiguous cue
+sequences on active units at or under maximum power, audience
+targeting only with scanning enabled and never static, computed
+audience irradiance under the limit at the nearest audience
+zone, a latest passing measurement per cue, no open incidents,
+scan-fail calibration inside 180 days -- with the approver never
+the LSO, approved shows frozen, and failing measurements,
+failing checks or critical incidents dropping approval at once.
+The five pre-show checks gate per-performance readiness.
+Maintenance takes units down for repair/alignment and returns
+them when the last job finishes, costs accumulating in exact
+cents; hires refuse overlap and damaged returns auto-file an
+incident and send the unit to maintenance. Reports cover the
+readiness gate with warnings, per-performance readiness,
+calibration due/overdue, and a digest of fleet value, spend,
+incidents, expiring certifications and hire risks, exiting 1
+when attention is needed.
+
 ## 0.87.0
 
 

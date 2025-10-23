@@ -140,6 +140,7 @@ command for machine-readable output.
 | `makeup` | makeup/prosthetic designs, patch tests, sessions, tools, quick changes |
 | `intimacy` | intimacy scenes, consent, boundaries, riders, closed rehearsals, garments |
 | `puppetry` | puppets, certified operators, controls, assignments, maintenance, damage, transport |
+| `lasers` | laser units, certified LSOs/operators, shows, cues, zones, measurements, checks, incidents, maintenance, hires |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -217,6 +218,7 @@ command for machine-readable output.
 - [docs/makeup.md](docs/makeup.md) — makeup and prosthetics
 - [docs/intimacy.md](docs/intimacy.md) — intimacy coordination
 - [docs/puppetry.md](docs/puppetry.md) — the puppetry department
+- [docs/lasers.md](docs/lasers.md) — laser effects safety and operation
 
 ## Development
 
