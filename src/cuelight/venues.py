@@ -450,30 +450,35 @@ def set_seat_status(
     seat_label: str,
     status: str,
 ) -> dict[str, Any]:
-    """Take a seat out of service, remove it, or return it to sale."""
+    """Take a seat out of service, remove it, or return it to sale.
+
+    The seat, stage and licensed-capacity reads all happen inside
+    the ``BEGIN IMMEDIATE`` transaction, so the capacity check and
+    the update it guards are atomic against concurrent writers.
+    """
     _choice(status, SEAT_STATUSES, "status")
-    section = get_section(conn, venue_code, stage_code, section_code)
     label = clean_text(seat_label, "seat_label", max_length=16).upper()
-    row = conn.execute(
-        "SELECT * FROM seats WHERE section_id = ? AND label = ?", (section["id"], label)
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(
-            f"seat {label} not found in section {section['code']}", code="seat_not_found"
-        )
-    seat = row_dict(row)
-    seat = require_not_none(seat, "seat")
-    if seat["status"] == status:
-        raise StateError(f"seat {label} is already {status}", code="no_change")
-    if status == "available":
-        stage = get_stage(conn, venue_code, stage_code)
-        licensed = int(stage["licensed_capacity"])
-        if licensed and stage_seat_count(conn, int(stage["id"])) + 1 > licensed:
-            raise ConflictError(
-                f"returning seat {label} would exceed the licensed capacity " f"of {licensed}",
-                code="over_licensed_capacity",
-            )
     with mutate(conn):
+        section = get_section(conn, venue_code, stage_code, section_code)
+        row = conn.execute(
+            "SELECT * FROM seats WHERE section_id = ? AND label = ?", (section["id"], label)
+        ).fetchone()
+        if row is None:
+            raise NotFoundError(
+                f"seat {label} not found in section {section['code']}", code="seat_not_found"
+            )
+        seat = row_dict(row)
+        seat = require_not_none(seat, "seat")
+        if seat["status"] == status:
+            raise StateError(f"seat {label} is already {status}", code="no_change")
+        if status == "available":
+            stage = get_stage(conn, venue_code, stage_code)
+            licensed = int(stage["licensed_capacity"])
+            if licensed and stage_seat_count(conn, int(stage["id"])) + 1 > licensed:
+                raise ConflictError(
+                    f"returning seat {label} would exceed the licensed capacity " f"of {licensed}",
+                    code="over_licensed_capacity",
+                )
         conn.execute("UPDATE seats SET status = ? WHERE id = ?", (status, seat["id"]))
         audit.record(
             conn,
