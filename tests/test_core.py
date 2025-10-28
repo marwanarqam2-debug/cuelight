@@ -140,3 +140,27 @@ def test_audit_trail(conn: sqlite3.Connection) -> None:
     filtered = audit.list_audit(conn, entity="venue", actor="Sam")
     assert len(filtered) == 2
     assert audit.list_audit(conn, actor="Nobody") == []
+
+
+def test_mutate_rolls_back_when_commit_fails(conn: sqlite3.Connection) -> None:
+    # A deferred foreign key only bites at COMMIT time. mutate()
+    # must attempt a ROLLBACK then, re-raise, and leave no open
+    # transaction (or partial row) behind.
+    from cuelight.db import mutate
+
+    conn.execute("CREATE TABLE commit_parent (id INTEGER PRIMARY KEY)")
+    conn.execute(
+        "CREATE TABLE commit_child ("
+        " id INTEGER PRIMARY KEY,"
+        " parent_id INTEGER REFERENCES commit_parent (id)"
+        " DEFERRABLE INITIALLY DEFERRED)"
+    )
+    with pytest.raises(sqlite3.IntegrityError), mutate(conn):
+        conn.execute("INSERT INTO commit_child (id, parent_id) VALUES (1, 999)")
+    assert not conn.in_transaction
+    assert conn.execute("SELECT COUNT(*) FROM commit_child").fetchone()[0] == 0
+    # The connection is usable for a fresh mutation afterwards.
+    with mutate(conn):
+        conn.execute("INSERT INTO commit_parent (id) VALUES (999)")
+        conn.execute("INSERT INTO commit_child (id, parent_id) VALUES (1, 999)")
+    assert conn.execute("SELECT COUNT(*) FROM commit_child").fetchone()[0] == 1

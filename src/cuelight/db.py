@@ -16,7 +16,7 @@ from __future__ import annotations
 import os
 import sqlite3
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
 
@@ -11699,14 +11699,25 @@ def migrate(conn: sqlite3.Connection) -> int:
 
 @contextmanager
 def mutate(conn: sqlite3.Connection) -> Iterator[None]:
-    """Run a mutation atomically under ``BEGIN IMMEDIATE``."""
+    """Run a mutation atomically under ``BEGIN IMMEDIATE``.
+
+    A failing ``COMMIT`` (for example a deferred foreign-key
+    violation surfacing only at commit time) attempts a
+    ``ROLLBACK`` before re-raising, so the connection is never
+    left holding an open transaction after the error.
+    """
     conn.execute("BEGIN IMMEDIATE")
     try:
         yield
     except BaseException:
         conn.execute("ROLLBACK")
         raise
-    conn.execute("COMMIT")
+    try:
+        conn.execute("COMMIT")
+    except BaseException:
+        with suppress(sqlite3.Error):
+            conn.execute("ROLLBACK")
+        raise
 
 
 def row_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
