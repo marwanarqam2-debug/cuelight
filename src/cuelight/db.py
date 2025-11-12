@@ -11604,6 +11604,310 @@ MIGRATIONS: list[tuple[int, str]] = [
                             ON laser_hires (status, ends_on);
         """,
     ),
+    (
+        87,
+        """
+        CREATE TABLE drone_units (
+                            id INTEGER PRIMARY KEY,
+                            code TEXT NOT NULL UNIQUE,
+                            name TEXT NOT NULL,
+                            serial TEXT NOT NULL UNIQUE,
+                            aircraft_class TEXT NOT NULL
+                                CHECK (aircraft_class IN ('micro', 'light',
+                                                          'medium', 'heavy')),
+                            max_takeoff_weight_g INTEGER NOT NULL
+                                CHECK (max_takeoff_weight_g BETWEEN 1 AND 150000),
+                            max_speed_kmh INTEGER NOT NULL
+                                CHECK (max_speed_kmh BETWEEN 1 AND 200),
+                            max_altitude_m INTEGER NOT NULL
+                                CHECK (max_altitude_m BETWEEN 1 AND 500),
+                            status TEXT NOT NULL DEFAULT 'active'
+                                CHECK (status IN ('active', 'maintenance',
+                                                  'retired')),
+                            flight_minutes INTEGER NOT NULL DEFAULT 0
+                                CHECK (flight_minutes >= 0),
+                            purchase_cost_cents INTEGER NOT NULL DEFAULT 0
+                                CHECK (purchase_cost_cents >= 0),
+                            notes TEXT NOT NULL DEFAULT ''
+                        );
+                        CREATE INDEX idx_drone_units_status
+                            ON drone_units (status, aircraft_class);
+
+                        CREATE TABLE drone_pilots (
+                            id INTEGER PRIMARY KEY,
+                            code TEXT NOT NULL UNIQUE,
+                            person_id INTEGER NOT NULL UNIQUE
+                                REFERENCES people (id),
+                            licence_class TEXT NOT NULL
+                                CHECK (licence_class IN ('micro', 'light',
+                                                         'medium', 'heavy')),
+                            licence_number TEXT NOT NULL DEFAULT '',
+                            certified_on TEXT NOT NULL,
+                            expires_on TEXT NOT NULL,
+                            status TEXT NOT NULL DEFAULT 'active'
+                                CHECK (status IN ('active', 'suspended',
+                                                  'expired')),
+                            flight_minutes INTEGER NOT NULL DEFAULT 0
+                                CHECK (flight_minutes >= 0),
+                            notes TEXT NOT NULL DEFAULT '',
+                            CHECK (expires_on > certified_on)
+                        );
+                        CREATE INDEX idx_drone_pilots_person
+                            ON drone_pilots (person_id, status);
+                        CREATE INDEX idx_drone_pilots_expiry
+                            ON drone_pilots (status, expires_on);
+
+                        CREATE TABLE drone_shows (
+                            id INTEGER PRIMARY KEY,
+                            code TEXT NOT NULL UNIQUE,
+                            production_id INTEGER NOT NULL
+                                REFERENCES productions (id),
+                            title TEXT NOT NULL,
+                            status TEXT NOT NULL DEFAULT 'draft'
+                                CHECK (status IN ('draft', 'risk_assessed',
+                                                  'approved', 'flown',
+                                                  'retired')),
+                            pic_person_id INTEGER REFERENCES people (id),
+                            approved_by TEXT NOT NULL DEFAULT '',
+                            flown_on TEXT,
+                            notes TEXT NOT NULL DEFAULT '',
+                            CHECK (status <> 'approved' OR approved_by <> ''),
+                            CHECK (status <> 'flown' OR flown_on IS NOT NULL)
+                        );
+                        CREATE INDEX idx_drone_shows_production_status
+                            ON drone_shows (production_id, status);
+                        CREATE INDEX idx_drone_shows_pic
+                            ON drone_shows (pic_person_id, status);
+
+                        CREATE TABLE drone_zones (
+                            id INTEGER PRIMARY KEY,
+                            code TEXT NOT NULL UNIQUE,
+                            show_id INTEGER NOT NULL
+                                REFERENCES drone_shows (id),
+                            name TEXT NOT NULL,
+                            kind TEXT NOT NULL
+                                CHECK (kind IN ('audience', 'performer',
+                                                'stage', 'exclusion')),
+                            max_altitude_m INTEGER NOT NULL DEFAULT 0
+                                CHECK (max_altitude_m BETWEEN 0 AND 500),
+                            min_audience_distance_m INTEGER NOT NULL DEFAULT 0
+                                CHECK (min_audience_distance_m
+                                       BETWEEN 0 AND 10000),
+                            notes TEXT NOT NULL DEFAULT '',
+                            CHECK (kind <> 'exclusion'
+                                   OR max_altitude_m = 0)
+                        );
+                        CREATE INDEX idx_drone_zones_show
+                            ON drone_zones (show_id, kind, max_altitude_m);
+
+                        CREATE TABLE drone_batteries (
+                            id INTEGER PRIMARY KEY,
+                            code TEXT NOT NULL UNIQUE,
+                            serial TEXT NOT NULL UNIQUE,
+                            cycles INTEGER NOT NULL DEFAULT 0
+                                CHECK (cycles BETWEEN 0 AND 100000),
+                            health_pct INTEGER NOT NULL DEFAULT 100
+                                CHECK (health_pct BETWEEN 0 AND 100),
+                            charge_pct INTEGER NOT NULL DEFAULT 100
+                                CHECK (charge_pct BETWEEN 0 AND 100),
+                            status TEXT NOT NULL DEFAULT 'available'
+                                CHECK (status IN ('available', 'charging',
+                                                  'quarantined', 'retired')),
+                            purchase_cost_cents INTEGER NOT NULL DEFAULT 0
+                                CHECK (purchase_cost_cents >= 0),
+                            notes TEXT NOT NULL DEFAULT ''
+                        );
+                        CREATE INDEX idx_drone_batteries_status
+                            ON drone_batteries (status, health_pct, charge_pct);
+
+                        CREATE TABLE drone_sorties (
+                            id INTEGER PRIMARY KEY,
+                            show_id INTEGER NOT NULL
+                                REFERENCES drone_shows (id),
+                            unit_id INTEGER NOT NULL
+                                REFERENCES drone_units (id),
+                            battery_id INTEGER NOT NULL
+                                REFERENCES drone_batteries (id),
+                            zone_id INTEGER NOT NULL
+                                REFERENCES drone_zones (id),
+                            sequence INTEGER NOT NULL CHECK (sequence >= 1),
+                            description TEXT NOT NULL,
+                            effect TEXT NOT NULL
+                                CHECK (effect IN ('formation', 'light_painting',
+                                                  'reveal', 'chase', 'finale',
+                                                  'other')),
+                            altitude_m INTEGER NOT NULL
+                                CHECK (altitude_m BETWEEN 1 AND 500),
+                            speed_kmh INTEGER NOT NULL
+                                CHECK (speed_kmh BETWEEN 1 AND 200),
+                            duration_minutes INTEGER NOT NULL
+                                CHECK (duration_minutes BETWEEN 1 AND 120),
+                            audience_distance_m INTEGER NOT NULL
+                                CHECK (audience_distance_m
+                                       BETWEEN 0 AND 10000),
+                            status TEXT NOT NULL DEFAULT 'planned'
+                                CHECK (status IN ('planned', 'flown',
+                                                  'cancelled')),
+                            flown_minutes INTEGER
+                                CHECK (flown_minutes IS NULL
+                                       OR flown_minutes >= 1),
+                            battery_drain_pct INTEGER
+                                CHECK (battery_drain_pct IS NULL
+                                       OR battery_drain_pct
+                                          BETWEEN 0 AND 100),
+                            flown_on TEXT,
+                            notes TEXT NOT NULL DEFAULT '',
+                            UNIQUE (show_id, sequence),
+                            CHECK (status <> 'flown'
+                                   OR (flown_minutes IS NOT NULL
+                                       AND battery_drain_pct IS NOT NULL
+                                       AND flown_on IS NOT NULL))
+                        );
+                        CREATE INDEX idx_drone_sorties_show
+                            ON drone_sorties (show_id, sequence);
+                        CREATE INDEX idx_drone_sorties_unit
+                            ON drone_sorties (unit_id, show_id, status);
+                        CREATE INDEX idx_drone_sorties_battery
+                            ON drone_sorties (battery_id, show_id, status);
+
+                        CREATE TABLE drone_weather (
+                            id INTEGER PRIMARY KEY,
+                            code TEXT NOT NULL UNIQUE,
+                            show_id INTEGER NOT NULL
+                                REFERENCES drone_shows (id),
+                            performance_id INTEGER
+                                REFERENCES performances (id),
+                            recorded_at TEXT NOT NULL,
+                            recorded_by TEXT NOT NULL,
+                            wind_kmh INTEGER NOT NULL
+                                CHECK (wind_kmh BETWEEN 0 AND 300),
+                            gust_kmh INTEGER NOT NULL
+                                CHECK (gust_kmh BETWEEN 0 AND 300),
+                            visibility_m INTEGER NOT NULL
+                                CHECK (visibility_m BETWEEN 0 AND 100000),
+                            temperature_c INTEGER
+                                CHECK (temperature_c IS NULL
+                                       OR temperature_c BETWEEN -60 AND 60),
+                            notes TEXT NOT NULL DEFAULT '',
+                            CHECK (gust_kmh >= wind_kmh)
+                        );
+                        CREATE INDEX idx_drone_weather_show
+                            ON drone_weather (show_id, recorded_at, id);
+                        CREATE INDEX idx_drone_weather_performance
+                            ON drone_weather (performance_id, recorded_at, id);
+
+                        CREATE TABLE drone_checks (
+                            id INTEGER PRIMARY KEY,
+                            code TEXT NOT NULL UNIQUE,
+                            show_id INTEGER NOT NULL
+                                REFERENCES drone_shows (id),
+                            performance_id INTEGER
+                                REFERENCES performances (id),
+                            kind TEXT NOT NULL
+                                CHECK (kind IN ('airframe', 'battery', 'gps',
+                                                'geofence', 'comms',
+                                                'failsafe')),
+                            result TEXT NOT NULL
+                                CHECK (result IN ('pass', 'fail')),
+                            checked_at TEXT NOT NULL,
+                            checked_by TEXT NOT NULL,
+                            notes TEXT NOT NULL DEFAULT ''
+                        );
+                        CREATE INDEX idx_drone_checks_show
+                            ON drone_checks (show_id, kind, checked_at, id);
+                        CREATE INDEX idx_drone_checks_performance
+                            ON drone_checks (performance_id, kind,
+                                             checked_at, id);
+
+                        CREATE TABLE drone_incidents (
+                            id INTEGER PRIMARY KEY,
+                            code TEXT NOT NULL UNIQUE,
+                            show_id INTEGER REFERENCES drone_shows (id),
+                            unit_id INTEGER REFERENCES drone_units (id),
+                            reported_by TEXT NOT NULL,
+                            severity TEXT NOT NULL
+                                CHECK (severity IN ('low', 'medium', 'high',
+                                                    'critical')),
+                            description TEXT NOT NULL,
+                            status TEXT NOT NULL DEFAULT 'open'
+                                CHECK (status IN ('open', 'under_review',
+                                                  'resolved')),
+                            resolution TEXT NOT NULL DEFAULT '',
+                            resolved_by TEXT NOT NULL DEFAULT '',
+                            notes TEXT NOT NULL DEFAULT '',
+                            CHECK (status <> 'resolved'
+                                   OR (resolution <> ''
+                                       AND resolved_by <> ''))
+                        );
+                        CREATE INDEX idx_drone_incidents_show
+                            ON drone_incidents (show_id, status, severity);
+                        CREATE INDEX idx_drone_incidents_unit
+                            ON drone_incidents (unit_id, status, severity);
+                        CREATE INDEX idx_drone_incidents_status
+                            ON drone_incidents (status, severity);
+
+                        CREATE TABLE drone_maintenance (
+                            id INTEGER PRIMARY KEY,
+                            code TEXT NOT NULL UNIQUE,
+                            unit_id INTEGER NOT NULL
+                                REFERENCES drone_units (id),
+                            kind TEXT NOT NULL
+                                CHECK (kind IN ('inspection', 'calibration',
+                                                'repair', 'motor_service',
+                                                'firmware')),
+                            status TEXT NOT NULL DEFAULT 'scheduled'
+                                CHECK (status IN ('scheduled', 'in_progress',
+                                                  'done', 'cancelled')),
+                            scheduled_on TEXT NOT NULL,
+                            completed_on TEXT,
+                            cost_cents INTEGER NOT NULL DEFAULT 0
+                                CHECK (cost_cents >= 0),
+                            technician TEXT NOT NULL DEFAULT '',
+                            notes TEXT NOT NULL DEFAULT '',
+                            CHECK (status <> 'done'
+                                   OR completed_on IS NOT NULL)
+                        );
+                        CREATE INDEX idx_drone_maintenance_unit
+                            ON drone_maintenance (unit_id, status,
+                                                  scheduled_on);
+                        CREATE INDEX idx_drone_maintenance_kind
+                            ON drone_maintenance (kind, status, completed_on);
+
+                        CREATE TABLE drone_hires (
+                            id INTEGER PRIMARY KEY,
+                            code TEXT NOT NULL UNIQUE,
+                            unit_id INTEGER NOT NULL
+                                REFERENCES drone_units (id),
+                            hirer TEXT NOT NULL,
+                            starts_on TEXT NOT NULL,
+                            ends_on TEXT NOT NULL,
+                            fee_cents INTEGER NOT NULL DEFAULT 0
+                                CHECK (fee_cents >= 0),
+                            deposit_cents INTEGER NOT NULL DEFAULT 0
+                                CHECK (deposit_cents >= 0),
+                            status TEXT NOT NULL DEFAULT 'booked'
+                                CHECK (status IN ('booked', 'out', 'returned',
+                                                  'cancelled')),
+                            condition_out TEXT NOT NULL DEFAULT 'good'
+                                CHECK (condition_out IN ('good', 'worn',
+                                                         'damaged')),
+                            condition_in TEXT
+                                CHECK (condition_in IS NULL
+                                       OR condition_in IN ('good', 'worn',
+                                                           'damaged')),
+                            returned_on TEXT,
+                            notes TEXT NOT NULL DEFAULT '',
+                            CHECK (ends_on >= starts_on),
+                            CHECK (status <> 'returned'
+                                   OR returned_on IS NOT NULL)
+                        );
+                        CREATE INDEX idx_drone_hires_unit
+                            ON drone_hires (unit_id, status, starts_on,
+                                            ends_on);
+                        CREATE INDEX idx_drone_hires_status
+                            ON drone_hires (status, ends_on);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
