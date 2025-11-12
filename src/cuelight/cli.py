@@ -41,6 +41,7 @@ from cuelight import (
     commands_data,
     commands_diary,
     commands_dressing,
+    commands_drones,
     commands_education,
     commands_festival,
     commands_finance,
@@ -217,6 +218,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands_intimacy.register(subparsers)
     commands_puppetry.register(subparsers)
     commands_lasers.register(subparsers)
+    commands_drones.register(subparsers)
     return parser
 
 
