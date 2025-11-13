@@ -2,6 +2,43 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.89.0
+
+- New `drones` command group for drone and aerial light-show
+  operations: aircraft units with unique serials and class/weight
+  bands (micro/light/medium/heavy), licensed pilots, battery
+  packs, flight-plan shows tied to productions, geofence zones,
+  sorties, weather records, pre-flight checks, incidents,
+  maintenance and hires, with a readiness gate, performance
+  readiness, inspection and battery reports, flight-time totals
+  and a digest.
+- House model stated in `docs/drones.md`: licence classes rank
+  micro < light < medium < heavy and the pilot in command must be
+  licensed for the heaviest aircraft class in the show; battery
+  drain is estimated per minute by class (plus a high-speed
+  surcharge) and every battery must land with 20% reserve, never
+  flying below 50% charge, 70% health or at 500 cycles; weather
+  minima (wind, gust, visibility) apply per aircraft class with
+  the latest record governing.
+- Shows walk `draft -> risk_assessed -> approved -> flown` (with
+  a retired branch): approval enforces the readiness gate and
+  refuses an approver who is the PIC, approved shows are frozen,
+  and a failing check or critical incident drops approval back to
+  `risk_assessed`. Sortie completion and marking a show flown log
+  the real cascade — aircraft and PIC flight minutes, battery
+  drain and cycles, battery retirement at its floors.
+- Maintenance takes units out of the sortie/hire pools for repair
+  and motor service, inspection/calibration runs on a 90-day
+  clock that blocks approval when overdue, and damaged hire
+  returns auto-file an incident and open a repair job. Money is
+  exact integer cents throughout.
+- Fixes from grade review: `venues.set_seat_status` now reads the
+  seat, stage and licensed capacity inside the `BEGIN IMMEDIATE`
+  transaction it updates under, and `db.mutate` attempts a
+  rollback when `COMMIT` itself fails (for example a deferred
+  foreign-key violation) before re-raising, leaving no open
+  transaction behind.
+
 ## 0.88.0
 
 Lasers (`lasers`, schema 86): units (class 3R/3B/4, wavelength,

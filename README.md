@@ -141,6 +141,7 @@ command for machine-readable output.
 | `intimacy` | intimacy scenes, consent, boundaries, riders, closed rehearsals, garments |
 | `puppetry` | puppets, certified operators, controls, assignments, maintenance, damage, transport |
 | `lasers` | laser units, certified LSOs/operators, shows, cues, zones, measurements, checks, incidents, maintenance, hires |
+| `drones` | drone units, licensed pilots, batteries, shows, geofence zones, sorties, weather, checks, incidents, maintenance, hires |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -219,6 +220,8 @@ command for machine-readable output.
 - [docs/intimacy.md](docs/intimacy.md) — intimacy coordination
 - [docs/puppetry.md](docs/puppetry.md) — the puppetry department
 - [docs/lasers.md](docs/lasers.md) — laser effects safety and operation
+
+- [docs/drones.md](docs/drones.md) — drone and aerial light-show operations
 
 ## Development
 
