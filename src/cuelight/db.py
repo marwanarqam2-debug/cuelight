@@ -11908,6 +11908,292 @@ MIGRATIONS: list[tuple[int, str]] = [
                             ON drone_hires (status, ends_on);
         """,
     ),
+    (
+        88,
+        """
+CREATE TABLE power_generators (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    kva_x10 INTEGER NOT NULL CHECK (kva_x10 BETWEEN 10 AND 100000),
+    fuel_type TEXT NOT NULL DEFAULT 'diesel'
+        CHECK (fuel_type IN ('diesel', 'petrol', 'hvo', 'gas')),
+    reserve_percent INTEGER NOT NULL DEFAULT 20
+        CHECK (reserve_percent BETWEEN 0 AND 90),
+    tank_litres_x10 INTEGER NOT NULL DEFAULT 0
+        CHECK (tank_litres_x10 >= 0),
+    fuel_litres_x10 INTEGER NOT NULL DEFAULT 0
+        CHECK (fuel_litres_x10 >= 0),
+    status TEXT NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active', 'maintenance', 'retired')),
+    purchase_cost_cents INTEGER NOT NULL DEFAULT 0
+        CHECK (purchase_cost_cents >= 0),
+    notes TEXT NOT NULL DEFAULT '',
+    CHECK (fuel_litres_x10 <= tank_litres_x10 OR tank_litres_x10 = 0)
+);
+CREATE INDEX idx_power_generators_status
+    ON power_generators (status, fuel_type);
+
+CREATE TABLE power_boards (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    generator_id INTEGER REFERENCES power_generators (id),
+    rating_amps INTEGER NOT NULL CHECK (rating_amps BETWEEN 1 AND 5000),
+    status TEXT NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active', 'maintenance', 'retired')),
+    purchase_cost_cents INTEGER NOT NULL DEFAULT 0
+        CHECK (purchase_cost_cents >= 0),
+    notes TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX idx_power_boards_generator
+    ON power_boards (generator_id, status);
+CREATE INDEX idx_power_boards_status ON power_boards (status);
+
+CREATE TABLE power_cables (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    length_m_x10 INTEGER NOT NULL CHECK (length_m_x10 BETWEEN 1 AND 100000),
+    cross_section_mm2_x10 INTEGER NOT NULL
+        CHECK (cross_section_mm2_x10 IN
+            (15, 25, 40, 60, 100, 160, 250, 350, 500, 700, 950, 1200)),
+    status TEXT NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active', 'maintenance', 'retired')),
+    purchase_cost_cents INTEGER NOT NULL DEFAULT 0
+        CHECK (purchase_cost_cents >= 0),
+    notes TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX idx_power_cables_status
+    ON power_cables (status, cross_section_mm2_x10);
+
+CREATE TABLE power_circuits (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    board_id INTEGER NOT NULL REFERENCES power_boards (id),
+    cable_id INTEGER REFERENCES power_cables (id),
+    name TEXT NOT NULL,
+    phase TEXT NOT NULL DEFAULT 'L1'
+        CHECK (phase IN ('L1', 'L2', 'L3', 'three_phase')),
+    breaker_amps INTEGER NOT NULL CHECK (breaker_amps BETWEEN 1 AND 5000),
+    notes TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX idx_power_circuits_board
+    ON power_circuits (board_id, phase, code);
+CREATE INDEX idx_power_circuits_cable ON power_circuits (cable_id);
+
+CREATE TABLE power_plans (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    production_id INTEGER NOT NULL REFERENCES productions (id),
+    title TEXT NOT NULL,
+    planner TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'draft'
+        CHECK (status IN ('draft', 'assessed', 'approved', 'retired')),
+    approved_by TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    CHECK (status <> 'approved' OR approved_by <> '')
+);
+CREATE INDEX idx_power_plans_production_status
+    ON power_plans (production_id, status);
+
+CREATE TABLE power_loads (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    plan_id INTEGER NOT NULL REFERENCES power_plans (id),
+    circuit_id INTEGER NOT NULL REFERENCES power_circuits (id),
+    performance_id INTEGER REFERENCES performances (id),
+    description TEXT NOT NULL,
+    watts INTEGER NOT NULL CHECK (watts BETWEEN 1 AND 10000000),
+    pf_x100 INTEGER NOT NULL DEFAULT 100 CHECK (pf_x100 BETWEEN 10 AND 100),
+    quantity INTEGER NOT NULL DEFAULT 1 CHECK (quantity BETWEEN 1 AND 10000),
+    priority TEXT NOT NULL DEFAULT 'important'
+        CHECK (priority IN ('critical', 'important', 'shed_first')),
+    notes TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX idx_power_loads_plan ON power_loads (plan_id, priority, code);
+CREATE INDEX idx_power_loads_circuit ON power_loads (circuit_id, plan_id);
+CREATE INDEX idx_power_loads_performance
+    ON power_loads (performance_id, plan_id);
+
+CREATE TABLE power_inspections (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    generator_id INTEGER REFERENCES power_generators (id),
+    board_id INTEGER REFERENCES power_boards (id),
+    cable_id INTEGER REFERENCES power_cables (id),
+    kind TEXT NOT NULL DEFAULT 'pat'
+        CHECK (kind IN ('pat', 'visual', 'thermal', 'load_bank')),
+    tested_on TEXT NOT NULL,
+    expires_on TEXT NOT NULL,
+    result TEXT NOT NULL CHECK (result IN ('pass', 'fail')),
+    tester TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    CHECK (expires_on > tested_on),
+    CHECK ((generator_id IS NOT NULL) + (board_id IS NOT NULL)
+           + (cable_id IS NOT NULL) = 1)
+);
+CREATE INDEX idx_power_inspections_generator
+    ON power_inspections (generator_id, tested_on, id);
+CREATE INDEX idx_power_inspections_board
+    ON power_inspections (board_id, tested_on, id);
+CREATE INDEX idx_power_inspections_cable
+    ON power_inspections (cable_id, tested_on, id);
+CREATE INDEX idx_power_inspections_expiry
+    ON power_inspections (result, expires_on);
+
+CREATE TABLE power_tests (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    board_id INTEGER NOT NULL REFERENCES power_boards (id),
+    kind TEXT NOT NULL CHECK (kind IN ('rcd', 'earth')),
+    tested_on TEXT NOT NULL,
+    expires_on TEXT NOT NULL,
+    rcd_trip_ms INTEGER CHECK (rcd_trip_ms IS NULL
+                               OR rcd_trip_ms BETWEEN 0 AND 100000),
+    rcd_trip_ma INTEGER CHECK (rcd_trip_ma IS NULL
+                               OR rcd_trip_ma BETWEEN 0 AND 100000),
+    earth_ohms_x100 INTEGER CHECK (earth_ohms_x100 IS NULL
+                                   OR earth_ohms_x100 >= 0),
+    tester TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    CHECK (expires_on > tested_on),
+    CHECK ((kind = 'rcd' AND rcd_trip_ms IS NOT NULL
+            AND rcd_trip_ma IS NOT NULL AND earth_ohms_x100 IS NULL)
+           OR (kind = 'earth' AND earth_ohms_x100 IS NOT NULL
+               AND rcd_trip_ms IS NULL AND rcd_trip_ma IS NULL))
+);
+CREATE INDEX idx_power_tests_board
+    ON power_tests (board_id, kind, tested_on, id);
+CREATE INDEX idx_power_tests_expiry ON power_tests (kind, expires_on);
+
+CREATE TABLE power_fuel (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    generator_id INTEGER NOT NULL REFERENCES power_generators (id),
+    performance_id INTEGER REFERENCES performances (id),
+    logged_on TEXT NOT NULL,
+    litres_x10 INTEGER NOT NULL CHECK (litres_x10 BETWEEN 1 AND 10000000),
+    cost_cents INTEGER NOT NULL DEFAULT 0 CHECK (cost_cents >= 0),
+    hours_run_x10 INTEGER NOT NULL DEFAULT 0
+        CHECK (hours_run_x10 BETWEEN 0 AND 1000000),
+    notes TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX idx_power_fuel_generator
+    ON power_fuel (generator_id, logged_on, id);
+CREATE INDEX idx_power_fuel_performance
+    ON power_fuel (performance_id, generator_id);
+
+CREATE TABLE power_checks (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    plan_id INTEGER NOT NULL REFERENCES power_plans (id),
+    performance_id INTEGER REFERENCES performances (id),
+    kind TEXT NOT NULL
+        CHECK (kind IN ('pre_show', 'phase_balance', 'rcd_test',
+                        'earth_test', 'fuel_check')),
+    result TEXT NOT NULL CHECK (result IN ('pass', 'fail')),
+    checked_at TEXT NOT NULL,
+    checked_by TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX idx_power_checks_plan
+    ON power_checks (plan_id, kind, checked_at, id);
+CREATE INDEX idx_power_checks_performance
+    ON power_checks (performance_id, kind, checked_at, id);
+
+CREATE TABLE power_incidents (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    plan_id INTEGER REFERENCES power_plans (id),
+    generator_id INTEGER REFERENCES power_generators (id),
+    board_id INTEGER REFERENCES power_boards (id),
+    cable_id INTEGER REFERENCES power_cables (id),
+    reported_by TEXT NOT NULL,
+    severity TEXT NOT NULL
+        CHECK (severity IN ('low', 'medium', 'high', 'critical')),
+    description TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open'
+        CHECK (status IN ('open', 'under_review', 'resolved')),
+    resolution TEXT NOT NULL DEFAULT '',
+    resolved_by TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    CHECK (plan_id IS NOT NULL OR generator_id IS NOT NULL
+           OR board_id IS NOT NULL OR cable_id IS NOT NULL),
+    CHECK (status <> 'resolved'
+           OR (resolution <> '' AND resolved_by <> ''))
+);
+CREATE INDEX idx_power_incidents_plan
+    ON power_incidents (plan_id, status, severity);
+CREATE INDEX idx_power_incidents_generator
+    ON power_incidents (generator_id, status, severity);
+CREATE INDEX idx_power_incidents_board
+    ON power_incidents (board_id, status, severity);
+CREATE INDEX idx_power_incidents_cable
+    ON power_incidents (cable_id, status, severity);
+CREATE INDEX idx_power_incidents_status
+    ON power_incidents (status, severity);
+
+CREATE TABLE power_maintenance (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    generator_id INTEGER REFERENCES power_generators (id),
+    board_id INTEGER REFERENCES power_boards (id),
+    cable_id INTEGER REFERENCES power_cables (id),
+    kind TEXT NOT NULL
+        CHECK (kind IN ('service', 'repair', 'inspection', 'load_test')),
+    status TEXT NOT NULL DEFAULT 'scheduled'
+        CHECK (status IN ('scheduled', 'in_progress', 'done', 'cancelled')),
+    scheduled_on TEXT NOT NULL,
+    completed_on TEXT,
+    cost_cents INTEGER NOT NULL DEFAULT 0 CHECK (cost_cents >= 0),
+    technician TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    CHECK ((generator_id IS NOT NULL) + (board_id IS NOT NULL)
+           + (cable_id IS NOT NULL) = 1),
+    CHECK (status <> 'done' OR completed_on IS NOT NULL)
+);
+CREATE INDEX idx_power_maintenance_generator
+    ON power_maintenance (generator_id, status, scheduled_on);
+CREATE INDEX idx_power_maintenance_board
+    ON power_maintenance (board_id, status, scheduled_on);
+CREATE INDEX idx_power_maintenance_cable
+    ON power_maintenance (cable_id, status, scheduled_on);
+CREATE INDEX idx_power_maintenance_kind
+    ON power_maintenance (kind, status, completed_on);
+
+CREATE TABLE power_hires (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    generator_id INTEGER REFERENCES power_generators (id),
+    board_id INTEGER REFERENCES power_boards (id),
+    cable_id INTEGER REFERENCES power_cables (id),
+    hirer TEXT NOT NULL,
+    starts_on TEXT NOT NULL,
+    ends_on TEXT NOT NULL,
+    fee_cents INTEGER NOT NULL DEFAULT 0 CHECK (fee_cents >= 0),
+    deposit_cents INTEGER NOT NULL DEFAULT 0 CHECK (deposit_cents >= 0),
+    status TEXT NOT NULL DEFAULT 'booked'
+        CHECK (status IN ('booked', 'out', 'returned', 'cancelled')),
+    condition_out TEXT NOT NULL DEFAULT 'good'
+        CHECK (condition_out IN ('good', 'worn', 'damaged')),
+    condition_in TEXT
+        CHECK (condition_in IS NULL
+               OR condition_in IN ('good', 'worn', 'damaged')),
+    notes TEXT NOT NULL DEFAULT '',
+    CHECK ((generator_id IS NOT NULL) + (board_id IS NOT NULL)
+           + (cable_id IS NOT NULL) = 1),
+    CHECK (ends_on >= starts_on)
+);
+CREATE INDEX idx_power_hires_generator
+    ON power_hires (generator_id, status, starts_on, ends_on);
+CREATE INDEX idx_power_hires_board
+    ON power_hires (board_id, status, starts_on, ends_on);
+CREATE INDEX idx_power_hires_cable
+    ON power_hires (cable_id, status, starts_on, ends_on);
+CREATE INDEX idx_power_hires_status ON power_hires (status, ends_on);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]

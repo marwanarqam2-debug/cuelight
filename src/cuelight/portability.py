@@ -552,6 +552,19 @@ EXPORT_TABLES: tuple[str, ...] = (
     "drone_incidents",
     "drone_maintenance",
     "drone_hires",
+    "power_generators",
+    "power_boards",
+    "power_cables",
+    "power_circuits",
+    "power_plans",
+    "power_loads",
+    "power_inspections",
+    "power_tests",
+    "power_fuel",
+    "power_checks",
+    "power_incidents",
+    "power_maintenance",
+    "power_hires",
 )
 
 
