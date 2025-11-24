@@ -142,6 +142,7 @@ command for machine-readable output.
 | `puppetry` | puppets, certified operators, controls, assignments, maintenance, damage, transport |
 | `lasers` | laser units, certified LSOs/operators, shows, cues, zones, measurements, checks, incidents, maintenance, hires |
 | `drones` | drone units, licensed pilots, batteries, shows, geofence zones, sorties, weather, checks, incidents, maintenance, hires |
+| `power` | generators, distribution boards, cables, circuits, power plans, loads, inspections, earth/RCD tests, fuel, checks, incidents, maintenance, hires |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -222,6 +223,8 @@ command for machine-readable output.
 - [docs/lasers.md](docs/lasers.md) — laser effects safety and operation
 
 - [docs/drones.md](docs/drones.md) — drone and aerial light-show operations
+
+- [docs/power.md](docs/power.md) — temporary electrical power distribution
 
 ## Development
 

@@ -2,6 +2,43 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.90.0
+
+- New `power` command group for temporary electrical power
+  distribution (schema migration 88): generators rated in kVA
+  with a headroom reserve, fuel type and tank; distribution
+  boards fed by a generator or mains; cable runs of house
+  cross-sections with current ratings; circuits per phase
+  behind breakers; and power plans per production whose loads
+  carry watts, power factor, quantity and load-shed priority.
+- Stated house electrical model: 230 V single-phase and 400 V
+  three-phase currents from watts and power factor, generator
+  demand in VA against the reserve-kept usable rating, phase
+  imbalance `(max - min) / avg`, and copper voltage drop
+  (rho 0.0175 ohm·mm2/m) — all computed half up in integer
+  units (amps x100, kVA x10, basis points).
+- Plan approval gate (`power readiness`): circuit, board and
+  generator overloads, phase imbalance, cable rating and
+  voltage-drop limits, equipment state and hires, latest
+  PAT/inspection and earth/RCD test currency against house
+  limits (RCD 30 mA / 300 ms, earth 100.00 ohms), fuel state
+  and open incidents block; near-limit loading, imbalance,
+  voltage drop, expiring inspections/tests, low fuel and low
+  power factor warn. Loading counts other approved plans
+  sharing the equipment. Approver must not be the planner;
+  approved plans are frozen and drop back to assessed on a
+  failing check, inspection or test, or a critical incident.
+- Fuel logs with tank levels, consumption rate, cost per
+  litre and cost per performance; load schedule per board or
+  generator; load-shed plan to a stated kVA target;
+  inspection expiry report; and a department digest of fleet
+  value, spend, incidents, inspections and hires.
+- Incidents, maintenance (service/repair takes equipment out
+  of service) and hires of generators, boards and cables with
+  overlap refusal and the damaged-return cascade, following
+  the established lifecycle patterns. Money stays in exact
+  integer cents throughout.
+
 ## 0.89.0
 
 - New `drones` command group for drone and aerial light-show
