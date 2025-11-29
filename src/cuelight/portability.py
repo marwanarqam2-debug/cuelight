@@ -565,6 +565,19 @@ EXPORT_TABLES: tuple[str, ...] = (
     "power_incidents",
     "power_maintenance",
     "power_hires",
+    "water_tanks",
+    "water_pumps",
+    "water_operators",
+    "water_plans",
+    "water_rigs",
+    "water_cues",
+    "water_quality_tests",
+    "water_dosing",
+    "water_checks",
+    "water_usage",
+    "water_incidents",
+    "water_maintenance",
+    "water_hires",
 )
 
 

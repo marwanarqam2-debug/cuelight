@@ -12194,6 +12194,327 @@ CREATE INDEX idx_power_hires_cable
 CREATE INDEX idx_power_hires_status ON power_hires (status, ends_on);
         """,
     ),
+    (
+        89,
+        """
+CREATE TABLE water_tanks (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    capacity_litres INTEGER NOT NULL
+        CHECK (capacity_litres BETWEEN 1 AND 10000000),
+    level_litres INTEGER NOT NULL DEFAULT 0
+        CHECK (level_litres >= 0),
+    status TEXT NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active', 'maintenance', 'retired')),
+    purchase_cost_cents INTEGER NOT NULL DEFAULT 0
+        CHECK (purchase_cost_cents >= 0),
+    notes TEXT NOT NULL DEFAULT '',
+    CHECK (level_litres <= capacity_litres)
+);
+CREATE INDEX idx_water_tanks_status
+    ON water_tanks (status, code);
+
+CREATE TABLE water_pumps (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    tank_id INTEGER NOT NULL REFERENCES water_tanks (id),
+    flow_l_min INTEGER NOT NULL
+        CHECK (flow_l_min BETWEEN 1 AND 100000),
+    pressure_bar_x10 INTEGER NOT NULL
+        CHECK (pressure_bar_x10 BETWEEN 1 AND 1000),
+    status TEXT NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active', 'maintenance', 'retired')),
+    purchase_cost_cents INTEGER NOT NULL DEFAULT 0
+        CHECK (purchase_cost_cents >= 0),
+    notes TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX idx_water_pumps_tank
+    ON water_pumps (tank_id, status);
+CREATE INDEX idx_water_pumps_status
+    ON water_pumps (status, flow_l_min);
+
+CREATE TABLE water_operators (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    person_id INTEGER NOT NULL REFERENCES people (id),
+    role TEXT NOT NULL DEFAULT 'operator'
+        CHECK (role IN ('operator', 'responsible_person')),
+    certified_on TEXT NOT NULL,
+    expires_on TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active', 'suspended', 'expired')),
+    notes TEXT NOT NULL DEFAULT '',
+    CHECK (expires_on > certified_on),
+    UNIQUE (person_id, role)
+);
+CREATE INDEX idx_water_operators_person
+    ON water_operators (person_id, role, status);
+CREATE INDEX idx_water_operators_expiry
+    ON water_operators (status, expires_on);
+
+CREATE TABLE water_plans (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    production_id INTEGER NOT NULL REFERENCES productions (id),
+    title TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'draft'
+        CHECK (status IN ('draft', 'risk_assessed',
+                          'approved', 'retired')),
+    operator_person_id INTEGER REFERENCES people (id),
+    stage_area_m2_x10 INTEGER NOT NULL DEFAULT 1000
+        CHECK (stage_area_m2_x10 BETWEEN 1 AND 1000000),
+    floor_limit_kg_m2_x10 INTEGER NOT NULL DEFAULT 250
+        CHECK (floor_limit_kg_m2_x10 BETWEEN 1 AND 10000),
+    drainage_l_min INTEGER NOT NULL DEFAULT 0
+        CHECK (drainage_l_min BETWEEN 0 AND 100000),
+    refill_cost_cents_per_litre INTEGER NOT NULL DEFAULT 1
+        CHECK (refill_cost_cents_per_litre BETWEEN 0 AND 10000),
+    approved_by TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    CHECK (status <> 'approved' OR approved_by <> '')
+);
+CREATE INDEX idx_water_plans_production_status
+    ON water_plans (production_id, status);
+CREATE INDEX idx_water_plans_operator
+    ON water_plans (operator_person_id, status);
+
+CREATE TABLE water_rigs (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    plan_id INTEGER NOT NULL REFERENCES water_plans (id),
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL
+        CHECK (kind IN ('rain', 'water_curtain', 'fountain',
+                        'waterfall', 'mist')),
+    pump_id INTEGER NOT NULL REFERENCES water_pumps (id),
+    tank_id INTEGER NOT NULL REFERENCES water_tanks (id),
+    max_flow_l_min INTEGER NOT NULL
+        CHECK (max_flow_l_min BETWEEN 1 AND 100000),
+    status TEXT NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active', 'maintenance', 'retired')),
+    purchase_cost_cents INTEGER NOT NULL DEFAULT 0
+        CHECK (purchase_cost_cents >= 0),
+    notes TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX idx_water_rigs_plan
+    ON water_rigs (plan_id, kind, status);
+CREATE INDEX idx_water_rigs_pump
+    ON water_rigs (pump_id, status);
+CREATE INDEX idx_water_rigs_tank
+    ON water_rigs (tank_id, status);
+
+CREATE TABLE water_cues (
+    id INTEGER PRIMARY KEY,
+    plan_id INTEGER NOT NULL REFERENCES water_plans (id),
+    rig_id INTEGER NOT NULL REFERENCES water_rigs (id),
+    sequence INTEGER NOT NULL CHECK (sequence >= 1),
+    description TEXT NOT NULL,
+    flow_l_min INTEGER NOT NULL
+        CHECK (flow_l_min BETWEEN 1 AND 100000),
+    duration_seconds INTEGER NOT NULL
+        CHECK (duration_seconds BETWEEN 1 AND 86400),
+    start_offset_seconds INTEGER NOT NULL DEFAULT 0
+        CHECK (start_offset_seconds BETWEEN 0 AND 604800),
+    notes TEXT NOT NULL DEFAULT '',
+    UNIQUE (plan_id, sequence)
+);
+CREATE INDEX idx_water_cues_plan
+    ON water_cues (plan_id, sequence);
+CREATE INDEX idx_water_cues_rig
+    ON water_cues (rig_id, start_offset_seconds);
+
+CREATE TABLE water_quality_tests (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    tank_id INTEGER NOT NULL REFERENCES water_tanks (id),
+    tested_on TEXT NOT NULL,
+    expires_on TEXT NOT NULL,
+    tested_by TEXT NOT NULL,
+    cfu_per_litre INTEGER NOT NULL
+        CHECK (cfu_per_litre BETWEEN 0 AND 10000000),
+    temperature_c_x10 INTEGER NOT NULL
+        CHECK (temperature_c_x10 BETWEEN -500 AND 1500),
+    lab TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    CHECK (expires_on > tested_on)
+);
+CREATE INDEX idx_water_quality_tank
+    ON water_quality_tests (tank_id, tested_on, id);
+CREATE INDEX idx_water_quality_expiry
+    ON water_quality_tests (expires_on, tank_id);
+
+CREATE TABLE water_dosing (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    tank_id INTEGER NOT NULL REFERENCES water_tanks (id),
+    chemical TEXT NOT NULL
+        CHECK (chemical IN ('chlorine', 'bromine', 'biocide',
+                            'algaecide', 'ph_adjuster', 'other')),
+    dose_ml INTEGER NOT NULL
+        CHECK (dose_ml BETWEEN 1 AND 1000000),
+    tank_volume_litres INTEGER NOT NULL
+        CHECK (tank_volume_litres >= 1),
+    dosed_on TEXT NOT NULL,
+    dosed_by TEXT NOT NULL,
+    cost_cents INTEGER NOT NULL DEFAULT 0
+        CHECK (cost_cents >= 0),
+    notes TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX idx_water_dosing_tank
+    ON water_dosing (tank_id, dosed_on, id);
+CREATE INDEX idx_water_dosing_chemical
+    ON water_dosing (chemical, dosed_on);
+
+CREATE TABLE water_checks (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    plan_id INTEGER NOT NULL REFERENCES water_plans (id),
+    performance_id INTEGER REFERENCES performances (id),
+    kind TEXT NOT NULL
+        CHECK (kind IN ('floor_protection', 'drainage_clear',
+                        'pump_test', 'e_stop', 'slip_test',
+                        'hose_inspection')),
+    result TEXT NOT NULL CHECK (result IN ('pass', 'fail')),
+    checked_at TEXT NOT NULL,
+    checked_by TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX idx_water_checks_plan
+    ON water_checks (plan_id, kind, checked_at, id);
+CREATE INDEX idx_water_checks_performance
+    ON water_checks (performance_id, kind, checked_at, id);
+
+CREATE TABLE water_usage (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    plan_id INTEGER NOT NULL REFERENCES water_plans (id),
+    performance_id INTEGER NOT NULL REFERENCES performances (id),
+    tank_id INTEGER NOT NULL REFERENCES water_tanks (id),
+    litres_used INTEGER NOT NULL CHECK (litres_used >= 1),
+    refill_cost_cents INTEGER NOT NULL DEFAULT 0
+        CHECK (refill_cost_cents >= 0),
+    tank_level_before_litres INTEGER NOT NULL
+        CHECK (tank_level_before_litres >= 0),
+    tank_level_after_litres INTEGER NOT NULL
+        CHECK (tank_level_after_litres >= 0),
+    recorded_on TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    CHECK (tank_level_after_litres
+           = tank_level_before_litres - litres_used),
+    UNIQUE (plan_id, performance_id, tank_id)
+);
+CREATE INDEX idx_water_usage_plan
+    ON water_usage (plan_id, performance_id);
+CREATE INDEX idx_water_usage_performance
+    ON water_usage (performance_id, plan_id);
+CREATE INDEX idx_water_usage_tank
+    ON water_usage (tank_id, recorded_on);
+
+CREATE TABLE water_incidents (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    plan_id INTEGER REFERENCES water_plans (id),
+    tank_id INTEGER REFERENCES water_tanks (id),
+    pump_id INTEGER REFERENCES water_pumps (id),
+    rig_id INTEGER REFERENCES water_rigs (id),
+    reported_by TEXT NOT NULL,
+    severity TEXT NOT NULL
+        CHECK (severity IN ('low', 'medium', 'high',
+                            'critical')),
+    description TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open'
+        CHECK (status IN ('open', 'under_review', 'resolved')),
+    resolution TEXT NOT NULL DEFAULT '',
+    resolved_by TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    CHECK (plan_id IS NOT NULL OR tank_id IS NOT NULL
+           OR pump_id IS NOT NULL OR rig_id IS NOT NULL),
+    CHECK ((tank_id IS NOT NULL) + (pump_id IS NOT NULL)
+           + (rig_id IS NOT NULL) <= 1),
+    CHECK (status <> 'resolved'
+           OR (resolution <> '' AND resolved_by <> ''))
+);
+CREATE INDEX idx_water_incidents_plan
+    ON water_incidents (plan_id, status, severity);
+CREATE INDEX idx_water_incidents_tank
+    ON water_incidents (tank_id, status, severity);
+CREATE INDEX idx_water_incidents_pump
+    ON water_incidents (pump_id, status, severity);
+CREATE INDEX idx_water_incidents_rig
+    ON water_incidents (rig_id, status, severity);
+CREATE INDEX idx_water_incidents_status
+    ON water_incidents (status, severity);
+
+CREATE TABLE water_maintenance (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    tank_id INTEGER REFERENCES water_tanks (id),
+    pump_id INTEGER REFERENCES water_pumps (id),
+    rig_id INTEGER REFERENCES water_rigs (id),
+    kind TEXT NOT NULL
+        CHECK (kind IN ('repair', 'inspection', 'cleaning',
+                        'descale', 'pump_service', 'filter_change',
+                        'seal_replacement')),
+    status TEXT NOT NULL DEFAULT 'scheduled'
+        CHECK (status IN ('scheduled', 'in_progress', 'done',
+                          'cancelled')),
+    scheduled_on TEXT NOT NULL,
+    completed_on TEXT,
+    cost_cents INTEGER NOT NULL DEFAULT 0
+        CHECK (cost_cents >= 0),
+    technician TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    CHECK ((tank_id IS NOT NULL) + (pump_id IS NOT NULL)
+           + (rig_id IS NOT NULL) = 1),
+    CHECK (status <> 'done' OR completed_on IS NOT NULL)
+);
+CREATE INDEX idx_water_maintenance_tank
+    ON water_maintenance (tank_id, status, scheduled_on);
+CREATE INDEX idx_water_maintenance_pump
+    ON water_maintenance (pump_id, status, scheduled_on);
+CREATE INDEX idx_water_maintenance_rig
+    ON water_maintenance (rig_id, status, scheduled_on);
+CREATE INDEX idx_water_maintenance_kind
+    ON water_maintenance (kind, status, completed_on);
+
+CREATE TABLE water_hires (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    tank_id INTEGER REFERENCES water_tanks (id),
+    pump_id INTEGER REFERENCES water_pumps (id),
+    rig_id INTEGER REFERENCES water_rigs (id),
+    hirer TEXT NOT NULL,
+    starts_on TEXT NOT NULL,
+    ends_on TEXT NOT NULL,
+    fee_cents INTEGER NOT NULL DEFAULT 0
+        CHECK (fee_cents >= 0),
+    deposit_cents INTEGER NOT NULL DEFAULT 0
+        CHECK (deposit_cents >= 0),
+    status TEXT NOT NULL DEFAULT 'booked'
+        CHECK (status IN ('booked', 'out', 'returned',
+                          'cancelled')),
+    condition_out TEXT NOT NULL DEFAULT 'good'
+        CHECK (condition_out IN ('good', 'worn', 'damaged')),
+    condition_in TEXT
+        CHECK (condition_in IS NULL
+               OR condition_in IN ('good', 'worn', 'damaged')),
+    notes TEXT NOT NULL DEFAULT '',
+    CHECK ((tank_id IS NOT NULL) + (pump_id IS NOT NULL)
+           + (rig_id IS NOT NULL) = 1),
+    CHECK (ends_on >= starts_on)
+);
+CREATE INDEX idx_water_hires_tank
+    ON water_hires (tank_id, status, starts_on, ends_on);
+CREATE INDEX idx_water_hires_pump
+    ON water_hires (pump_id, status, starts_on, ends_on);
+CREATE INDEX idx_water_hires_rig
+    ON water_hires (rig_id, status, starts_on, ends_on);
+CREATE INDEX idx_water_hires_status
+    ON water_hires (status, ends_on);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
