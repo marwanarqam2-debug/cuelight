@@ -102,6 +102,7 @@ from cuelight import (
     commands_volunteers,
     commands_vouchers,
     commands_waitlist,
+    commands_waterfx,
     commands_weather,
     commands_wigs,
     commands_young,
@@ -221,6 +222,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands_lasers.register(subparsers)
     commands_drones.register(subparsers)
     commands_power.register(subparsers)
+    commands_waterfx.register(subparsers)
     return parser
 
 
