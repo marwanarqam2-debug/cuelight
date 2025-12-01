@@ -143,6 +143,7 @@ command for machine-readable output.
 | `lasers` | laser units, certified LSOs/operators, shows, cues, zones, measurements, checks, incidents, maintenance, hires |
 | `drones` | drone units, licensed pilots, batteries, shows, geofence zones, sorties, weather, checks, incidents, maintenance, hires |
 | `power` | generators, distribution boards, cables, circuits, power plans, loads, inspections, earth/RCD tests, fuel, checks, incidents, maintenance, hires |
+| `waterfx` | tanks, pumps, certified operators, water plans, rigs, cues, quality tests, dosing, checks, usage, incidents, maintenance, hires |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -225,6 +226,8 @@ command for machine-readable output.
 - [docs/drones.md](docs/drones.md) — drone and aerial light-show operations
 
 - [docs/power.md](docs/power.md) — temporary electrical power distribution
+
+- [docs/waterfx.md](docs/waterfx.md) — stage water effects safety and operation
 
 ## Development
 

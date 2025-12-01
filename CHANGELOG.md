@@ -2,6 +2,45 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.91.0
+
+Water effects (`waterfx`, schema 89): tanks (capacity and level
+in litres, a stated 5% dead-volume reserve, fill/drain gates) and
+pumps (flow L/min, pressure in tenths of a bar, plumbed to one
+tank), with people certified as operator or responsible person
+for a window, suspension and expiry enforced at every gate.
+Plans state stage area, floor load limit, drainage rate and
+refill cost per litre, and walk draft/risk-assessed/approved
+behind a readiness gate under a stated house water model — cue
+volumes in millilitres, the cue timeline simulated segment by
+segment against drainage so peak standing water (1 litre = 1 kg
+= 1 mm over a square metre) is judged against the floor limit,
+peak simultaneous demand against each pump's flow, cumulative
+volume against usable capacity and the water available above
+the reserve, latest water-quality test per tank unexpired with
+cfu under 1000/L (warning from 100) and stored water outside the
+20.0-60.0 C legionella danger band, no open incidents — with the
+approver never the named operator, approved plans frozen, and
+failing checks, failing quality tests or critical incidents
+dropping approval at once. Rigs (rain, water curtain, fountain,
+waterfall, mist) are fed by a pump plumbed to their tank; cues
+are contiguous from 1, never overlap on one rig, and may overlap
+across rigs. The six pre-show checks (floor protection, drainage
+clear, pump test, e-stop, slip test, hose inspection) gate
+per-performance readiness. Chemical dosing logs compute ppm
+against the snapshotted tank volume with stated target bands;
+performance usage deducts the tank level and costs refill at the
+plan's stated rate in exact cents. Maintenance takes tanks,
+pumps and rigs down for repair-class work and returns them when
+the last job finishes, costs accumulating in exact cents; hires
+refuse overlap and damaged returns auto-file an incident and send
+the asset to maintenance. Reports cover the readiness gate with
+warnings, per-performance readiness, water-quality
+attention/expiry, usage per plan and production, and a digest of
+fleet value, maintenance and chemical spend, usage, incidents,
+expiring tests and certifications and hire risks, exiting 1 when
+attention is needed.
+
 ## 0.90.0
 
 - New `power` command group for temporary electrical power
