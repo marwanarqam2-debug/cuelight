@@ -12515,6 +12515,345 @@ CREATE INDEX idx_water_hires_status
     ON water_hires (status, ends_on);
         """,
     ),
+    (
+        90,
+        """
+CREATE TABLE flying_systems (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL
+        CHECK (kind IN ('track', 'manual_winch',
+                        'motorised_winch', 'drum')),
+    track_length_m_x10 INTEGER NOT NULL DEFAULT 0
+        CHECK (track_length_m_x10 BETWEEN 0 AND 1000000),
+    drum_diameter_mm INTEGER NOT NULL DEFAULT 0
+        CHECK (drum_diameter_mm BETWEEN 0 AND 100000),
+    rated_capacity_kg_x10 INTEGER NOT NULL
+        CHECK (rated_capacity_kg_x10 BETWEEN 1 AND 1000000),
+    max_speed_m_s_x100 INTEGER NOT NULL
+        CHECK (max_speed_m_s_x100 BETWEEN 1 AND 100000),
+    status TEXT NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active', 'maintenance',
+                          'quarantined', 'retired')),
+    inspection_due_on TEXT NOT NULL,
+    purchase_cost_cents INTEGER NOT NULL DEFAULT 0
+        CHECK (purchase_cost_cents >= 0),
+    notes TEXT NOT NULL DEFAULT '',
+    CHECK (kind <> 'track' OR track_length_m_x10 >= 1),
+    CHECK (kind <> 'drum' OR drum_diameter_mm >= 1)
+);
+CREATE INDEX idx_flying_systems_status
+    ON flying_systems (status, kind, code);
+CREATE INDEX idx_flying_systems_inspection
+    ON flying_systems (inspection_due_on, status);
+
+CREATE TABLE flying_hardware (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    serial TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL
+        CHECK (kind IN ('harness', 'carrier', 'shackle',
+                        'swivel', 'wire_rope', 'pulley',
+                        'connector')),
+    rated_load_kg_x10 INTEGER NOT NULL
+        CHECK (rated_load_kg_x10 BETWEEN 1 AND 1000000),
+    manufactured_on TEXT NOT NULL,
+    max_age_years INTEGER NOT NULL DEFAULT 10
+        CHECK (max_age_years BETWEEN 1 AND 100),
+    max_cycles INTEGER NOT NULL DEFAULT 5000
+        CHECK (max_cycles BETWEEN 1 AND 10000000),
+    cycles_used INTEGER NOT NULL DEFAULT 0
+        CHECK (cycles_used BETWEEN 0 AND 10000000),
+    inspection_expires_on TEXT NOT NULL,
+    size_label TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active', 'maintenance',
+                          'quarantined', 'retired')),
+    purchase_cost_cents INTEGER NOT NULL DEFAULT 0
+        CHECK (purchase_cost_cents >= 0),
+    notes TEXT NOT NULL DEFAULT '',
+    CHECK (cycles_used <= max_cycles),
+    CHECK (inspection_expires_on > manufactured_on),
+    CHECK (kind <> 'harness' OR size_label <> '')
+);
+CREATE INDEX idx_flying_hardware_status
+    ON flying_hardware (status, kind, code);
+CREATE INDEX idx_flying_hardware_inspection
+    ON flying_hardware (inspection_expires_on, status);
+
+CREATE TABLE flying_operators (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    person_id INTEGER NOT NULL REFERENCES people (id),
+    role TEXT NOT NULL DEFAULT 'operator'
+        CHECK (role IN ('operator', 'rigger')),
+    certified_on TEXT NOT NULL,
+    expires_on TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active', 'suspended', 'expired')),
+    notes TEXT NOT NULL DEFAULT '',
+    CHECK (expires_on > certified_on),
+    UNIQUE (person_id, role)
+);
+CREATE INDEX idx_flying_operators_person
+    ON flying_operators (person_id, role, status);
+CREATE INDEX idx_flying_operators_expiry
+    ON flying_operators (status, expires_on);
+
+CREATE TABLE flying_plots (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    production_id INTEGER NOT NULL REFERENCES productions (id),
+    title TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'draft'
+        CHECK (status IN ('draft', 'risk_assessed',
+                          'approved', 'retired')),
+    safety_factor_x10 INTEGER NOT NULL DEFAULT 50
+        CHECK (safety_factor_x10 BETWEEN 10 AND 200),
+    ceiling_height_m_x10 INTEGER NOT NULL DEFAULT 150
+        CHECK (ceiling_height_m_x10 BETWEEN 1 AND 10000),
+    operator_person_id INTEGER REFERENCES people (id),
+    rigger_person_id INTEGER REFERENCES people (id),
+    approved_by TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    CHECK (status <> 'approved' OR approved_by <> ''),
+    CHECK (operator_person_id IS NULL
+           OR rigger_person_id IS NULL
+           OR operator_person_id <> rigger_person_id)
+);
+CREATE INDEX idx_flying_plots_production_status
+    ON flying_plots (production_id, status);
+CREATE INDEX idx_flying_plots_operator
+    ON flying_plots (operator_person_id, status);
+CREATE INDEX idx_flying_plots_rigger
+    ON flying_plots (rigger_person_id, status);
+
+CREATE TABLE flying_performers (
+    id INTEGER PRIMARY KEY,
+    plot_id INTEGER NOT NULL REFERENCES flying_plots (id),
+    person_id INTEGER NOT NULL REFERENCES people (id),
+    harness_id INTEGER NOT NULL REFERENCES flying_hardware (id),
+    weight_kg_x10 INTEGER NOT NULL
+        CHECK (weight_kg_x10 BETWEEN 1 AND 10000),
+    costume_allowance_kg_x10 INTEGER NOT NULL DEFAULT 0
+        CHECK (costume_allowance_kg_x10 BETWEEN 0 AND 10000),
+    fit_checked_on TEXT NOT NULL,
+    fit_result TEXT NOT NULL DEFAULT 'pass'
+        CHECK (fit_result IN ('pass', 'fail')),
+    fit_checked_by TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active', 'withdrawn')),
+    notes TEXT NOT NULL DEFAULT '',
+    UNIQUE (plot_id, person_id)
+);
+CREATE INDEX idx_flying_performers_plot
+    ON flying_performers (plot_id, status);
+CREATE INDEX idx_flying_performers_person
+    ON flying_performers (person_id, status);
+CREATE INDEX idx_flying_performers_harness
+    ON flying_performers (harness_id, status);
+
+CREATE TABLE flying_cues (
+    id INTEGER PRIMARY KEY,
+    plot_id INTEGER NOT NULL REFERENCES flying_plots (id),
+    performer_id INTEGER NOT NULL
+        REFERENCES flying_performers (id),
+    system_id INTEGER NOT NULL REFERENCES flying_systems (id),
+    sequence INTEGER NOT NULL CHECK (sequence >= 1),
+    description TEXT NOT NULL,
+    travel_m_x10 INTEGER NOT NULL DEFAULT 0
+        CHECK (travel_m_x10 BETWEEN 0 AND 1000000),
+    height_m_x10 INTEGER NOT NULL
+        CHECK (height_m_x10 BETWEEN 1 AND 10000),
+    peak_speed_m_s_x100 INTEGER NOT NULL
+        CHECK (peak_speed_m_s_x100 BETWEEN 1 AND 100000),
+    ramp_seconds_x10 INTEGER NOT NULL DEFAULT 10
+        CHECK (ramp_seconds_x10 BETWEEN 1 AND 100000),
+    duration_seconds INTEGER NOT NULL
+        CHECK (duration_seconds BETWEEN 1 AND 86400),
+    start_offset_seconds INTEGER NOT NULL DEFAULT 0
+        CHECK (start_offset_seconds BETWEEN 0 AND 604800),
+    notes TEXT NOT NULL DEFAULT '',
+    UNIQUE (plot_id, sequence)
+);
+CREATE INDEX idx_flying_cues_plot
+    ON flying_cues (plot_id, sequence);
+CREATE INDEX idx_flying_cues_performer
+    ON flying_cues (performer_id, start_offset_seconds);
+CREATE INDEX idx_flying_cues_system
+    ON flying_cues (system_id, start_offset_seconds);
+
+CREATE TABLE flying_cue_hardware (
+    id INTEGER PRIMARY KEY,
+    cue_id INTEGER NOT NULL REFERENCES flying_cues (id),
+    hardware_id INTEGER NOT NULL
+        REFERENCES flying_hardware (id),
+    role TEXT NOT NULL DEFAULT 'primary'
+        CHECK (role IN ('primary', 'backup')),
+    UNIQUE (cue_id, hardware_id)
+);
+CREATE INDEX idx_flying_cue_hardware_cue
+    ON flying_cue_hardware (cue_id, role);
+CREATE INDEX idx_flying_cue_hardware_hardware
+    ON flying_cue_hardware (hardware_id, cue_id);
+
+CREATE TABLE flying_signoffs (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    plot_id INTEGER NOT NULL REFERENCES flying_plots (id),
+    performer_id INTEGER NOT NULL
+        REFERENCES flying_performers (id),
+    stage TEXT NOT NULL
+        CHECK (stage IN ('ground', 'low', 'full')),
+    result TEXT NOT NULL CHECK (result IN ('pass', 'fail')),
+    height_m_x10 INTEGER NOT NULL
+        CHECK (height_m_x10 BETWEEN 0 AND 10000),
+    signed_on TEXT NOT NULL,
+    signed_by TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    CHECK (stage <> 'ground' OR height_m_x10 = 0),
+    CHECK (stage <> 'low'
+           OR height_m_x10 BETWEEN 1 AND 20),
+    CHECK (stage <> 'full' OR height_m_x10 > 20)
+);
+CREATE INDEX idx_flying_signoffs_performer
+    ON flying_signoffs (performer_id, stage, signed_on, id);
+CREATE INDEX idx_flying_signoffs_plot
+    ON flying_signoffs (plot_id, stage);
+
+CREATE TABLE flying_checks (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    plot_id INTEGER NOT NULL REFERENCES flying_plots (id),
+    performance_id INTEGER REFERENCES performances (id),
+    kind TEXT NOT NULL
+        CHECK (kind IN ('harness_check', 'track_clear',
+                        'winch_test', 'e_stop', 'comms',
+                        'rescue_plan')),
+    result TEXT NOT NULL CHECK (result IN ('pass', 'fail')),
+    checked_at TEXT NOT NULL,
+    checked_by TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX idx_flying_checks_plot
+    ON flying_checks (plot_id, kind, checked_at, id);
+CREATE INDEX idx_flying_checks_performance
+    ON flying_checks (performance_id, kind, checked_at, id);
+
+CREATE TABLE flying_flights (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    plot_id INTEGER NOT NULL REFERENCES flying_plots (id),
+    performance_id INTEGER NOT NULL
+        REFERENCES performances (id),
+    flights_count INTEGER NOT NULL DEFAULT 1
+        CHECK (flights_count BETWEEN 1 AND 10000),
+    operator_fee_cents INTEGER NOT NULL DEFAULT 0
+        CHECK (operator_fee_cents >= 0),
+    recorded_on TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    UNIQUE (plot_id, performance_id)
+);
+CREATE INDEX idx_flying_flights_plot
+    ON flying_flights (plot_id, performance_id);
+CREATE INDEX idx_flying_flights_performance
+    ON flying_flights (performance_id, plot_id);
+
+CREATE TABLE flying_incidents (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    plot_id INTEGER REFERENCES flying_plots (id),
+    system_id INTEGER REFERENCES flying_systems (id),
+    hardware_id INTEGER REFERENCES flying_hardware (id),
+    reported_by TEXT NOT NULL,
+    severity TEXT NOT NULL
+        CHECK (severity IN ('low', 'medium', 'high',
+                            'critical')),
+    description TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open'
+        CHECK (status IN ('open', 'under_review', 'resolved')),
+    resolution TEXT NOT NULL DEFAULT '',
+    resolved_by TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    CHECK (plot_id IS NOT NULL OR system_id IS NOT NULL
+           OR hardware_id IS NOT NULL),
+    CHECK ((system_id IS NOT NULL)
+           + (hardware_id IS NOT NULL) <= 1),
+    CHECK (status <> 'resolved'
+           OR (resolution <> '' AND resolved_by <> ''))
+);
+CREATE INDEX idx_flying_incidents_plot
+    ON flying_incidents (plot_id, status, severity);
+CREATE INDEX idx_flying_incidents_system
+    ON flying_incidents (system_id, status, severity);
+CREATE INDEX idx_flying_incidents_hardware
+    ON flying_incidents (hardware_id, status, severity);
+CREATE INDEX idx_flying_incidents_status
+    ON flying_incidents (status, severity);
+
+CREATE TABLE flying_maintenance (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    system_id INTEGER REFERENCES flying_systems (id),
+    hardware_id INTEGER REFERENCES flying_hardware (id),
+    kind TEXT NOT NULL
+        CHECK (kind IN ('inspection', 'repair',
+                        'wire_replacement', 'harness_service',
+                        'winch_service', 'track_service')),
+    status TEXT NOT NULL DEFAULT 'scheduled'
+        CHECK (status IN ('scheduled', 'in_progress', 'done',
+                          'cancelled')),
+    scheduled_on TEXT NOT NULL,
+    completed_on TEXT,
+    cost_cents INTEGER NOT NULL DEFAULT 0
+        CHECK (cost_cents >= 0),
+    technician TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    CHECK ((system_id IS NOT NULL)
+           + (hardware_id IS NOT NULL) = 1),
+    CHECK (status <> 'done' OR completed_on IS NOT NULL)
+);
+CREATE INDEX idx_flying_maintenance_system
+    ON flying_maintenance (system_id, status, scheduled_on);
+CREATE INDEX idx_flying_maintenance_hardware
+    ON flying_maintenance (hardware_id, status, scheduled_on);
+CREATE INDEX idx_flying_maintenance_kind
+    ON flying_maintenance (kind, status, completed_on);
+
+CREATE TABLE flying_hires (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    system_id INTEGER REFERENCES flying_systems (id),
+    hardware_id INTEGER REFERENCES flying_hardware (id),
+    hirer TEXT NOT NULL,
+    starts_on TEXT NOT NULL,
+    ends_on TEXT NOT NULL,
+    fee_cents INTEGER NOT NULL DEFAULT 0
+        CHECK (fee_cents >= 0),
+    deposit_cents INTEGER NOT NULL DEFAULT 0
+        CHECK (deposit_cents >= 0),
+    status TEXT NOT NULL DEFAULT 'booked'
+        CHECK (status IN ('booked', 'out', 'returned',
+                          'cancelled')),
+    condition_out TEXT NOT NULL DEFAULT 'good'
+        CHECK (condition_out IN ('good', 'worn', 'damaged')),
+    condition_in TEXT
+        CHECK (condition_in IS NULL
+               OR condition_in IN ('good', 'worn', 'damaged')),
+    notes TEXT NOT NULL DEFAULT '',
+    CHECK ((system_id IS NOT NULL)
+           + (hardware_id IS NOT NULL) = 1),
+    CHECK (ends_on >= starts_on)
+);
+CREATE INDEX idx_flying_hires_system
+    ON flying_hires (system_id, status, starts_on, ends_on);
+CREATE INDEX idx_flying_hires_hardware
+    ON flying_hires (hardware_id, status, starts_on, ends_on);
+CREATE INDEX idx_flying_hires_status
+    ON flying_hires (status, ends_on);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]

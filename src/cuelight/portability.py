@@ -578,6 +578,19 @@ EXPORT_TABLES: tuple[str, ...] = (
     "water_incidents",
     "water_maintenance",
     "water_hires",
+    "flying_systems",
+    "flying_hardware",
+    "flying_operators",
+    "flying_plots",
+    "flying_performers",
+    "flying_cues",
+    "flying_cue_hardware",
+    "flying_signoffs",
+    "flying_checks",
+    "flying_flights",
+    "flying_incidents",
+    "flying_maintenance",
+    "flying_hires",
 )
 
 
