@@ -144,6 +144,7 @@ command for machine-readable output.
 | `drones` | drone units, licensed pilots, batteries, shows, geofence zones, sorties, weather, checks, incidents, maintenance, hires |
 | `power` | generators, distribution boards, cables, circuits, power plans, loads, inspections, earth/RCD tests, fuel, checks, incidents, maintenance, hires |
 | `waterfx` | tanks, pumps, certified operators, water plans, rigs, cues, quality tests, dosing, checks, usage, incidents, maintenance, hires |
+| `flying` | flying systems, harnesses and load-path hardware, certified operators/riggers, plots, performers, cues, sign-offs, checks, flights, incidents, maintenance, hires |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 
@@ -228,6 +229,8 @@ command for machine-readable output.
 - [docs/power.md](docs/power.md) — temporary electrical power distribution
 
 - [docs/waterfx.md](docs/waterfx.md) — stage water effects safety and operation
+
+- [docs/flying.md](docs/flying.md) — performer flying and wire-work safety
 
 ## Development
 

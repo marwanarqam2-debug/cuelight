@@ -2,6 +2,50 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.92.0
+
+Performer flying and wire work (`flying`, schema 90): systems
+(track, manual and motorised winch, drum — track length, drum
+diameter, rated capacity, maximum speed, inspection due date)
+and load-path hardware (harness, carrier, shackle, swivel,
+wire rope, pulley, connector — unique serial, rated load,
+manufacture date, retirement by stated age or flight cycles,
+inspection expiry, harness size), with people certified as
+operator or rigger for a window, suspension and expiry
+enforced at every gate. Plots per production state a safety
+factor and height ceiling and walk draft/risk-assessed/approved
+behind a readiness gate under a stated house dynamic-load
+model — dynamic load is the flying mass (recorded performer
+weight plus costume allowance) scaled by `1 + peak_speed /
+(ramp_time * 9.81)`, and dynamic load times the safety factor
+must not exceed the weakest rating among system, harness and
+rigged load-path hardware — with the approver never the named
+operator, operator and rigger always different people, approved
+plots frozen, and failing checks, failed fit checks or
+sign-offs, or any incident dropping approval at once.
+Performers are weighed, harness-fitted (90-day currency) and
+signed off ground, then low, then full height in order by a
+certified signer before flying cues; cues are contiguous from
+1, kinematically honest (average speed within peak, peak
+within the system maximum, travel within the track, height
+within the ceiling) and never double-book a performer or a
+system. The six pre-show checks (harness check, track clear,
+winch test, e-stop, comms, rescue plan) gate per-performance
+readiness. Recorded flights accumulate cycles on harnesses and
+rigged hardware and refuse to pass a cycle limit, operator
+fees in exact cents; incidents quarantine named hardware until
+resolved, inspected and released. Maintenance takes systems
+and hardware down for repair-class work and returns them when
+the last job finishes (never clearing quarantine), inspections
+stating the next due date, costs accumulating in exact cents;
+hires refuse overlap and damaged returns auto-file an incident
+and quarantine hardware or down the system. Reports cover the
+readiness gate with warnings, per-performance readiness, the
+cue load table, inspection due/overdue, harness life, flight
+totals, and a digest of fleet value, maintenance and flight
+spend, incidents, expiring certifications and inspections and
+hire risks, exiting 1 when attention is needed.
+
 ## 0.91.0
 
 Water effects (`waterfx`, schema 89): tanks (capacity and level
