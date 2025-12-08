@@ -60,6 +60,7 @@ from typing import Any
 
 from cuelight import audit, people, productions
 from cuelight.db import mutate
+from cuelight.department import active_person
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
     bounded_cents,
@@ -186,13 +187,6 @@ def _performance(conn: sqlite3.Connection, performance_id: int) -> dict[str, Any
     return dict(row)
 
 
-def _active_person(conn: sqlite3.Connection, code: str, role: str) -> dict[str, Any]:
-    person = people.get_person(conn, code)
-    if person["status"] != "active":
-        raise StateError(f"{role} {person['code']} is inactive", code="person_inactive")
-    return person
-
-
 # ------------------------------------------------------------------ designs
 
 
@@ -232,7 +226,7 @@ def add_design(
         role_id = int(role["id"])
     designer_id: int | None = None
     if designer_code is not None:
-        designer_id = int(_active_person(conn, designer_code, "designer")["id"])
+        designer_id = int(active_person(conn, designer_code, "designer")["id"])
     with mutate(conn):
         if conn.execute(
             "SELECT id FROM makeup_ops_designs WHERE code = ?", (design_code,)
@@ -658,7 +652,7 @@ def record_patch_test(
     choice(result, PATCH_RESULTS, "result")
     bounded_int(valid_days, "valid_days", minimum=1, maximum=730)
     tested = parse_date(tested_on, "tested_on")
-    person = _active_person(conn, person_code, "person")
+    person = active_person(conn, person_code, "person")
     product = _product_record(conn, product_code)
     expires = tested + timedelta(days=valid_days)
     with mutate(conn):
@@ -875,8 +869,8 @@ def add_session(
             f"production {production['code']} is {production['status']}",
             code="production_frozen",
         )
-    person = _active_person(conn, person_code, "person")
-    artist = _active_person(conn, artist_code, "artist")
+    person = active_person(conn, person_code, "person")
+    artist = active_person(conn, artist_code, "artist")
     if person["id"] == artist["id"]:
         raise ValidationError(
             "the artist cannot be their own subject in a booked session",
@@ -1603,7 +1597,7 @@ def add_quick_change(
             f"production {production['code']} is {production['status']}",
             code="production_frozen",
         )
-    person = _active_person(conn, person_code, "person")
+    person = active_person(conn, person_code, "person")
     if performance_id is not None:
         performance = _performance(conn, performance_id)
         if int(performance["production_id"]) != int(production["id"]):
@@ -1718,7 +1712,7 @@ def add_quick_change_step(
         )
     artist_id: int | None = None
     if artist_code is not None:
-        artist_id = int(_active_person(conn, artist_code, "artist")["id"])
+        artist_id = int(active_person(conn, artist_code, "artist")["id"])
     with mutate(conn):
         clash = conn.execute(
             "SELECT id FROM makeup_ops_quick_change_steps WHERE change_id = ? AND sequence = ?",

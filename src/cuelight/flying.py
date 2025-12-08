@@ -160,6 +160,13 @@ from typing import Any
 
 from cuelight import audit, people, productions
 from cuelight.db import mutate
+from cuelight.department import (
+    active_person,
+    asset_column,
+    certification_state,
+    maintenance_totals,
+    unique_code,
+)
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
     bounded_cents,
@@ -516,13 +523,6 @@ def _performance(conn: sqlite3.Connection, performance_id: int) -> dict[str, Any
     return dict(row)
 
 
-def _active_person(conn: sqlite3.Connection, code: str, role: str) -> dict[str, Any]:
-    person = people.get_person(conn, code)
-    if person["status"] != "active":
-        raise StateError(f"{role} {person['code']} is inactive", code="person_inactive")
-    return dict(person)
-
-
 def _asset_record(conn: sqlite3.Connection, asset_kind: str, code: str) -> dict[str, Any]:
     choice(asset_kind, ASSET_KINDS, "asset_kind")
     if asset_kind == "system":
@@ -634,29 +634,6 @@ _EXISTS_CODES = {
 }
 
 
-def _unique_code(conn: sqlite3.Connection, table: str, code: str, label: str) -> None:
-    # ``table`` is always one of this module's own literals.
-    if conn.execute(f"SELECT id FROM {table} WHERE code = ?", (code,)).fetchone():
-        raise ConflictError(f"{label} {code} already exists", code=_EXISTS_CODES[table])
-
-
-def _maintenance_totals(
-    conn: sqlite3.Connection, asset_kind: str, asset_id: int
-) -> tuple[int, dict[str, int]]:
-    """Completed maintenance spend for one asset, total and per kind."""
-    column = _ASSET_COLUMNS[asset_kind]
-    by_kind = {kind: 0 for kind in MAINTENANCE_KINDS}
-    rows = conn.execute(
-        "SELECT kind, COALESCE(SUM(cost_cents), 0) AS total"
-        f" FROM flying_maintenance WHERE {column} = ? AND status = 'done'"
-        " GROUP BY kind",
-        (asset_id,),
-    ).fetchall()
-    for row in rows:
-        by_kind[str(row["kind"])] = int(row["total"])
-    return sum(by_kind.values()), by_kind
-
-
 def _open_incident_count(conn: sqlite3.Connection, asset_kind: str, asset_id: int) -> int:
     column = _ASSET_COLUMNS[asset_kind]
     row = conn.execute(
@@ -675,7 +652,15 @@ def _system_view(conn: sqlite3.Connection, system: dict[str, Any]) -> dict[str, 
     view["allowable_at_default_factor_kg_x10"] = allowable_load_kg_x10(
         int(view["rated_capacity_kg_x10"]), DEFAULT_SAFETY_FACTOR_X10
     )
-    total, by_kind = _maintenance_totals(conn, "system", int(view["id"]))
+    total, by_kind = maintenance_totals(
+        conn,
+        "flying_maintenance",
+        asset_column(_ASSET_COLUMNS, "system"),
+        int(view["id"]),
+        MAINTENANCE_KINDS,
+        allowed_tables=frozenset({"flying_maintenance"}),
+        allowed_columns=frozenset(_ASSET_COLUMNS.values()),
+    )
     view["maintenance_cost_cents"] = total
     view["maintenance_by_kind_cents"] = by_kind
     view["open_incident_count"] = _open_incident_count(conn, "system", int(view["id"]))
@@ -730,7 +715,7 @@ def add_system(
     due = parse_date(inspection_due_on, "inspection_due_on")
     bounded_cents(purchase_cost_cents, "purchase_cost_cents", maximum=MAX_VALUE_CENTS)
     with mutate(conn):
-        _unique_code(conn, "flying_systems", system_code, "flying system")
+        unique_code(conn, "flying_systems", system_code, "flying system", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO flying_systems (code, name, kind, track_length_m_x10,"
             " drum_diameter_mm, rated_capacity_kg_x10, max_speed_m_s_x100,"
@@ -886,7 +871,15 @@ def _hardware_view(
         if max(int(life["age_life_bp"]), int(life["cycle_life_bp"])) > LIFE_WARNING_BP
         else "current"
     )
-    total, by_kind = _maintenance_totals(conn, "hardware", int(view["id"]))
+    total, by_kind = maintenance_totals(
+        conn,
+        "flying_maintenance",
+        asset_column(_ASSET_COLUMNS, "hardware"),
+        int(view["id"]),
+        MAINTENANCE_KINDS,
+        allowed_tables=frozenset({"flying_maintenance"}),
+        allowed_columns=frozenset(_ASSET_COLUMNS.values()),
+    )
     view["maintenance_cost_cents"] = total
     view["maintenance_by_kind_cents"] = by_kind
     view["open_incident_count"] = _open_incident_count(conn, "hardware", int(view["id"]))
@@ -942,7 +935,7 @@ def add_hardware(
         )
     bounded_cents(purchase_cost_cents, "purchase_cost_cents", maximum=MAX_VALUE_CENTS)
     with mutate(conn):
-        _unique_code(conn, "flying_hardware", hardware_code, "flying hardware")
+        unique_code(conn, "flying_hardware", hardware_code, "flying hardware", _EXISTS_CODES)
         clash = conn.execute(
             "SELECT code FROM flying_hardware WHERE serial = ?", (serial_text,)
         ).fetchone()
@@ -1080,17 +1073,6 @@ def release_hardware(
 # ---------------------------------------------------------------- operators
 
 
-def _certification_state(operator: dict[str, Any], as_of: date) -> str:
-    """``current``, ``suspended``, ``expired`` or ``not_yet_valid``."""
-    if operator["status"] == "suspended":
-        return "suspended"
-    if operator["status"] == "expired" or parse_date(str(operator["expires_on"])) < as_of:
-        return "expired"
-    if parse_date(str(operator["certified_on"])) > as_of:
-        return "not_yet_valid"
-    return "current"
-
-
 def add_operator(
     conn: sqlite3.Connection,
     actor: str,
@@ -1110,9 +1092,9 @@ def add_operator(
     expires = parse_date(expires_on, "expires_on")
     if expires <= certified:
         raise ValidationError("expires_on must be after certified_on", code="certification_window")
-    person = _active_person(conn, person_code, role)
+    person = active_person(conn, person_code, role)
     with mutate(conn):
-        _unique_code(conn, "flying_operators", operator_code, "flying operator")
+        unique_code(conn, "flying_operators", operator_code, "flying operator", _EXISTS_CODES)
         clash = conn.execute(
             "SELECT code FROM flying_operators WHERE person_id = ? AND role = ?",
             (person["id"], role),
@@ -1224,7 +1206,7 @@ def reactivate_operator(
     actor = require_actor(actor)
     day = parse_date(as_of, "as_of")
     operator = _operator_record(conn, code)
-    if operator["status"] == "active" and _certification_state(operator, day) == "current":
+    if operator["status"] == "active" and certification_state(operator, day) == "current":
         raise StateError(f"flying operator {operator['code']} is already active", code="no_change")
     if parse_date(str(operator["expires_on"])) < day:
         with mutate(conn):
@@ -1292,7 +1274,7 @@ def _crew_blockers(
                 }
             )
             continue
-        state = _certification_state(record, as_of)
+        state = certification_state(record, as_of)
         if state != "current":
             blockers.append(
                 {
@@ -1355,7 +1337,7 @@ def add_plot(
         if person_code is None:
             crew[role] = (None, None)
         else:
-            person = _active_person(conn, person_code, role)
+            person = active_person(conn, person_code, role)
             crew[role] = (int(person["id"]), str(person["code"]))
     if crew["operator"][0] is not None and crew["operator"][0] == crew["rigger"][0]:
         raise ValidationError(
@@ -1363,7 +1345,7 @@ def add_plot(
             code="flying_operator_is_rigger",
         )
     with mutate(conn):
-        _unique_code(conn, "flying_plots", plot_code, "flying plot")
+        unique_code(conn, "flying_plots", plot_code, "flying plot", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO flying_plots (code, production_id, title,"
             " safety_factor_x10, ceiling_height_m_x10, operator_person_id,"
@@ -1469,7 +1451,7 @@ def set_plot_crew(
     day = parse_date(as_of, "as_of") if as_of is not None else None
     plot = _plot_record(conn, code)
     _refuse_frozen_plot(plot, "crew changes")
-    person = _active_person(conn, person_code, role)
+    person = active_person(conn, person_code, role)
     other_id = plot["rigger_person_id"] if role == "operator" else plot["operator_person_id"]
     if other_id is not None and int(other_id) == int(person["id"]):
         raise StateError(
@@ -1483,7 +1465,7 @@ def set_plot_crew(
             code=f"{role}_uncertified",
         )
     if day is not None:
-        state = _certification_state(record, day)
+        state = certification_state(record, day)
         if state != "current":
             raise StateError(
                 f"{role} {person['code']} certification is {state} on"
@@ -1705,7 +1687,7 @@ def add_performer(
     fit_on = parse_date(fit_checked_on, "fit_checked_on")
     plot = _plot_record(conn, plot_code)
     _refuse_frozen_plot(plot, "performers")
-    person = _active_person(conn, person_code, "performer")
+    person = active_person(conn, person_code, "performer")
     harness = _hardware_record(conn, harness_code)
     if harness["kind"] != "harness":
         raise ValidationError(
@@ -2320,7 +2302,7 @@ def add_signoff(
             code="flying_performer_not_found",
         )
     performer = _performer_record(conn, int(row["id"]))
-    signer = _active_person(conn, signed_by_code, "signer")
+    signer = active_person(conn, signed_by_code, "signer")
     if int(signer["id"]) == int(person["id"]):
         raise StateError(
             "a performer cannot sign off their own progression",
@@ -2329,7 +2311,7 @@ def add_signoff(
     certified = False
     for role in OPERATOR_ROLES:
         record = _certification(conn, int(signer["id"]), role)
-        if record is not None and _certification_state(record, signed) == "current":
+        if record is not None and certification_state(record, signed) == "current":
             certified = True
     if not certified:
         raise StateError(
@@ -2349,7 +2331,7 @@ def add_signoff(
                 code="flying_signoff_progression",
             )
     with mutate(conn):
-        _unique_code(conn, "flying_signoffs", signoff_code, "flying sign-off")
+        unique_code(conn, "flying_signoffs", signoff_code, "flying sign-off", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO flying_signoffs (code, plot_id, performer_id, stage,"
             " result, height_m_x10, signed_on, signed_by, notes)"
@@ -2453,7 +2435,7 @@ def add_check(
                 code="performance_plot_mismatch",
             )
     with mutate(conn):
-        _unique_code(conn, "flying_checks", check_code, "flying check")
+        unique_code(conn, "flying_checks", check_code, "flying check", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO flying_checks (code, plot_id, performance_id, kind,"
             " result, checked_at, checked_by, notes)"
@@ -2613,7 +2595,7 @@ def record_flights(
         for hardware_id, appearances in _load_path_hardware_ids(conn, int(plot["id"])).items()
     }
     with mutate(conn):
-        _unique_code(conn, "flying_flights", flight_code, "flying flight")
+        unique_code(conn, "flying_flights", flight_code, "flying flight", _EXISTS_CODES)
         clash = conn.execute(
             "SELECT code FROM flying_flights WHERE plot_id = ? AND performance_id = ?",
             (plot["id"], performance_id),
@@ -2853,7 +2835,7 @@ def add_incident(
     )
     reporter = clean_text(reported_by, "reported_by") if reported_by is not None else actor
     with mutate(conn):
-        _unique_code(conn, "flying_incidents", incident_code, "flying incident")
+        unique_code(conn, "flying_incidents", incident_code, "flying incident", _EXISTS_CODES)
         view = _insert_incident(
             conn,
             actor,
@@ -3028,7 +3010,7 @@ def add_maintenance(
         )
     column = _ASSET_COLUMNS[asset_kind]
     with mutate(conn):
-        _unique_code(conn, "flying_maintenance", job_code, "flying maintenance")
+        unique_code(conn, "flying_maintenance", job_code, "flying maintenance", _EXISTS_CODES)
         cursor = conn.execute(
             f"INSERT INTO flying_maintenance (code, {column}, kind, scheduled_on,"
             " technician, notes) VALUES (?, ?, ?, ?, ?, ?)",
@@ -3319,7 +3301,7 @@ def add_hire(
         )
     column = _ASSET_COLUMNS[asset_kind]
     with mutate(conn):
-        _unique_code(conn, "flying_hires", hire_code, "flying hire")
+        unique_code(conn, "flying_hires", hire_code, "flying hire", _EXISTS_CODES)
         clash = conn.execute(
             f"SELECT code FROM flying_hires WHERE {column} = ?"
             " AND status IN ('booked', 'out')"
@@ -3570,7 +3552,7 @@ def readiness(conn: sqlite3.Connection, code: str, *, as_of: str) -> dict[str, A
         if person_id is None:
             continue
         record = _certification(conn, int(person_id), role)
-        if record is not None and _certification_state(record, day) == "current":
+        if record is not None and certification_state(record, day) == "current":
             expires = parse_date(str(record["expires_on"]))
             if (expires - day).days <= WARNING_WINDOW_DAYS:
                 warnings.append(
@@ -4207,7 +4189,7 @@ def digest(conn: sqlite3.Connection, *, as_of: str) -> dict[str, Any]:
     expiring: list[dict[str, Any]] = []
     expired_count = 0
     for operator in list_operators(conn):
-        state = _certification_state(operator, day)
+        state = certification_state(operator, day)
         if state == "expired":
             expired_count += 1
         elif state == "current":

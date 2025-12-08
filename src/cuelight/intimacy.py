@@ -74,6 +74,7 @@ from typing import Any
 
 from cuelight import audit, people, productions
 from cuelight.db import mutate
+from cuelight.department import active_person
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
     bounded_cents,
@@ -235,13 +236,6 @@ def _checkin_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"check-in {code} not found", code="intimacy_checkin_not_found")
     return dict(row)
-
-
-def _active_person(conn: sqlite3.Connection, code: str, role: str) -> dict[str, Any]:
-    person = people.get_person(conn, code)
-    if person["status"] != "active":
-        raise StateError(f"{role} {person['code']} is inactive", code="person_inactive")
-    return person
 
 
 def _live_production(conn: sqlite3.Connection, production_code: str) -> dict[str, Any]:
@@ -434,7 +428,7 @@ def add_scene(
     production = _live_production(conn, production_code)
     coordinator_id: int | None = None
     if coordinator_code is not None:
-        coordinator_id = int(_active_person(conn, coordinator_code, "coordinator")["id"])
+        coordinator_id = int(active_person(conn, coordinator_code, "coordinator")["id"])
     with mutate(conn):
         if conn.execute("SELECT id FROM intimacy_scenes WHERE code = ?", (scene_code,)).fetchone():
             raise ConflictError(
@@ -527,7 +521,7 @@ def set_coordinator(
     actor = require_actor(actor)
     scene = _scene_record(conn, scene_code)
     _ensure_scene_editable(scene, "coordinator changes")
-    coordinator = _active_person(conn, coordinator_code, "coordinator")
+    coordinator = active_person(conn, coordinator_code, "coordinator")
     if scene["coordinator_person_id"] == coordinator["id"]:
         raise StateError(
             f"{coordinator['code']} already coordinates {scene['code']}", code="no_change"
@@ -705,7 +699,7 @@ def add_participant(
     bounded_int(consent_valid_days, "consent_valid_days", minimum=1, maximum=730)
     scene = _scene_record(conn, scene_code)
     _ensure_scene_editable(scene, "participant edits")
-    person = _active_person(conn, person_code, "participant")
+    person = active_person(conn, person_code, "participant")
     if scene["coordinator_person_id"] == person["id"]:
         raise StateError(
             f"coordinator {person['code']} cannot participate in {scene['code']}",
@@ -713,7 +707,7 @@ def add_participant(
         )
     understudy_id: int | None = None
     if understudy_code is not None:
-        understudy = _active_person(conn, understudy_code, "understudy")
+        understudy = active_person(conn, understudy_code, "understudy")
         if understudy["id"] == person["id"]:
             raise ValidationError(
                 "an understudy cannot understudy themselves",
@@ -907,7 +901,7 @@ def declare_boundary(
     choice(category, BOUNDARY_CATEGORIES, "category")
     choice(level, BOUNDARY_LEVELS, "level")
     declared = parse_date(declared_on, "declared_on")
-    person = _active_person(conn, person_code, "person")
+    person = active_person(conn, person_code, "person")
     production = _live_production(conn, production_code)
     with mutate(conn):
         if conn.execute(
@@ -1251,7 +1245,7 @@ def add_rehearsal_attendee(
             f"rehearsal {rehearsal['code']} is {rehearsal['status']};" " attendees cannot be added",
             code="bad_intimacy_transition",
         )
-    person = _active_person(conn, person_code, "attendee")
+    person = active_person(conn, person_code, "attendee")
     scene = _scene_record(conn, str(rehearsal["scene_code"]))
     if rehearsal["closed"] and not essential:
         allowed = {int(scene["coordinator_person_id"] or 0)}
@@ -1373,7 +1367,7 @@ def add_rider(
     rider_code = clean_code(code, "rider code")
     bounded_int(version, "version", minimum=1, maximum=10_000)
     production = _live_production(conn, production_code)
-    person = _active_person(conn, person_code, "rider person")
+    person = active_person(conn, person_code, "rider person")
     with mutate(conn):
         if conn.execute("SELECT id FROM intimacy_riders WHERE code = ?", (rider_code,)).fetchone():
             raise ConflictError(f"rider {rider_code} already exists", code="intimacy_rider_exists")
@@ -1705,7 +1699,7 @@ def loan_garment(
             f"garment {garment['code']} is {garment['status']}",
             code="intimacy_garment_retired",
         )
-    person = _active_person(conn, person_code, "borrower")
+    person = active_person(conn, person_code, "borrower")
     scene_id: int | None = None
     if scene_code is not None:
         scene = _scene_record(conn, scene_code)

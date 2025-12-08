@@ -141,6 +141,7 @@ from typing import Any
 
 from cuelight import audit, people, productions
 from cuelight.db import mutate
+from cuelight.department import active_person, maintenance_totals, unique_code
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
     bounded_cents,
@@ -439,13 +440,6 @@ def _performance(conn: sqlite3.Connection, performance_id: int) -> dict[str, Any
     return dict(row)
 
 
-def _active_person(conn: sqlite3.Connection, code: str, role: str) -> dict[str, Any]:
-    person = people.get_person(conn, code)
-    if person["status"] != "active":
-        raise StateError(f"{role} {person['code']} is inactive", code="person_inactive")
-    return dict(person)
-
-
 def _refuse_retired_show(show: dict[str, Any], what: str) -> None:
     if show["status"] == "retired":
         raise StateError(
@@ -502,27 +496,7 @@ _EXISTS_CODES = {
 }
 
 
-def _unique_code(conn: sqlite3.Connection, table: str, code: str, label: str) -> None:
-    # ``table`` is always one of this module's own literals.
-    if conn.execute(f"SELECT id FROM {table} WHERE code = ?", (code,)).fetchone():
-        raise ConflictError(f"{label} {code} already exists", code=_EXISTS_CODES[table])
-
-
 # -------------------------------------------------------------------- units
-
-
-def _maintenance_totals(conn: sqlite3.Connection, unit_id: int) -> tuple[int, dict[str, int]]:
-    """Completed maintenance spend, total and per kind, exact cents."""
-    by_kind = {kind: 0 for kind in MAINTENANCE_KINDS}
-    rows = conn.execute(
-        "SELECT kind, COALESCE(SUM(cost_cents), 0) AS total"
-        " FROM drone_maintenance WHERE unit_id = ? AND status = 'done'"
-        " GROUP BY kind",
-        (unit_id,),
-    ).fetchall()
-    for row in rows:
-        by_kind[str(row["kind"])] = int(row["total"])
-    return sum(by_kind.values()), by_kind
 
 
 def _last_inspection_on(conn: sqlite3.Connection, unit_id: int) -> date | None:
@@ -548,7 +522,15 @@ def inspection_due_on(conn: sqlite3.Connection, unit_id: int) -> date | None:
 def _unit_view(conn: sqlite3.Connection, unit: dict[str, Any]) -> dict[str, Any]:
     view = dict(unit)
     view["flight_hours_x10"] = flight_hours_x10(int(view["flight_minutes"]))
-    total, by_kind = _maintenance_totals(conn, int(view["id"]))
+    total, by_kind = maintenance_totals(
+        conn,
+        "drone_maintenance",
+        "unit_id",
+        int(view["id"]),
+        MAINTENANCE_KINDS,
+        allowed_tables=frozenset({"drone_maintenance"}),
+        allowed_columns=frozenset({"unit_id"}),
+    )
     view["maintenance_cost_cents"] = total
     view["maintenance_by_kind_cents"] = by_kind
     last = _last_inspection_on(conn, int(view["id"]))
@@ -607,7 +589,7 @@ def add_unit(
         )
     serial_text = clean_text(serial, "serial", max_length=120)
     with mutate(conn):
-        _unique_code(conn, "drone_units", unit_code, "drone unit")
+        unique_code(conn, "drone_units", unit_code, "drone unit", _EXISTS_CODES)
         clash = conn.execute(
             "SELECT code FROM drone_units WHERE serial = ?", (serial_text,)
         ).fetchone()
@@ -760,9 +742,9 @@ def add_pilot(
     expires = parse_date(expires_on, "expires_on")
     if expires <= certified:
         raise ValidationError("expires_on must be after certified_on", code="licence_window")
-    person = _active_person(conn, person_code, "pilot")
+    person = active_person(conn, person_code, "pilot")
     with mutate(conn):
-        _unique_code(conn, "drone_pilots", pilot_code, "drone pilot")
+        unique_code(conn, "drone_pilots", pilot_code, "drone pilot", _EXISTS_CODES)
         clash = conn.execute(
             "SELECT code FROM drone_pilots WHERE person_id = ?", (person["id"],)
         ).fetchone()
@@ -961,7 +943,7 @@ def add_battery(
         else "available"
     )
     with mutate(conn):
-        _unique_code(conn, "drone_batteries", battery_code, "drone battery")
+        unique_code(conn, "drone_batteries", battery_code, "drone battery", _EXISTS_CODES)
         clash = conn.execute(
             "SELECT code FROM drone_batteries WHERE serial = ?", (serial_text,)
         ).fetchone()
@@ -1188,11 +1170,11 @@ def add_show(
     pic_id: int | None = None
     pic_label: str | None = None
     if pic_code is not None:
-        pic = _active_person(conn, pic_code, "PIC")
+        pic = active_person(conn, pic_code, "PIC")
         pic_id = int(pic["id"])
         pic_label = str(pic["code"])
     with mutate(conn):
-        _unique_code(conn, "drone_shows", show_code, "drone show")
+        unique_code(conn, "drone_shows", show_code, "drone show", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO drone_shows (code, production_id, title, pic_person_id, notes)"
             " VALUES (?, ?, ?, ?, ?)",
@@ -1280,7 +1262,7 @@ def set_show_pic(
     day = parse_date(as_of, "as_of") if as_of is not None else None
     show = _show_record(conn, code)
     _refuse_frozen_show(show, "PIC changes")
-    person = _active_person(conn, person_code, "PIC")
+    person = active_person(conn, person_code, "PIC")
     pilot = _pilot_for_person(conn, int(person["id"]))
     if pilot is None:
         raise StateError(f"{person['code']} holds no pilot licence", code="pic_unlicensed")
@@ -1485,7 +1467,7 @@ def add_zone(
     show = _show_record(conn, show_code)
     _refuse_frozen_show(show, "zones")
     with mutate(conn):
-        _unique_code(conn, "drone_zones", zone_code, "drone zone")
+        unique_code(conn, "drone_zones", zone_code, "drone zone", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO drone_zones (code, show_id, name, kind, max_altitude_m,"
             " min_audience_distance_m, notes) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -2101,7 +2083,7 @@ def add_weather(
                 code="performance_show_mismatch",
             )
     with mutate(conn):
-        _unique_code(conn, "drone_weather", weather_code, "drone weather")
+        unique_code(conn, "drone_weather", weather_code, "drone weather", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO drone_weather (code, show_id, performance_id, recorded_at,"
             " recorded_by, wind_kmh, gust_kmh, visibility_m, temperature_c, notes)"
@@ -2273,7 +2255,7 @@ def add_check(
                 code="performance_show_mismatch",
             )
     with mutate(conn):
-        _unique_code(conn, "drone_checks", check_code, "drone check")
+        unique_code(conn, "drone_checks", check_code, "drone check", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO drone_checks (code, show_id, performance_id, kind,"
             " result, checked_at, checked_by, notes)"
@@ -2455,7 +2437,7 @@ def add_incident(
     show = _show_record(conn, show_code) if show_code is not None else None
     unit = _unit_record(conn, unit_code) if unit_code is not None else None
     with mutate(conn):
-        _unique_code(conn, "drone_incidents", incident_code, "drone incident")
+        unique_code(conn, "drone_incidents", incident_code, "drone incident", _EXISTS_CODES)
         _insert_incident(
             conn,
             actor,
@@ -2625,7 +2607,7 @@ def add_maintenance(
             code="drone_unit_retired",
         )
     with mutate(conn):
-        _unique_code(conn, "drone_maintenance", maintenance_code, "drone maintenance")
+        unique_code(conn, "drone_maintenance", maintenance_code, "drone maintenance", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO drone_maintenance (code, unit_id, kind, scheduled_on,"
             " cost_cents, technician, notes) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -2864,7 +2846,7 @@ def add_hire(
             code="drone_unit_not_active",
         )
     with mutate(conn):
-        _unique_code(conn, "drone_hires", hire_code, "drone hire")
+        unique_code(conn, "drone_hires", hire_code, "drone hire", _EXISTS_CODES)
         clash = conn.execute(
             "SELECT code, starts_on, ends_on FROM drone_hires"
             " WHERE unit_id = ? AND status IN ('booked', 'out')"

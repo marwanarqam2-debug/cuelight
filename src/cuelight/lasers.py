@@ -105,6 +105,7 @@ from typing import Any
 
 from cuelight import audit, people, productions
 from cuelight.db import mutate
+from cuelight.department import active_person, certification_state, maintenance_totals, unique_code
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
     bounded_cents,
@@ -365,13 +366,6 @@ def _performance(conn: sqlite3.Connection, performance_id: int) -> dict[str, Any
     return dict(row)
 
 
-def _active_person(conn: sqlite3.Connection, code: str, role: str) -> dict[str, Any]:
-    person = people.get_person(conn, code)
-    if person["status"] != "active":
-        raise StateError(f"{role} {person['code']} is inactive", code="person_inactive")
-    return dict(person)
-
-
 def _refuse_retired_show(show: dict[str, Any], what: str) -> None:
     if show["status"] == "retired":
         raise StateError(
@@ -423,27 +417,7 @@ _EXISTS_CODES = {
 }
 
 
-def _unique_code(conn: sqlite3.Connection, table: str, code: str, label: str) -> None:
-    # ``table`` is always one of this module's own literals.
-    if conn.execute(f"SELECT id FROM {table} WHERE code = ?", (code,)).fetchone():
-        raise ConflictError(f"{label} {code} already exists", code=_EXISTS_CODES[table])
-
-
 # -------------------------------------------------------------------- units
-
-
-def _maintenance_totals(conn: sqlite3.Connection, unit_id: int) -> tuple[int, dict[str, int]]:
-    """Completed maintenance spend, total and per kind, exact cents."""
-    by_kind = {kind: 0 for kind in MAINTENANCE_KINDS}
-    rows = conn.execute(
-        "SELECT kind, COALESCE(SUM(cost_cents), 0) AS total"
-        " FROM laser_maintenance WHERE unit_id = ? AND status = 'done'"
-        " GROUP BY kind",
-        (unit_id,),
-    ).fetchall()
-    for row in rows:
-        by_kind[str(row["kind"])] = int(row["total"])
-    return sum(by_kind.values()), by_kind
 
 
 def _last_calibration_on(conn: sqlite3.Connection, unit_id: int) -> date | None:
@@ -469,7 +443,15 @@ def _unit_view(conn: sqlite3.Connection, unit: dict[str, Any]) -> dict[str, Any]
     view = dict(unit)
     view["scan_capable"] = bool(view["scan_capable"])
     view["nohd_m_x10"] = nohd_m_x10(int(view["max_power_mw"]))
-    total, by_kind = _maintenance_totals(conn, int(view["id"]))
+    total, by_kind = maintenance_totals(
+        conn,
+        "laser_maintenance",
+        "unit_id",
+        int(view["id"]),
+        MAINTENANCE_KINDS,
+        allowed_tables=frozenset({"laser_maintenance"}),
+        allowed_columns=frozenset({"unit_id"}),
+    )
     view["maintenance_cost_cents"] = total
     view["maintenance_by_kind_cents"] = by_kind
     last = _last_calibration_on(conn, int(view["id"]))
@@ -506,7 +488,7 @@ def add_unit(
     bounded_int(max_power_mw, "max_power_mw", minimum=1, maximum=100_000)
     bounded_cents(purchase_cost_cents, "purchase_cost_cents", maximum=MAX_VALUE_CENTS)
     with mutate(conn):
-        _unique_code(conn, "laser_units", unit_code, "laser unit")
+        unique_code(conn, "laser_units", unit_code, "laser unit", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO laser_units (code, name, laser_class, wavelength_nm,"
             " max_power_mw, scan_capable, purchase_cost_cents, notes)"
@@ -608,17 +590,6 @@ def retire_unit(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, An
 # ---------------------------------------------------------------- operators
 
 
-def _certification_state(operator: dict[str, Any], as_of: date) -> str:
-    """``current``, ``suspended``, ``expired`` or ``not_yet_valid``."""
-    if operator["status"] == "suspended":
-        return "suspended"
-    if operator["status"] == "expired" or parse_date(str(operator["expires_on"])) < as_of:
-        return "expired"
-    if parse_date(str(operator["certified_on"])) > as_of:
-        return "not_yet_valid"
-    return "current"
-
-
 def add_operator(
     conn: sqlite3.Connection,
     actor: str,
@@ -638,9 +609,9 @@ def add_operator(
     expires = parse_date(expires_on, "expires_on")
     if expires <= certified:
         raise ValidationError("expires_on must be after certified_on", code="certification_window")
-    person = _active_person(conn, person_code, "operator")
+    person = active_person(conn, person_code, "operator")
     with mutate(conn):
-        _unique_code(conn, "laser_operators", operator_code, "laser operator")
+        unique_code(conn, "laser_operators", operator_code, "laser operator", _EXISTS_CODES)
         clash = conn.execute(
             "SELECT code FROM laser_operators WHERE person_id = ? AND role = ?",
             (person["id"], role),
@@ -750,7 +721,7 @@ def reactivate_operator(
     actor = require_actor(actor)
     day = parse_date(as_of, "as_of")
     operator = _operator_record(conn, code)
-    if operator["status"] == "active" and _certification_state(operator, day) == "current":
+    if operator["status"] == "active" and certification_state(operator, day) == "current":
         raise StateError(f"laser operator {operator['code']} is already active", code="no_change")
     if parse_date(str(operator["expires_on"])) < day:
         with mutate(conn):
@@ -808,7 +779,7 @@ def _lso_blockers(
                 "message": f"LSO {show['lso_code']} holds no lso certification",
             }
         ]
-    state = _certification_state(record, as_of)
+    state = certification_state(record, as_of)
     if state != "current":
         return [
             {
@@ -855,11 +826,11 @@ def add_show(
     lso_id: int | None = None
     lso_label: str | None = None
     if lso_code is not None:
-        lso = _active_person(conn, lso_code, "LSO")
+        lso = active_person(conn, lso_code, "LSO")
         lso_id = int(lso["id"])
         lso_label = str(lso["code"])
     with mutate(conn):
-        _unique_code(conn, "laser_shows", show_code, "laser show")
+        unique_code(conn, "laser_shows", show_code, "laser show", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO laser_shows (code, production_id, title, lso_person_id,"
             " audience_scanning, notes) VALUES (?, ?, ?, ?, ?, ?)",
@@ -946,12 +917,12 @@ def set_show_lso(
     day = parse_date(as_of, "as_of") if as_of is not None else None
     show = _show_record(conn, code)
     _refuse_frozen_show(show, "LSO changes")
-    person = _active_person(conn, person_code, "LSO")
+    person = active_person(conn, person_code, "LSO")
     record = _lso_record(conn, int(person["id"]))
     if record is None:
         raise StateError(f"{person['code']} holds no lso certification", code="lso_uncertified")
     if day is not None:
-        state = _certification_state(record, day)
+        state = certification_state(record, day)
         if state != "current":
             raise StateError(
                 f"LSO {person['code']} certification is {state} on {day.isoformat()}"
@@ -1257,7 +1228,7 @@ def add_zone(
     show = _show_record(conn, show_code)
     _refuse_frozen_show(show, "zones")
     with mutate(conn):
-        _unique_code(conn, "laser_zones", zone_code, "laser zone")
+        unique_code(conn, "laser_zones", zone_code, "laser zone", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO laser_zones (code, show_id, name, kind,"
             " min_distance_m_x10, notes) VALUES (?, ?, ?, ?, ?, ?)",
@@ -1397,7 +1368,9 @@ def add_measurement(
     else:
         limit = limit_uw_cm2
     with mutate(conn):
-        _unique_code(conn, "laser_measurements", measurement_code, "laser measurement")
+        unique_code(
+            conn, "laser_measurements", measurement_code, "laser measurement", _EXISTS_CODES
+        )
         cursor = conn.execute(
             "INSERT INTO laser_measurements (code, show_id, cue_id, zone_id,"
             " measured_on, measured_by, irradiance_uw_cm2, limit_uw_cm2,"
@@ -1512,7 +1485,7 @@ def add_check(
                 code="performance_show_mismatch",
             )
     with mutate(conn):
-        _unique_code(conn, "laser_checks", check_code, "laser check")
+        unique_code(conn, "laser_checks", check_code, "laser check", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO laser_checks (code, show_id, performance_id, kind,"
             " result, checked_at, checked_by, notes)"
@@ -1694,7 +1667,7 @@ def add_incident(
     show = _show_record(conn, show_code) if show_code is not None else None
     unit = _unit_record(conn, unit_code) if unit_code is not None else None
     with mutate(conn):
-        _unique_code(conn, "laser_incidents", incident_code, "laser incident")
+        unique_code(conn, "laser_incidents", incident_code, "laser incident", _EXISTS_CODES)
         _insert_incident(
             conn,
             actor,
@@ -1864,7 +1837,7 @@ def add_maintenance(
             code="laser_unit_retired",
         )
     with mutate(conn):
-        _unique_code(conn, "laser_maintenance", maintenance_code, "laser maintenance")
+        unique_code(conn, "laser_maintenance", maintenance_code, "laser maintenance", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO laser_maintenance (code, unit_id, kind, scheduled_on,"
             " cost_cents, technician, notes) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -2103,7 +2076,7 @@ def add_hire(
             code="laser_unit_not_active",
         )
     with mutate(conn):
-        _unique_code(conn, "laser_hires", hire_code, "laser hire")
+        unique_code(conn, "laser_hires", hire_code, "laser hire", _EXISTS_CODES)
         clash = conn.execute(
             "SELECT code, starts_on, ends_on FROM laser_hires"
             " WHERE unit_id = ? AND status IN ('booked', 'out')"
@@ -2324,7 +2297,7 @@ def readiness(conn: sqlite3.Connection, code: str, *, as_of: str) -> dict[str, A
     blockers.extend(_lso_blockers(conn, show, day))
     if show["lso_person_id"] is not None:
         record = _lso_record(conn, int(show["lso_person_id"]))
-        if record is not None and _certification_state(record, day) == "current":
+        if record is not None and certification_state(record, day) == "current":
             expires = parse_date(str(record["expires_on"]))
             if (expires - day).days <= WARNING_WINDOW_DAYS:
                 warnings.append(
@@ -2751,7 +2724,7 @@ def digest(conn: sqlite3.Connection, *, as_of: str) -> dict[str, Any]:
     expiring: list[dict[str, Any]] = []
     expired_count = 0
     for operator in list_operators(conn):
-        state = _certification_state(operator, day)
+        state = certification_state(operator, day)
         if state == "expired":
             expired_count += 1
         elif state == "current":

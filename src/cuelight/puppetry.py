@@ -80,6 +80,7 @@ from typing import Any
 
 from cuelight import audit, people, productions
 from cuelight.db import mutate
+from cuelight.department import active_person, maintenance_totals
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
     bounded_cents,
@@ -242,13 +243,6 @@ def _performance(conn: sqlite3.Connection, performance_id: int) -> dict[str, Any
             f"performance #{performance_id} not found", code="performance_not_found"
         )
     return dict(row)
-
-
-def _active_person(conn: sqlite3.Connection, code: str, role: str) -> dict[str, Any]:
-    person = people.get_person(conn, code)
-    if person["status"] != "active":
-        raise StateError(f"{role} {person['code']} is inactive", code="person_inactive")
-    return dict(person)
 
 
 def _refuse_retired(puppet: dict[str, Any], what: str) -> None:
@@ -424,7 +418,7 @@ def add_puppet(
         production_label = str(production["code"])
     builder_id: int | None = None
     if builder_code is not None:
-        builder_id = int(_active_person(conn, builder_code, "builder")["id"])
+        builder_id = int(active_person(conn, builder_code, "builder")["id"])
     with mutate(conn):
         if conn.execute("SELECT id FROM puppets WHERE code = ?", (puppet_code,)).fetchone():
             raise ConflictError(f"puppet {puppet_code} already exists", code="puppet_exists")
@@ -458,20 +452,6 @@ def add_puppet(
     return get_puppet(conn, puppet_code)
 
 
-def _maintenance_totals(conn: sqlite3.Connection, puppet_id: int) -> tuple[int, dict[str, int]]:
-    """Completed maintenance spend, total and per kind, exact cents."""
-    by_kind = {kind: 0 for kind in MAINTENANCE_KINDS}
-    rows = conn.execute(
-        "SELECT kind, COALESCE(SUM(cost_cents), 0) AS total"
-        " FROM puppet_maintenance WHERE puppet_id = ? AND status = 'done'"
-        " GROUP BY kind",
-        (puppet_id,),
-    ).fetchall()
-    for row in rows:
-        by_kind[str(row["kind"])] = int(row["total"])
-    return sum(by_kind.values()), by_kind
-
-
 def get_puppet(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
     """One puppet with operators, controls, costs and gate counts."""
     puppet = _puppet_record(conn, code)
@@ -482,7 +462,15 @@ def get_puppet(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
     puppet["certified_leads"] = leads
     puppet["broken_controls"] = _controls_by_status(conn, int(puppet["id"]), "broken")
     puppet["worn_controls"] = _controls_by_status(conn, int(puppet["id"]), "worn")
-    total, by_kind = _maintenance_totals(conn, int(puppet["id"]))
+    total, by_kind = maintenance_totals(
+        conn,
+        "puppet_maintenance",
+        "puppet_id",
+        int(puppet["id"]),
+        MAINTENANCE_KINDS,
+        allowed_tables=frozenset({"puppet_maintenance"}),
+        allowed_columns=frozenset({"puppet_id"}),
+    )
     puppet["maintenance_cost_cents"] = total
     puppet["maintenance_by_kind_cents"] = by_kind
     damage = _open_damage(conn, int(puppet["id"]), DAMAGE_SEVERITIES)
@@ -626,7 +614,7 @@ def add_operator(
         )
     puppet = _puppet_record(conn, puppet_code)
     _refuse_retired(puppet, "operators")
-    person = _active_person(conn, person_code, "operator")
+    person = active_person(conn, person_code, "operator")
     with mutate(conn):
         clash = conn.execute(
             "SELECT id FROM puppet_operators WHERE puppet_id = ?" " AND person_id = ? AND role = ?",
@@ -740,7 +728,7 @@ def certify_operator(
     operator = get_operator(conn, puppet_code, person_code, role)
     puppet = _puppet_record(conn, puppet_code)
     _refuse_retired(puppet, "operator certification")
-    person = _active_person(conn, person_code, "operator")
+    person = active_person(conn, person_code, "operator")
     if operator["certified"]:
         raise StateError(
             f"{person['code']} is already a certified {role} on {puppet['code']}",
@@ -995,7 +983,7 @@ def _check_assignment_conflicts(
 def _validate_lead(
     conn: sqlite3.Connection, puppet: dict[str, Any], lead_code: str
 ) -> dict[str, Any]:
-    lead = _active_person(conn, lead_code, "lead operator")
+    lead = active_person(conn, lead_code, "lead operator")
     if not _certified_lead(conn, int(puppet["id"]), int(lead["id"])):
         raise StateError(
             f"{lead['code']} is not a certified lead operator of {puppet['code']}",
@@ -1321,7 +1309,7 @@ def add_maintenance(
     _refuse_retired(puppet, "maintenance")
     technician_id: int | None = None
     if technician_code is not None:
-        technician_id = int(_active_person(conn, technician_code, "technician")["id"])
+        technician_id = int(active_person(conn, technician_code, "technician")["id"])
     with mutate(conn):
         if conn.execute(
             "SELECT id FROM puppet_maintenance WHERE code = ?", (maintenance_code,)
@@ -1918,7 +1906,7 @@ def add_rehearsal_attendee(
             code="rehearsal_not_scheduled",
         )
     puppet = _puppet_by_id(conn, int(rehearsal["puppet_id"]))
-    person = _active_person(conn, person_code, "attendee")
+    person = active_person(conn, person_code, "attendee")
     is_operator = conn.execute(
         "SELECT id FROM puppet_operators WHERE puppet_id = ? AND person_id = ?",
         (puppet["id"], person["id"]),

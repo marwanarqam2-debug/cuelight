@@ -129,6 +129,13 @@ from typing import Any
 
 from cuelight import audit, people, productions
 from cuelight.db import mutate
+from cuelight.department import (
+    active_person,
+    asset_column,
+    certification_state,
+    maintenance_totals,
+    unique_code,
+)
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
     bounded_cents,
@@ -570,13 +577,6 @@ def _performance(conn: sqlite3.Connection, performance_id: int) -> dict[str, Any
     return dict(row)
 
 
-def _active_person(conn: sqlite3.Connection, code: str, role: str) -> dict[str, Any]:
-    person = people.get_person(conn, code)
-    if person["status"] != "active":
-        raise StateError(f"{role} {person['code']} is inactive", code="person_inactive")
-    return dict(person)
-
-
 def _asset_record(conn: sqlite3.Connection, asset_kind: str, code: str) -> dict[str, Any]:
     choice(asset_kind, ASSET_KINDS, "asset_kind")
     if asset_kind == "tank":
@@ -676,29 +676,6 @@ _EXISTS_CODES = {
 }
 
 
-def _unique_code(conn: sqlite3.Connection, table: str, code: str, label: str) -> None:
-    # ``table`` is always one of this module's own literals.
-    if conn.execute(f"SELECT id FROM {table} WHERE code = ?", (code,)).fetchone():
-        raise ConflictError(f"{label} {code} already exists", code=_EXISTS_CODES[table])
-
-
-def _maintenance_totals(
-    conn: sqlite3.Connection, asset_kind: str, asset_id: int
-) -> tuple[int, dict[str, int]]:
-    """Completed maintenance spend for one asset, total and per kind."""
-    column = _ASSET_COLUMNS[asset_kind]
-    by_kind = {kind: 0 for kind in MAINTENANCE_KINDS}
-    rows = conn.execute(
-        "SELECT kind, COALESCE(SUM(cost_cents), 0) AS total"
-        f" FROM water_maintenance WHERE {column} = ? AND status = 'done'"
-        " GROUP BY kind",
-        (asset_id,),
-    ).fetchall()
-    for row in rows:
-        by_kind[str(row["kind"])] = int(row["total"])
-    return sum(by_kind.values()), by_kind
-
-
 def _open_incident_count(conn: sqlite3.Connection, asset_kind: str, asset_id: int) -> int:
     column = _ASSET_COLUMNS[asset_kind]
     row = conn.execute(
@@ -730,7 +707,15 @@ def _tank_view(conn: sqlite3.Connection, tank: dict[str, Any]) -> dict[str, Any]
     view["usable_capacity_litres"] = usable_capacity_litres(capacity)
     view["available_litres"] = available_litres(level, capacity)
     view["level_bp"] = level * 10_000 // capacity if capacity else 0
-    total, by_kind = _maintenance_totals(conn, "tank", int(view["id"]))
+    total, by_kind = maintenance_totals(
+        conn,
+        "water_maintenance",
+        asset_column(_ASSET_COLUMNS, "tank"),
+        int(view["id"]),
+        MAINTENANCE_KINDS,
+        allowed_tables=frozenset({"water_maintenance"}),
+        allowed_columns=frozenset(_ASSET_COLUMNS.values()),
+    )
     view["maintenance_cost_cents"] = total
     view["maintenance_by_kind_cents"] = by_kind
     view["open_incident_count"] = _open_incident_count(conn, "tank", int(view["id"]))
@@ -771,7 +756,7 @@ def add_tank(
         )
     bounded_cents(purchase_cost_cents, "purchase_cost_cents", maximum=MAX_VALUE_CENTS)
     with mutate(conn):
-        _unique_code(conn, "water_tanks", tank_code, "water tank")
+        unique_code(conn, "water_tanks", tank_code, "water tank", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO water_tanks (code, name, capacity_litres, level_litres,"
             " purchase_cost_cents, notes) VALUES (?, ?, ?, ?, ?, ?)",
@@ -929,7 +914,15 @@ def retire_tank(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, An
 
 def _pump_view(conn: sqlite3.Connection, pump: dict[str, Any]) -> dict[str, Any]:
     view = dict(pump)
-    total, by_kind = _maintenance_totals(conn, "pump", int(view["id"]))
+    total, by_kind = maintenance_totals(
+        conn,
+        "water_maintenance",
+        asset_column(_ASSET_COLUMNS, "pump"),
+        int(view["id"]),
+        MAINTENANCE_KINDS,
+        allowed_tables=frozenset({"water_maintenance"}),
+        allowed_columns=frozenset(_ASSET_COLUMNS.values()),
+    )
     view["maintenance_cost_cents"] = total
     view["maintenance_by_kind_cents"] = by_kind
     view["open_incident_count"] = _open_incident_count(conn, "pump", int(view["id"]))
@@ -965,7 +958,7 @@ def add_pump(
             code="water_tank_retired",
         )
     with mutate(conn):
-        _unique_code(conn, "water_pumps", pump_code, "water pump")
+        unique_code(conn, "water_pumps", pump_code, "water pump", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO water_pumps (code, name, tank_id, flow_l_min,"
             " pressure_bar_x10, purchase_cost_cents, notes)"
@@ -1026,17 +1019,6 @@ def retire_pump(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, An
 # ---------------------------------------------------------------- operators
 
 
-def _certification_state(operator: dict[str, Any], as_of: date) -> str:
-    """``current``, ``suspended``, ``expired`` or ``not_yet_valid``."""
-    if operator["status"] == "suspended":
-        return "suspended"
-    if operator["status"] == "expired" or parse_date(str(operator["expires_on"])) < as_of:
-        return "expired"
-    if parse_date(str(operator["certified_on"])) > as_of:
-        return "not_yet_valid"
-    return "current"
-
-
 def add_operator(
     conn: sqlite3.Connection,
     actor: str,
@@ -1056,9 +1038,9 @@ def add_operator(
     expires = parse_date(expires_on, "expires_on")
     if expires <= certified:
         raise ValidationError("expires_on must be after certified_on", code="certification_window")
-    person = _active_person(conn, person_code, "operator")
+    person = active_person(conn, person_code, "operator")
     with mutate(conn):
-        _unique_code(conn, "water_operators", operator_code, "water operator")
+        unique_code(conn, "water_operators", operator_code, "water operator", _EXISTS_CODES)
         clash = conn.execute(
             "SELECT code FROM water_operators WHERE person_id = ? AND role = ?",
             (person["id"], role),
@@ -1170,7 +1152,7 @@ def reactivate_operator(
     actor = require_actor(actor)
     day = parse_date(as_of, "as_of")
     operator = _operator_record(conn, code)
-    if operator["status"] == "active" and _certification_state(operator, day) == "current":
+    if operator["status"] == "active" and certification_state(operator, day) == "current":
         raise StateError(f"water operator {operator['code']} is already active", code="no_change")
     if parse_date(str(operator["expires_on"])) < day:
         with mutate(conn):
@@ -1229,7 +1211,7 @@ def _operator_blockers(
                 "message": f"operator {plan['operator_code']} holds no operator" " certification",
             }
         ]
-    state = _certification_state(record, as_of)
+    state = certification_state(record, as_of)
     if state != "current":
         return [
             {
@@ -1288,11 +1270,11 @@ def add_plan(
     operator_id: int | None = None
     operator_label: str | None = None
     if operator_code is not None:
-        operator = _active_person(conn, operator_code, "operator")
+        operator = active_person(conn, operator_code, "operator")
         operator_id = int(operator["id"])
         operator_label = str(operator["code"])
     with mutate(conn):
-        _unique_code(conn, "water_plans", plan_code, "water plan")
+        unique_code(conn, "water_plans", plan_code, "water plan", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO water_plans (code, production_id, title,"
             " operator_person_id, stage_area_m2_x10, floor_limit_kg_m2_x10,"
@@ -1402,7 +1384,7 @@ def set_plan_operator(
     day = parse_date(as_of, "as_of") if as_of is not None else None
     plan = _plan_record(conn, code)
     _refuse_frozen_plan(plan, "operator changes")
-    person = _active_person(conn, person_code, "operator")
+    person = active_person(conn, person_code, "operator")
     record = _operator_certification(conn, int(person["id"]))
     if record is None:
         raise StateError(
@@ -1410,7 +1392,7 @@ def set_plan_operator(
             code="operator_uncertified",
         )
     if day is not None:
-        state = _certification_state(record, day)
+        state = certification_state(record, day)
         if state != "current":
             raise StateError(
                 f"operator {person['code']} certification is {state} on"
@@ -1561,7 +1543,15 @@ def retire_plan(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, An
 
 def _rig_view(conn: sqlite3.Connection, rig: dict[str, Any]) -> dict[str, Any]:
     view = dict(rig)
-    total, by_kind = _maintenance_totals(conn, "rig", int(view["id"]))
+    total, by_kind = maintenance_totals(
+        conn,
+        "water_maintenance",
+        asset_column(_ASSET_COLUMNS, "rig"),
+        int(view["id"]),
+        MAINTENANCE_KINDS,
+        allowed_tables=frozenset({"water_maintenance"}),
+        allowed_columns=frozenset(_ASSET_COLUMNS.values()),
+    )
     view["maintenance_cost_cents"] = total
     view["maintenance_by_kind_cents"] = by_kind
     view["open_incident_count"] = _open_incident_count(conn, "rig", int(view["id"]))
@@ -1617,7 +1607,7 @@ def add_rig(
             code="rig_flow_over_pump",
         )
     with mutate(conn):
-        _unique_code(conn, "water_rigs", rig_code, "water rig")
+        unique_code(conn, "water_rigs", rig_code, "water rig", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO water_rigs (code, plan_id, name, kind, pump_id, tank_id,"
             " max_flow_l_min, purchase_cost_cents, notes)"
@@ -1910,7 +1900,7 @@ def add_quality_test(
         )
     expires = tested + timedelta(days=valid_days)
     with mutate(conn):
-        _unique_code(conn, "water_quality_tests", test_code, "water quality test")
+        unique_code(conn, "water_quality_tests", test_code, "water quality test", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO water_quality_tests (code, tank_id, tested_on, expires_on,"
             " tested_by, cfu_per_litre, temperature_c_x10, lab, notes)"
@@ -2105,7 +2095,7 @@ def add_dosing(
             code="water_tank_empty",
         )
     with mutate(conn):
-        _unique_code(conn, "water_dosing", dosing_code, "water dosing")
+        unique_code(conn, "water_dosing", dosing_code, "water dosing", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO water_dosing (code, tank_id, chemical, dose_ml,"
             " tank_volume_litres, dosed_on, dosed_by, cost_cents, notes)"
@@ -2204,7 +2194,7 @@ def add_check(
                 code="performance_plan_mismatch",
             )
     with mutate(conn):
-        _unique_code(conn, "water_checks", check_code, "water check")
+        unique_code(conn, "water_checks", check_code, "water check", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO water_checks (code, plan_id, performance_id, kind,"
             " result, checked_at, checked_by, notes)"
@@ -2355,7 +2345,7 @@ def record_usage(
         )
     refill_cost = litres_used * int(plan["refill_cost_cents_per_litre"])
     with mutate(conn):
-        _unique_code(conn, "water_usage", usage_code, "water usage")
+        unique_code(conn, "water_usage", usage_code, "water usage", _EXISTS_CODES)
         clash = conn.execute(
             "SELECT code FROM water_usage WHERE plan_id = ?"
             " AND performance_id = ? AND tank_id = ?",
@@ -2576,7 +2566,7 @@ def add_incident(
         else None
     )
     with mutate(conn):
-        _unique_code(conn, "water_incidents", incident_code, "water incident")
+        unique_code(conn, "water_incidents", incident_code, "water incident", _EXISTS_CODES)
         _insert_incident(
             conn,
             actor,
@@ -2768,7 +2758,7 @@ def add_maintenance(
     columns: dict[str, int | None] = {"tank_id": None, "pump_id": None, "rig_id": None}
     columns[_ASSET_COLUMNS[asset_kind]] = int(asset["id"])
     with mutate(conn):
-        _unique_code(conn, "water_maintenance", maintenance_code, "water maintenance")
+        unique_code(conn, "water_maintenance", maintenance_code, "water maintenance", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO water_maintenance (code, tank_id, pump_id, rig_id, kind,"
             " scheduled_on, cost_cents, technician, notes)"
@@ -3054,7 +3044,7 @@ def add_hire(
     columns: dict[str, int | None] = {"tank_id": None, "pump_id": None, "rig_id": None}
     columns[column] = int(asset["id"])
     with mutate(conn):
-        _unique_code(conn, "water_hires", hire_code, "water hire")
+        unique_code(conn, "water_hires", hire_code, "water hire", _EXISTS_CODES)
         clash = conn.execute(
             "SELECT code, starts_on, ends_on FROM water_hires"
             f" WHERE {column} = ? AND status IN ('booked', 'out')"
@@ -3297,7 +3287,7 @@ def readiness(conn: sqlite3.Connection, code: str, *, as_of: str) -> dict[str, A
     blockers.extend(_operator_blockers(conn, plan, day))
     if plan["operator_person_id"] is not None:
         record = _operator_certification(conn, int(plan["operator_person_id"]))
-        if record is not None and _certification_state(record, day) == "current":
+        if record is not None and certification_state(record, day) == "current":
             expires = parse_date(str(record["expires_on"]))
             if (expires - day).days <= WARNING_WINDOW_DAYS:
                 warnings.append(
@@ -3788,7 +3778,7 @@ def digest(conn: sqlite3.Connection, *, as_of: str) -> dict[str, Any]:
     expiring: list[dict[str, Any]] = []
     expired_count = 0
     for operator in list_operators(conn):
-        state = _certification_state(operator, day)
+        state = certification_state(operator, day)
         if state == "expired":
             expired_count += 1
         elif state == "current":

@@ -132,6 +132,7 @@ from typing import Any
 
 from cuelight import audit, productions
 from cuelight.db import mutate
+from cuelight.department import asset_column, maintenance_totals, unique_code
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
     bounded_cents,
@@ -657,6 +658,8 @@ def _drop_plans_for_equipment(
     return dropped
 
 
+_ASSET_COLUMNS = {"generator": "generator_id", "board": "board_id", "cable": "cable_id"}
+
 _EXISTS_CODES = {
     "power_generators": "power_generator_exists",
     "power_boards": "power_board_exists",
@@ -672,28 +675,6 @@ _EXISTS_CODES = {
     "power_maintenance": "power_maintenance_exists",
     "power_hires": "power_hire_exists",
 }
-
-
-def _unique_code(conn: sqlite3.Connection, table: str, code: str, label: str) -> None:
-    # ``table`` is always one of this module's own literals.
-    if conn.execute(f"SELECT id FROM {table} WHERE code = ?", (code,)).fetchone():
-        raise ConflictError(f"{label} {code} already exists", code=_EXISTS_CODES[table])
-
-
-def _maintenance_totals(
-    conn: sqlite3.Connection, kind: str, equipment_id: int
-) -> tuple[int, dict[str, int]]:
-    """Completed maintenance spend, total and per kind, exact cents."""
-    by_kind = {name: 0 for name in MAINTENANCE_KINDS}
-    rows = conn.execute(
-        "SELECT kind, COALESCE(SUM(cost_cents), 0) AS total"
-        f" FROM power_maintenance WHERE {kind}_id = ? AND status = 'done'"
-        " GROUP BY kind",
-        (equipment_id,),
-    ).fetchall()
-    for row in rows:
-        by_kind[str(row["kind"])] = int(row["total"])
-    return sum(by_kind.values()), by_kind
 
 
 def _open_incident_count(conn: sqlite3.Connection, kind: str, equipment_id: int) -> int:
@@ -731,7 +712,15 @@ def _generator_view(conn: sqlite3.Connection, generator: dict[str, Any]) -> dict
     tank = int(view["tank_litres_x10"])
     view["fuel_percent_bp"] = _percent_bp(int(view["fuel_litres_x10"]), tank) if tank else None
     view["low_fuel"] = bool(tank) and int(view["fuel_percent_bp"] or 0) < LOW_FUEL_BP
-    total, by_kind = _maintenance_totals(conn, "generator", int(view["id"]))
+    total, by_kind = maintenance_totals(
+        conn,
+        "power_maintenance",
+        asset_column(_ASSET_COLUMNS, "generator"),
+        int(view["id"]),
+        MAINTENANCE_KINDS,
+        allowed_tables=frozenset({"power_maintenance"}),
+        allowed_columns=frozenset(_ASSET_COLUMNS.values()),
+    )
     view["maintenance_cost_cents"] = total
     view["maintenance_by_kind_cents"] = by_kind
     view["open_incident_count"] = _open_incident_count(conn, "generator", int(view["id"]))
@@ -772,7 +761,7 @@ def add_generator(
         raise ValidationError("fuel_litres_x10 exceeds tank_litres_x10", code="fuel_over_tank")
     bounded_cents(purchase_cost_cents, "purchase_cost_cents", maximum=MAX_VALUE_CENTS)
     with mutate(conn):
-        _unique_code(conn, "power_generators", generator_code, "generator")
+        unique_code(conn, "power_generators", generator_code, "generator", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO power_generators (code, name, kva_x10, fuel_type,"
             " reserve_percent, tank_litres_x10, fuel_litres_x10,"
@@ -883,7 +872,15 @@ def _board_view(conn: sqlite3.Connection, board: dict[str, Any]) -> dict[str, An
     # Per-phase rating: a balanced three-phase board of R amps per
     # phase carries sqrt(3) * 400 * R VA in total.
     view["capacity_va"] = _half_up(math.sqrt(3) * THREE_PHASE_VOLTS * int(view["rating_amps"]))
-    total, by_kind = _maintenance_totals(conn, "board", int(view["id"]))
+    total, by_kind = maintenance_totals(
+        conn,
+        "power_maintenance",
+        asset_column(_ASSET_COLUMNS, "board"),
+        int(view["id"]),
+        MAINTENANCE_KINDS,
+        allowed_tables=frozenset({"power_maintenance"}),
+        allowed_columns=frozenset(_ASSET_COLUMNS.values()),
+    )
     view["maintenance_cost_cents"] = total
     view["maintenance_by_kind_cents"] = by_kind
     view["open_incident_count"] = _open_incident_count(conn, "board", int(view["id"]))
@@ -928,7 +925,7 @@ def add_board(
                 code="power_generator_not_active",
             )
     with mutate(conn):
-        _unique_code(conn, "power_boards", board_code, "board")
+        unique_code(conn, "power_boards", board_code, "board", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO power_boards (code, name, generator_id, rating_amps,"
             " purchase_cost_cents, notes) VALUES (?, ?, ?, ?, ?, ?)",
@@ -998,7 +995,15 @@ def retire_board(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, A
 def _cable_view(conn: sqlite3.Connection, cable: dict[str, Any]) -> dict[str, Any]:
     view = dict(cable)
     view["rating_amps"] = cable_rating_amps(int(view["cross_section_mm2_x10"]))
-    total, by_kind = _maintenance_totals(conn, "cable", int(view["id"]))
+    total, by_kind = maintenance_totals(
+        conn,
+        "power_maintenance",
+        asset_column(_ASSET_COLUMNS, "cable"),
+        int(view["id"]),
+        MAINTENANCE_KINDS,
+        allowed_tables=frozenset({"power_maintenance"}),
+        allowed_columns=frozenset(_ASSET_COLUMNS.values()),
+    )
     view["maintenance_cost_cents"] = total
     view["maintenance_by_kind_cents"] = by_kind
     view["open_incident_count"] = _open_incident_count(conn, "cable", int(view["id"]))
@@ -1031,7 +1036,7 @@ def add_cable(
     rating = cable_rating_amps(cross_section_mm2_x10)
     bounded_cents(purchase_cost_cents, "purchase_cost_cents", maximum=MAX_VALUE_CENTS)
     with mutate(conn):
-        _unique_code(conn, "power_cables", cable_code, "cable")
+        unique_code(conn, "power_cables", cable_code, "cable", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO power_cables (code, name, length_m_x10,"
             " cross_section_mm2_x10, purchase_cost_cents, notes)"
@@ -1123,7 +1128,7 @@ def add_circuit(
         if cable["status"] == "retired":
             raise StateError(f"cable {cable['code']} is retired", code="power_cable_retired")
     with mutate(conn):
-        _unique_code(conn, "power_circuits", circuit_code, "circuit")
+        unique_code(conn, "power_circuits", circuit_code, "circuit", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO power_circuits (code, board_id, cable_id, name, phase,"
             " breaker_amps, notes) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -1216,7 +1221,7 @@ def add_plan(
             code="production_frozen",
         )
     with mutate(conn):
-        _unique_code(conn, "power_plans", plan_code, "power plan")
+        unique_code(conn, "power_plans", plan_code, "power plan", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO power_plans (code, production_id, title, planner, notes)"
             " VALUES (?, ?, ?, ?, ?)",
@@ -1428,7 +1433,7 @@ def add_load(
                 code="performance_plan_mismatch",
             )
     with mutate(conn):
-        _unique_code(conn, "power_loads", load_code, "power load")
+        unique_code(conn, "power_loads", load_code, "power load", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO power_loads (code, plan_id, circuit_id, performance_id,"
             " description, watts, pf_x100, quantity, priority, notes)"
@@ -1544,7 +1549,7 @@ def add_inspection(
     ids: dict[str, int | None] = {name: None for name in EQUIPMENT_KINDS}
     ids[equip_kind] = int(item["id"])
     with mutate(conn):
-        _unique_code(conn, "power_inspections", inspection_code, "inspection")
+        unique_code(conn, "power_inspections", inspection_code, "inspection", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO power_inspections (code, generator_id, board_id,"
             " cable_id, kind, tested_on, expires_on, result, tester, notes)"
@@ -1672,7 +1677,7 @@ def add_test(
         bounded_int(earth_ohms_x100, "earth_ohms_x100", minimum=0, maximum=100_000_000)
     board = _board_record(conn, board_code)
     with mutate(conn):
-        _unique_code(conn, "power_tests", test_code, "power test")
+        unique_code(conn, "power_tests", test_code, "power test", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO power_tests (code, board_id, kind, tested_on,"
             " expires_on, rcd_trip_ms, rcd_trip_ma, earth_ohms_x100, tester,"
@@ -1794,7 +1799,7 @@ def add_fuel(
     if performance_id is not None:
         _performance(conn, performance_id)
     with mutate(conn):
-        _unique_code(conn, "power_fuel", fuel_code, "fuel log")
+        unique_code(conn, "power_fuel", fuel_code, "fuel log", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO power_fuel (code, generator_id, performance_id,"
             " logged_on, litres_x10, cost_cents, hours_run_x10, notes)"
@@ -1959,7 +1964,7 @@ def add_check(
                 code="performance_plan_mismatch",
             )
     with mutate(conn):
-        _unique_code(conn, "power_checks", check_code, "power check")
+        unique_code(conn, "power_checks", check_code, "power check", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO power_checks (code, plan_id, performance_id, kind,"
             " result, checked_at, checked_by, notes)"
@@ -2133,7 +2138,7 @@ def add_incident(
     ):
         equipment[kind] = _record(conn, kind, equip_code) if equip_code is not None else None
     with mutate(conn):
-        _unique_code(conn, "power_incidents", incident_code, "power incident")
+        unique_code(conn, "power_incidents", incident_code, "power incident", _EXISTS_CODES)
         _insert_incident(
             conn,
             actor,
@@ -2349,7 +2354,7 @@ def add_maintenance(
     ids: dict[str, int | None] = {name: None for name in EQUIPMENT_KINDS}
     ids[equip_kind] = int(item["id"])
     with mutate(conn):
-        _unique_code(conn, "power_maintenance", maintenance_code, "power maintenance")
+        unique_code(conn, "power_maintenance", maintenance_code, "power maintenance", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO power_maintenance (code, generator_id, board_id,"
             " cable_id, kind, scheduled_on, cost_cents, technician, notes)"
@@ -2636,7 +2641,7 @@ def add_hire(
     ids: dict[str, int | None] = {name: None for name in EQUIPMENT_KINDS}
     ids[equip_kind] = int(item["id"])
     with mutate(conn):
-        _unique_code(conn, "power_hires", hire_code, "power hire")
+        unique_code(conn, "power_hires", hire_code, "power hire", _EXISTS_CODES)
         clash = conn.execute(
             "SELECT code, starts_on, ends_on FROM power_hires"
             f" WHERE {equip_kind}_id = ? AND status IN ('booked', 'out')"
