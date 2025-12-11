@@ -2,6 +2,20 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.93.0
+
+Shared department plumbing (`department.py`): the technical
+departments (flying, drones, lasers, power, water effects,
+puppetry, makeup, intimacy) each carried their own copy of the
+same four helpers -- active-person lookup, duplicate-code refusal,
+completed-maintenance totals per kind, and operator certification
+state. They now live once in `department.py`, with each module
+passing its own table names, conflict codes and maintenance kinds;
+an undeclared table or unknown asset kind is a typed error
+(`bad_identifier` / `unknown_asset_kind`) instead of a bare
+`KeyError`. No schema or CLI change. The README documentation
+index list formatting is also tidied.
+
 ## 0.92.0
 
 Performer flying and wire work (`flying`, schema 90): systems

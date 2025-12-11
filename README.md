@@ -223,11 +223,9 @@ command for machine-readable output.
 - [docs/intimacy.md](docs/intimacy.md) — intimacy coordination
 - [docs/puppetry.md](docs/puppetry.md) — the puppetry department
 - [docs/lasers.md](docs/lasers.md) — laser effects safety and operation
-
 - [docs/drones.md](docs/drones.md) — drone and aerial light-show operations
 
 - [docs/power.md](docs/power.md) — temporary electrical power distribution
-
 - [docs/waterfx.md](docs/waterfx.md) — stage water effects safety and operation
 
 - [docs/flying.md](docs/flying.md) — performer flying and wire-work safety

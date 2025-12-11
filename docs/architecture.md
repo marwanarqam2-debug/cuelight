@@ -41,6 +41,14 @@ copied into each domain or command module:
   (`_CODE_TABLES`, `_LIST_FROM`, `_LIST_ORDERS`, ...); anything
   outside the set is refused with a typed `bad_identifier` error
   before any SQL is built. Values are always bound parameters.
+- `department.py` holds the plumbing the technical departments
+  (flying, drones, lasers, power, water effects, puppetry,
+  makeup, intimacy) share: `active_person`, `unique_code`,
+  `maintenance_totals`, `asset_column` and
+  `certification_state`. Department facts (table names,
+  conflict codes, maintenance kinds) stay in the owning
+  module and are passed in; unknown tables or asset kinds
+  are typed errors, never bare `KeyError`s.
 - `errors.require_not_none(value, name)` narrows an internal
   invariant, raising a typed `invariant_violated` `StateError`
   instead of a bare `assert ... is not None`, so the check holds in
