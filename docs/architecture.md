@@ -14,8 +14,9 @@ network, no runtime dependencies.
 - **Command modules** (`commands_<area>.py`) are the thin argparse
   layer: they declare flags, call one domain function, and render the
   result as text or `--json` through `cli_common.Result`.
-- **Shared plumbing**: `db.py` (connection, append-only migrations,
-  the `mutate()` transaction wrapper), `validation.py` (boundary
+- **Shared plumbing**: `db.py` (connection, the `mutate()`
+  transaction wrapper; the append-only migrations themselves live
+  in per-era `schema_*.py` modules joined by `schema.py`), `validation.py` (boundary
   normalisation: codes, text, dates, money, choices), `errors.py`
   (typed errors with stable codes), `render.py` (tables and
   key/value output), `audit.py` (the append-only audit trail) and

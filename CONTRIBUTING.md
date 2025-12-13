@@ -37,11 +37,14 @@ pip-audit
 - Errors are typed (`errors.py`) with stable codes. Exit codes: 0
   answered, 1 negative answer (for example a gate that says no), 2
   unusable input.
-- Schema changes are append-only migrations in `db.MIGRATIONS`; never
-  edit a shipped migration. New tables are added to
+- Schema changes are append-only migrations: append the next
+  numbered entry to the newest `schema_*.py` era module (joined
+  by `schema.py`, re-exported as `db.MIGRATIONS`); never edit a
+  shipped migration. New tables are added to
   `portability.EXPORT_TABLES` in foreign-key order.
 - Shared helpers live in `validation.py`, `cli_common.py`,
-  `render.py`, `records.py` and `errors.py` — reuse them instead of
+  `render.py`, `records.py`, `department.py` and `errors.py` —
+  reuse them instead of
   copying small functions into a new module. In particular: money
   range checks go through `validation.bounded_cents`, money table
   formatting through the `render.money_*` helpers, generic

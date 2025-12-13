@@ -2,6 +2,17 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.94.0
+
+Schema layout: the ninety append-only migrations move out of
+`db.py` (which drops from about thirteen thousand lines to the
+connection and transaction logic alone) into per-era modules
+`schema_001_030.py`, `schema_031_060.py` and
+`schema_061_090.py`, joined in order by `schema.py` and
+re-exported as `db.MIGRATIONS` / `db.SCHEMA_VERSION` so existing
+imports keep working. Every migration script is byte-identical
+to before; no schema, CLI or behaviour change.
+
 ## 0.93.0
 
 Shared department plumbing (`department.py`): the technical
