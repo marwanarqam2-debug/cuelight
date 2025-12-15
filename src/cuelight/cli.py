@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -111,6 +112,7 @@ from cuelight import (
 from cuelight.cli_common import Context, Result, add_command
 from cuelight.db import SCHEMA_VERSION, connect, default_db_path
 from cuelight.errors import CuelightError
+from cuelight.observability import configure_logging, health, log_invocation
 from cuelight.render import table
 
 
@@ -124,9 +126,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--db", default=None, help="database file (default: ~/.cuelight)")
     parser.add_argument("--actor", default=None, help="who is acting (required to mutate)")
     parser.add_argument("--json", action="store_true", help="emit JSON instead of text")
+    parser.add_argument(
+        "--verbose",
+        action="store_true",
+        help="emit structured JSON-lines logs to stderr",
+    )
     subparsers = parser.add_subparsers(dest="command", metavar="COMMAND")
 
     add_command(subparsers, "init", "Create/migrate the database and report its state", _init)
+    add_command(subparsers, "doctor", "Report database integrity and schema state", _health)
     audit_cmd = add_command(subparsers, "audit", "Show the audit trail", _audit)
     audit_cmd.add_argument("--entity")
     audit_cmd.add_argument("--entity-id", type=int)
@@ -233,6 +241,19 @@ def _init(ctx: Context, _args: argparse.Namespace) -> Result:
     return Result(data, f"Cuelight {__version__} ready (schema {SCHEMA_VERSION}).")
 
 
+def _health(ctx: Context, _args: argparse.Namespace) -> Result:
+    data = health(ctx.conn)
+    state = "ok" if data["ok"] else "PROBLEM"
+    text = (
+        f"doctor {state}: schema {data['schema_version']}/"
+        f"{data['expected_schema_version']}, integrity "
+        f"{', '.join(data['integrity_check'])}, foreign-key violations "
+        f"{data['foreign_key_violations']}, {data['tables']} tables, "
+        f"{data['audit_rows']} audit rows, {data['database_bytes']} bytes"
+    )
+    return Result(data, text, exit_code=0 if data["ok"] else 1)
+
+
 def _audit(ctx: Context, args: argparse.Namespace) -> Result:
     rows = audit.list_audit(
         ctx.conn,
@@ -287,15 +308,20 @@ def main(argv: list[str] | None = None) -> int:
     if handler is None:
         parser.print_help()
         return 2
+    configure_logging(bool(args.verbose))
+    started = time.monotonic()
+    command = str(getattr(args, "command", "") or "")
     db_path = Path(args.db) if args.db else default_db_path()
     try:
         conn = connect(db_path)
     except CuelightError as exc:
+        log_invocation(command, args.actor, exc.exit_code, started, exc.code)
         return _report_error(exc, json_output=bool(args.json))
     try:
         ctx = Context(conn=conn, actor=args.actor, json_output=bool(args.json))
         result: Result = handler(ctx, args)
     except CuelightError as exc:
+        log_invocation(command, args.actor, exc.exit_code, started, exc.code)
         return _report_error(exc, json_output=bool(args.json))
     finally:
         conn.close()
@@ -303,6 +329,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(result.data, indent=2, sort_keys=True, default=str))
     else:
         print(result.text)
+    log_invocation(command, args.actor, result.exit_code, started)
     return result.exit_code
 
 
