@@ -105,7 +105,14 @@ from typing import Any
 
 from cuelight import audit, people, productions
 from cuelight.db import mutate
-from cuelight.department import active_person, certification_state, maintenance_totals, unique_code
+from cuelight.department import (
+    active_person,
+    certification_state,
+    maintenance_totals,
+    release_asset_if_idle,
+    schedule_maintenance,
+    unique_code,
+)
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
     bounded_cents,
@@ -403,6 +410,10 @@ def _drop_approved_show(
     )
     return True
 
+
+_MAINTENANCE_COLUMNS = frozenset(
+    {"code", "unit_id", "kind", "technician", "scheduled_on", "cost_cents", "notes"}
+)
 
 _EXISTS_CODES = {
     "laser_units": "laser_unit_exists",
@@ -1825,41 +1836,34 @@ def add_maintenance(
     notes: str = "",
 ) -> dict[str, Any]:
     """Schedule maintenance on a unit; the cost is an estimate."""
-    actor = require_actor(actor)
-    maintenance_code = clean_code(code, "maintenance code")
-    choice(kind, MAINTENANCE_KINDS, "kind")
-    scheduled = parse_date(scheduled_on, "scheduled_on")
-    bounded_cents(cost_cents, "cost_cents", maximum=MAX_VALUE_CENTS)
-    unit = _unit_record(conn, unit_code)
-    if unit["status"] == "retired":
-        raise StateError(
-            f"laser unit {unit['code']} is retired; no new maintenance",
-            code="laser_unit_retired",
-        )
-    with mutate(conn):
-        unique_code(conn, "laser_maintenance", maintenance_code, "laser maintenance", _EXISTS_CODES)
-        cursor = conn.execute(
-            "INSERT INTO laser_maintenance (code, unit_id, kind, scheduled_on,"
-            " cost_cents, technician, notes) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (
-                maintenance_code,
-                unit["id"],
-                kind,
-                scheduled.isoformat(),
-                cost_cents,
-                clean_text(technician, "technician", allow_empty=True),
-                clean_text(notes, "notes", max_length=1000, allow_empty=True),
-            ),
-        )
-        audit.record(
-            conn,
-            actor,
-            "lasers.maintenance_add",
-            "laser_maintenance",
-            int(cursor.lastrowid or 0),
-            {"code": maintenance_code, "unit": unit["code"], "kind": kind},
-        )
-    return _maintenance_record(conn, maintenance_code)
+
+    def prepare() -> tuple[dict[str, Any], dict[str, Any]]:
+        unit = _unit_record(conn, unit_code)
+        if unit["status"] == "retired":
+            raise StateError(
+                f"laser unit {unit['code']} is retired; no new maintenance",
+                code="laser_unit_retired",
+            )
+        return {"unit_id": unit["id"]}, {"unit": unit["code"]}
+
+    job_code = schedule_maintenance(
+        conn,
+        actor,
+        table="laser_maintenance",
+        label="laser maintenance",
+        exists_codes=_EXISTS_CODES,
+        code=code,
+        kind=kind,
+        kinds=MAINTENANCE_KINDS,
+        scheduled_on=scheduled_on,
+        cost_cents=cost_cents,
+        technician=technician,
+        notes=notes,
+        audit_action="lasers.maintenance_add",
+        allowed_columns=_MAINTENANCE_COLUMNS,
+        prepare=prepare,
+    )
+    return _maintenance_record(conn, job_code)
 
 
 def list_maintenance(
@@ -1893,25 +1897,6 @@ def list_maintenance(
         params,
     ).fetchall()
     return [dict(row) for row in rows]
-
-
-def _release_unit_if_idle(conn: sqlite3.Connection, unit_id: int) -> bool:
-    """Return a maintenance unit to active when no job is running.
-
-    Call inside mutate, after the finishing job has left
-    ``in_progress``. A retired unit is never revived.
-    """
-    unit = conn.execute("SELECT status FROM laser_units WHERE id = ?", (unit_id,)).fetchone()
-    if unit is None or unit["status"] != "maintenance":
-        return False
-    running = conn.execute(
-        "SELECT id FROM laser_maintenance WHERE unit_id = ? AND status = 'in_progress'",
-        (unit_id,),
-    ).fetchone()
-    if running is not None:
-        return False
-    conn.execute("UPDATE laser_units SET status = 'active' WHERE id = ?", (unit_id,))
-    return True
 
 
 def start_maintenance(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
@@ -1991,7 +1976,15 @@ def complete_maintenance(
             " cost_cents = ? WHERE id = ?",
             (completed.isoformat(), final_cost, job["id"]),
         )
-        released = _release_unit_if_idle(conn, int(job["unit_id"]))
+        released = release_asset_if_idle(
+            conn,
+            asset_table="laser_units",
+            maintenance_table="laser_maintenance",
+            asset_column_name="unit_id",
+            asset_id=int(job["unit_id"]),
+            allowed_tables=frozenset({"laser_units", "laser_maintenance"}),
+            allowed_columns=frozenset({"unit_id"}),
+        )
         audit.record(
             conn,
             actor,
@@ -2025,7 +2018,15 @@ def cancel_maintenance(conn: sqlite3.Connection, actor: str, code: str) -> dict[
         )
     with mutate(conn):
         conn.execute("UPDATE laser_maintenance SET status = 'cancelled' WHERE id = ?", (job["id"],))
-        released = _release_unit_if_idle(conn, int(job["unit_id"]))
+        released = release_asset_if_idle(
+            conn,
+            asset_table="laser_units",
+            maintenance_table="laser_maintenance",
+            asset_column_name="unit_id",
+            asset_id=int(job["unit_id"]),
+            allowed_tables=frozenset({"laser_units", "laser_maintenance"}),
+            allowed_columns=frozenset({"unit_id"}),
+        )
         audit.record(
             conn,
             actor,

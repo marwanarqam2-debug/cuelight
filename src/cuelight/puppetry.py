@@ -80,7 +80,11 @@ from typing import Any
 
 from cuelight import audit, people, productions
 from cuelight.db import mutate
-from cuelight.department import active_person, maintenance_totals
+from cuelight.department import (
+    active_person,
+    maintenance_totals,
+    schedule_maintenance,
+)
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
     bounded_cents,
@@ -135,6 +139,19 @@ MAX_VALUE_CENTS = 100_000_000
 
 
 # ----------------------------------------------------------------- fetchers
+
+
+_MAINTENANCE_COLUMNS = frozenset(
+    {
+        "code",
+        "puppet_id",
+        "technician_person_id",
+        "kind",
+        "scheduled_on",
+        "cost_cents",
+        "notes",
+    }
+)
 
 
 def _puppet_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
@@ -1300,47 +1317,34 @@ def add_maintenance(
     notes: str = "",
 ) -> dict[str, Any]:
     """Schedule one maintenance job; the cost is an estimate until done."""
-    actor = require_actor(actor)
-    maintenance_code = clean_code(code, "maintenance code")
-    choice(kind, MAINTENANCE_KINDS, "kind")
-    scheduled = parse_date(scheduled_on, "scheduled_on")
-    bounded_cents(cost_cents, "cost_cents", maximum=MAX_VALUE_CENTS)
-    puppet = _puppet_record(conn, puppet_code)
-    _refuse_retired(puppet, "maintenance")
-    technician_id: int | None = None
-    if technician_code is not None:
-        technician_id = int(active_person(conn, technician_code, "technician")["id"])
-    with mutate(conn):
-        if conn.execute(
-            "SELECT id FROM puppet_maintenance WHERE code = ?", (maintenance_code,)
-        ).fetchone():
-            raise ConflictError(
-                f"puppet maintenance {maintenance_code} already exists",
-                code="puppet_maintenance_exists",
-            )
-        cursor = conn.execute(
-            "INSERT INTO puppet_maintenance (code, puppet_id, kind,"
-            " technician_person_id, scheduled_on, cost_cents, notes)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (
-                maintenance_code,
-                puppet["id"],
-                kind,
-                technician_id,
-                scheduled.isoformat(),
-                cost_cents,
-                clean_text(notes, "notes", max_length=1000, allow_empty=True),
-            ),
-        )
-        audit.record(
-            conn,
-            actor,
-            "puppetry.maintenance_add",
-            "puppet_maintenance",
-            int(cursor.lastrowid or 0),
-            {"code": maintenance_code, "puppet": puppet["code"], "kind": kind},
-        )
-    return get_maintenance(conn, maintenance_code)
+
+    def prepare() -> tuple[dict[str, Any], dict[str, Any]]:
+        puppet = _puppet_record(conn, puppet_code)
+        _refuse_retired(puppet, "maintenance")
+        technician_id: int | None = None
+        if technician_code is not None:
+            technician_id = int(active_person(conn, technician_code, "technician")["id"])
+        values = {"puppet_id": puppet["id"], "technician_person_id": technician_id}
+        return values, {"puppet": puppet["code"]}
+
+    job_code = schedule_maintenance(
+        conn,
+        actor,
+        table="puppet_maintenance",
+        label="puppet maintenance",
+        exists_codes={"puppet_maintenance": "puppet_maintenance_exists"},
+        code=code,
+        kind=kind,
+        kinds=MAINTENANCE_KINDS,
+        scheduled_on=scheduled_on,
+        cost_cents=cost_cents,
+        technician=None,
+        notes=notes,
+        audit_action="puppetry.maintenance_add",
+        allowed_columns=_MAINTENANCE_COLUMNS,
+        prepare=prepare,
+    )
+    return get_maintenance(conn, job_code)
 
 
 def get_maintenance(conn: sqlite3.Connection, code: str) -> dict[str, Any]:

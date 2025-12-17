@@ -132,7 +132,13 @@ from typing import Any
 
 from cuelight import audit, productions
 from cuelight.db import mutate
-from cuelight.department import asset_column, maintenance_totals, unique_code
+from cuelight.department import (
+    asset_column,
+    maintenance_totals,
+    release_asset_if_idle,
+    schedule_maintenance,
+    unique_code,
+)
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
     bounded_cents,
@@ -659,6 +665,20 @@ def _drop_plans_for_equipment(
 
 
 _ASSET_COLUMNS = {"generator": "generator_id", "board": "board_id", "cable": "cable_id"}
+
+_MAINTENANCE_COLUMNS = frozenset(
+    {
+        "code",
+        "generator_id",
+        "board_id",
+        "cable_id",
+        "kind",
+        "technician",
+        "scheduled_on",
+        "cost_cents",
+        "notes",
+    }
+)
 
 _EXISTS_CODES = {
     "power_generators": "power_generator_exists",
@@ -2338,53 +2358,38 @@ def add_maintenance(
     notes: str = "",
 ) -> dict[str, Any]:
     """Schedule maintenance on one item; the cost is an estimate."""
-    actor = require_actor(actor)
-    maintenance_code = clean_code(code, "maintenance code")
-    choice(kind, MAINTENANCE_KINDS, "kind")
-    scheduled = parse_date(scheduled_on, "scheduled_on")
-    bounded_cents(cost_cents, "cost_cents", maximum=MAX_VALUE_CENTS)
-    equip_kind, item = _resolve_equipment(
-        conn, generator_code=generator_code, board_code=board_code, cable_code=cable_code
+
+    def prepare() -> tuple[dict[str, Any], dict[str, Any]]:
+        equip_kind, item = _resolve_equipment(
+            conn, generator_code=generator_code, board_code=board_code, cable_code=cable_code
+        )
+        if item["status"] == "retired":
+            raise StateError(
+                f"{_LABELS[equip_kind]} {item['code']} is retired; no new maintenance",
+                code=f"power_{equip_kind}_retired",
+            )
+        ids: dict[str, int | None] = {f"{name}_id": None for name in EQUIPMENT_KINDS}
+        ids[f"{equip_kind}_id"] = int(item["id"])
+        return ids, {"equipment_kind": equip_kind, "equipment": item["code"]}
+
+    job_code = schedule_maintenance(
+        conn,
+        actor,
+        table="power_maintenance",
+        label="power maintenance",
+        exists_codes=_EXISTS_CODES,
+        code=code,
+        kind=kind,
+        kinds=MAINTENANCE_KINDS,
+        scheduled_on=scheduled_on,
+        cost_cents=cost_cents,
+        technician=technician,
+        notes=notes,
+        audit_action="power.maintenance_add",
+        allowed_columns=_MAINTENANCE_COLUMNS,
+        prepare=prepare,
     )
-    if item["status"] == "retired":
-        raise StateError(
-            f"{_LABELS[equip_kind]} {item['code']} is retired; no new maintenance",
-            code=f"power_{equip_kind}_retired",
-        )
-    ids: dict[str, int | None] = {name: None for name in EQUIPMENT_KINDS}
-    ids[equip_kind] = int(item["id"])
-    with mutate(conn):
-        unique_code(conn, "power_maintenance", maintenance_code, "power maintenance", _EXISTS_CODES)
-        cursor = conn.execute(
-            "INSERT INTO power_maintenance (code, generator_id, board_id,"
-            " cable_id, kind, scheduled_on, cost_cents, technician, notes)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                maintenance_code,
-                ids["generator"],
-                ids["board"],
-                ids["cable"],
-                kind,
-                scheduled.isoformat(),
-                cost_cents,
-                clean_text(technician, "technician", allow_empty=True),
-                clean_text(notes, "notes", max_length=1000, allow_empty=True),
-            ),
-        )
-        audit.record(
-            conn,
-            actor,
-            "power.maintenance_add",
-            "power_maintenance",
-            int(cursor.lastrowid or 0),
-            {
-                "code": maintenance_code,
-                "equipment_kind": equip_kind,
-                "equipment": item["code"],
-                "kind": kind,
-            },
-        )
-    return _maintenance_record(conn, maintenance_code)
+    return _maintenance_record(conn, job_code)
 
 
 def list_maintenance(
@@ -2430,27 +2435,6 @@ def list_maintenance(
         params,
     ).fetchall()
     return [_equipment_view(dict(row)) for row in rows]
-
-
-def _release_equipment_if_idle(conn: sqlite3.Connection, kind: str, equipment_id: int) -> bool:
-    """Return a maintenance item to active when no job is running.
-
-    Call inside mutate, after the finishing job has left
-    ``in_progress``. A retired item is never revived.
-    """
-    item = conn.execute(
-        f"SELECT status FROM {_TABLES[kind]} WHERE id = ?", (equipment_id,)
-    ).fetchone()
-    if item is None or item["status"] != "maintenance":
-        return False
-    running = conn.execute(
-        f"SELECT id FROM power_maintenance WHERE {kind}_id = ?" " AND status = 'in_progress'",
-        (equipment_id,),
-    ).fetchone()
-    if running is not None:
-        return False
-    conn.execute(f"UPDATE {_TABLES[kind]} SET status = 'active' WHERE id = ?", (equipment_id,))
-    return True
 
 
 def _job_equipment(job: dict[str, Any]) -> tuple[str, int]:
@@ -2544,7 +2528,15 @@ def complete_maintenance(
             " cost_cents = ? WHERE id = ?",
             (completed.isoformat(), final_cost, job["id"]),
         )
-        released = _release_equipment_if_idle(conn, kind, equipment_id)
+        released = release_asset_if_idle(
+            conn,
+            asset_table=asset_column(_TABLES, kind),
+            maintenance_table="power_maintenance",
+            asset_column_name=asset_column(_ASSET_COLUMNS, kind),
+            asset_id=equipment_id,
+            allowed_tables=frozenset({*_TABLES.values(), "power_maintenance"}),
+            allowed_columns=frozenset(_ASSET_COLUMNS.values()),
+        )
         audit.record(
             conn,
             actor,
@@ -2579,7 +2571,15 @@ def cancel_maintenance(conn: sqlite3.Connection, actor: str, code: str) -> dict[
     kind, equipment_id = _job_equipment(job)
     with mutate(conn):
         conn.execute("UPDATE power_maintenance SET status = 'cancelled' WHERE id = ?", (job["id"],))
-        released = _release_equipment_if_idle(conn, kind, equipment_id)
+        released = release_asset_if_idle(
+            conn,
+            asset_table=asset_column(_TABLES, kind),
+            maintenance_table="power_maintenance",
+            asset_column_name=asset_column(_ASSET_COLUMNS, kind),
+            asset_id=equipment_id,
+            allowed_tables=frozenset({*_TABLES.values(), "power_maintenance"}),
+            allowed_columns=frozenset(_ASSET_COLUMNS.values()),
+        )
         audit.record(
             conn,
             actor,

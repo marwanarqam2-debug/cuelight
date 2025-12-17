@@ -17,14 +17,25 @@ and an unknown table or asset kind is a typed error, never a bare
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date
 from typing import Any
 
-from cuelight import people
+from cuelight import audit, people
+from cuelight.db import mutate
 from cuelight.errors import ConflictError, StateError, ValidationError
 from cuelight.records import require_identifier
-from cuelight.validation import parse_date
+from cuelight.validation import (
+    bounded_cents,
+    choice,
+    clean_code,
+    clean_text,
+    parse_date,
+    require_actor,
+)
+
+#: Ceiling every department puts on a maintenance estimate/actual.
+MAX_MAINTENANCE_COST_CENTS = 100_000_000
 
 
 def active_person(conn: sqlite3.Connection, code: str, role: str) -> dict[str, Any]:
@@ -100,3 +111,100 @@ def certification_state(operator: dict[str, Any], as_of: date) -> str:
     if parse_date(str(operator["certified_on"])) > as_of:
         return "not_yet_valid"
     return "current"
+
+
+def schedule_maintenance(
+    conn: sqlite3.Connection,
+    actor: str,
+    *,
+    table: str,
+    label: str,
+    exists_codes: Mapping[str, str],
+    code: str,
+    kind: str,
+    kinds: Sequence[str],
+    scheduled_on: str,
+    cost_cents: int | None,
+    technician: str | None,
+    notes: str,
+    audit_action: str,
+    allowed_columns: frozenset[str],
+    prepare: Callable[[], tuple[Mapping[str, Any], Mapping[str, Any]]],
+) -> str:
+    """Validate and insert one scheduled maintenance job; return its code.
+
+    The shared half of every department's ``add_maintenance``: actor,
+    code, kind, date and cost are validated in that order, then
+    ``prepare`` (the department's own asset lookup and retired
+    check) supplies the asset foreign-key values and the audit
+    details. ``cost_cents``/``technician`` of ``None`` mean the
+    department's table has no such column. The duplicate-code
+    refusal, insert and audit row commit in one transaction.
+    """
+    actor = require_actor(actor)
+    job_code = clean_code(code, "maintenance code")
+    choice(kind, tuple(kinds), "kind")
+    scheduled = parse_date(scheduled_on, "scheduled_on")
+    if cost_cents is not None:
+        bounded_cents(cost_cents, "cost_cents", maximum=MAX_MAINTENANCE_COST_CENTS)
+    asset_values, audit_details = prepare()
+    columns: dict[str, Any] = {"code": job_code, **asset_values, "kind": kind}
+    if technician is not None:
+        columns["technician"] = clean_text(technician, "technician", allow_empty=True)
+    columns["scheduled_on"] = scheduled.isoformat()
+    if cost_cents is not None:
+        columns["cost_cents"] = cost_cents
+    columns["notes"] = clean_text(notes, "notes", max_length=1000, allow_empty=True)
+    for column in columns:
+        require_identifier(column, allowed_columns, "column")
+    names = ", ".join(columns)
+    placeholders = ", ".join("?" for _ in columns)
+    with mutate(conn):
+        unique_code(conn, table, job_code, label, exists_codes)
+        cursor = conn.execute(
+            f"INSERT INTO {table} ({names}) VALUES ({placeholders})",
+            tuple(columns.values()),
+        )
+        audit.record(
+            conn,
+            actor,
+            audit_action,
+            table,
+            int(cursor.lastrowid or 0),
+            {"code": job_code, **audit_details, "kind": kind},
+        )
+    return job_code
+
+
+def release_asset_if_idle(
+    conn: sqlite3.Connection,
+    *,
+    asset_table: str,
+    maintenance_table: str,
+    asset_column_name: str,
+    asset_id: int,
+    allowed_tables: frozenset[str],
+    allowed_columns: frozenset[str],
+) -> bool:
+    """Return a maintenance asset to active when no job is running.
+
+    Call inside ``mutate``, after the finishing job has left
+    ``in_progress``. Only an asset actually in ``maintenance`` is
+    released, so a retired or quarantined asset is never revived
+    by completing work on it.
+    """
+    require_identifier(asset_table, allowed_tables, "table")
+    require_identifier(maintenance_table, allowed_tables, "table")
+    require_identifier(asset_column_name, allowed_columns, "column")
+    row = conn.execute(f"SELECT status FROM {asset_table} WHERE id = ?", (asset_id,)).fetchone()
+    if row is None or row["status"] != "maintenance":
+        return False
+    running = conn.execute(
+        f"SELECT id FROM {maintenance_table}"
+        f" WHERE {asset_column_name} = ? AND status = 'in_progress'",
+        (asset_id,),
+    ).fetchone()
+    if running is not None:
+        return False
+    conn.execute(f"UPDATE {asset_table} SET status = 'active' WHERE id = ?", (asset_id,))
+    return True

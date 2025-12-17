@@ -134,6 +134,8 @@ from cuelight.department import (
     asset_column,
     certification_state,
     maintenance_totals,
+    release_asset_if_idle,
+    schedule_maintenance,
     unique_code,
 )
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
@@ -659,6 +661,20 @@ def _drop_plans_for_asset(
             dropped.append(str(candidate["code"]))
     return dropped
 
+
+_MAINTENANCE_COLUMNS = frozenset(
+    {
+        "code",
+        "tank_id",
+        "pump_id",
+        "rig_id",
+        "kind",
+        "technician",
+        "scheduled_on",
+        "cost_cents",
+        "notes",
+    }
+)
 
 _EXISTS_CODES = {
     "water_tanks": "water_tank_exists",
@@ -2744,51 +2760,36 @@ def add_maintenance(
     notes: str = "",
 ) -> dict[str, Any]:
     """Schedule maintenance on one tank, pump or rig; cost is estimate."""
-    actor = require_actor(actor)
-    maintenance_code = clean_code(code, "maintenance code")
-    choice(kind, MAINTENANCE_KINDS, "kind")
-    scheduled = parse_date(scheduled_on, "scheduled_on")
-    bounded_cents(cost_cents, "cost_cents", maximum=MAX_VALUE_CENTS)
-    asset = _asset_record(conn, asset_kind, asset_code)
-    if asset["status"] == "retired":
-        raise StateError(
-            f"water {asset_kind} {asset['code']} is retired; no new maintenance",
-            code=f"water_{asset_kind}_retired",
-        )
-    columns: dict[str, int | None] = {"tank_id": None, "pump_id": None, "rig_id": None}
-    columns[_ASSET_COLUMNS[asset_kind]] = int(asset["id"])
-    with mutate(conn):
-        unique_code(conn, "water_maintenance", maintenance_code, "water maintenance", _EXISTS_CODES)
-        cursor = conn.execute(
-            "INSERT INTO water_maintenance (code, tank_id, pump_id, rig_id, kind,"
-            " scheduled_on, cost_cents, technician, notes)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                maintenance_code,
-                columns["tank_id"],
-                columns["pump_id"],
-                columns["rig_id"],
-                kind,
-                scheduled.isoformat(),
-                cost_cents,
-                clean_text(technician, "technician", allow_empty=True),
-                clean_text(notes, "notes", max_length=1000, allow_empty=True),
-            ),
-        )
-        audit.record(
-            conn,
-            actor,
-            "waterfx.maintenance_add",
-            "water_maintenance",
-            int(cursor.lastrowid or 0),
-            {
-                "code": maintenance_code,
-                "asset_kind": asset_kind,
-                "asset": asset["code"],
-                "kind": kind,
-            },
-        )
-    return _maintenance_record(conn, maintenance_code)
+
+    def prepare() -> tuple[dict[str, Any], dict[str, Any]]:
+        asset = _asset_record(conn, asset_kind, asset_code)
+        if asset["status"] == "retired":
+            raise StateError(
+                f"water {asset_kind} {asset['code']} is retired; no new maintenance",
+                code=f"water_{asset_kind}_retired",
+            )
+        columns: dict[str, int | None] = {"tank_id": None, "pump_id": None, "rig_id": None}
+        columns[asset_column(_ASSET_COLUMNS, asset_kind)] = int(asset["id"])
+        return columns, {"asset_kind": asset_kind, "asset": asset["code"]}
+
+    job_code = schedule_maintenance(
+        conn,
+        actor,
+        table="water_maintenance",
+        label="water maintenance",
+        exists_codes=_EXISTS_CODES,
+        code=code,
+        kind=kind,
+        kinds=MAINTENANCE_KINDS,
+        scheduled_on=scheduled_on,
+        cost_cents=cost_cents,
+        technician=technician,
+        notes=notes,
+        audit_action="waterfx.maintenance_add",
+        allowed_columns=_MAINTENANCE_COLUMNS,
+        prepare=prepare,
+    )
+    return _maintenance_record(conn, job_code)
 
 
 def list_maintenance(
@@ -2835,27 +2836,6 @@ def _job_asset(job: dict[str, Any]) -> tuple[str, int, str]:
     """(asset_kind, asset_id, asset_status) for a maintenance/hire row."""
     kind = str(job["asset_kind"])
     return kind, int(job[_ASSET_COLUMNS[kind]]), str(job[f"{kind}_status"])
-
-
-def _release_asset_if_idle(conn: sqlite3.Connection, asset_kind: str, asset_id: int) -> bool:
-    """Return a maintenance asset to active when no job is running.
-
-    Call inside mutate, after the finishing job has left
-    ``in_progress``. A retired asset is never revived.
-    """
-    table = _ASSET_TABLES[asset_kind]
-    column = _ASSET_COLUMNS[asset_kind]
-    asset = conn.execute(f"SELECT status FROM {table} WHERE id = ?", (asset_id,)).fetchone()
-    if asset is None or asset["status"] != "maintenance":
-        return False
-    running = conn.execute(
-        f"SELECT id FROM water_maintenance WHERE {column} = ?" " AND status = 'in_progress'",
-        (asset_id,),
-    ).fetchone()
-    if running is not None:
-        return False
-    conn.execute(f"UPDATE {table} SET status = 'active' WHERE id = ?", (asset_id,))
-    return True
 
 
 def start_maintenance(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
@@ -2947,7 +2927,15 @@ def complete_maintenance(
             " cost_cents = ? WHERE id = ?",
             (completed.isoformat(), final_cost, job["id"]),
         )
-        released = _release_asset_if_idle(conn, asset_kind, asset_id)
+        released = release_asset_if_idle(
+            conn,
+            asset_table=asset_column(_ASSET_TABLES, asset_kind),
+            maintenance_table="water_maintenance",
+            asset_column_name=asset_column(_ASSET_COLUMNS, asset_kind),
+            asset_id=asset_id,
+            allowed_tables=frozenset({*_ASSET_TABLES.values(), "water_maintenance"}),
+            allowed_columns=frozenset(_ASSET_COLUMNS.values()),
+        )
         audit.record(
             conn,
             actor,
@@ -2983,7 +2971,15 @@ def cancel_maintenance(conn: sqlite3.Connection, actor: str, code: str) -> dict[
     asset_kind, asset_id, _status = _job_asset(job)
     with mutate(conn):
         conn.execute("UPDATE water_maintenance SET status = 'cancelled' WHERE id = ?", (job["id"],))
-        released = _release_asset_if_idle(conn, asset_kind, asset_id)
+        released = release_asset_if_idle(
+            conn,
+            asset_table=asset_column(_ASSET_TABLES, asset_kind),
+            maintenance_table="water_maintenance",
+            asset_column_name=asset_column(_ASSET_COLUMNS, asset_kind),
+            asset_id=asset_id,
+            allowed_tables=frozenset({*_ASSET_TABLES.values(), "water_maintenance"}),
+            allowed_columns=frozenset(_ASSET_COLUMNS.values()),
+        )
         audit.record(
             conn,
             actor,

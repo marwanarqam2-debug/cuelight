@@ -165,6 +165,8 @@ from cuelight.department import (
     asset_column,
     certification_state,
     maintenance_totals,
+    release_asset_if_idle,
+    schedule_maintenance,
     unique_code,
 )
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
@@ -619,6 +621,10 @@ def _drop_plots_touching(
             dropped.append(str(candidate["code"]))
     return dropped
 
+
+_MAINTENANCE_COLUMNS = frozenset(
+    {"code", "system_id", "hardware_id", "kind", "technician", "scheduled_on", "notes"}
+)
 
 _EXISTS_CODES = {
     "flying_systems": "flying_system_exists",
@@ -2998,39 +3004,34 @@ def add_maintenance(
     notes: str = "",
 ) -> dict[str, Any]:
     """Schedule maintenance against one system or component."""
-    actor = require_actor(actor)
-    job_code = clean_code(code, "maintenance code")
-    choice(kind, MAINTENANCE_KINDS, "kind")
-    scheduled = parse_date(scheduled_on, "scheduled_on")
-    asset = _asset_record(conn, asset_kind, asset_code)
-    if asset["status"] == "retired":
-        raise StateError(
-            f"flying {asset_kind} {asset['code']} is retired",
-            code="flying_asset_retired",
-        )
-    column = _ASSET_COLUMNS[asset_kind]
-    with mutate(conn):
-        unique_code(conn, "flying_maintenance", job_code, "flying maintenance", _EXISTS_CODES)
-        cursor = conn.execute(
-            f"INSERT INTO flying_maintenance (code, {column}, kind, scheduled_on,"
-            " technician, notes) VALUES (?, ?, ?, ?, ?, ?)",
-            (
-                job_code,
-                asset["id"],
-                kind,
-                scheduled.isoformat(),
-                clean_text(technician, "technician", allow_empty=True),
-                clean_text(notes, "notes", max_length=1000, allow_empty=True),
-            ),
-        )
-        audit.record(
-            conn,
-            actor,
-            "flying.maintenance_add",
-            "flying_maintenance",
-            int(cursor.lastrowid or 0),
-            {"code": job_code, "asset": asset["code"], "kind": kind},
-        )
+
+    def prepare() -> tuple[dict[str, Any], dict[str, Any]]:
+        asset = _asset_record(conn, asset_kind, asset_code)
+        if asset["status"] == "retired":
+            raise StateError(
+                f"flying {asset_kind} {asset['code']} is retired",
+                code="flying_asset_retired",
+            )
+        column = asset_column(_ASSET_COLUMNS, asset_kind)
+        return {column: asset["id"]}, {"asset": asset["code"]}
+
+    job_code = schedule_maintenance(
+        conn,
+        actor,
+        table="flying_maintenance",
+        label="flying maintenance",
+        exists_codes=_EXISTS_CODES,
+        code=code,
+        kind=kind,
+        kinds=MAINTENANCE_KINDS,
+        scheduled_on=scheduled_on,
+        cost_cents=None,
+        technician=technician,
+        notes=notes,
+        audit_action="flying.maintenance_add",
+        allowed_columns=_MAINTENANCE_COLUMNS,
+        prepare=prepare,
+    )
     return _maintenance_record(conn, job_code)
 
 
@@ -3076,28 +3077,6 @@ def _job_asset(job: dict[str, Any]) -> tuple[str, int, str]:
     if job["system_id"] is not None:
         return "system", int(job["system_id"]), str(job["system_code"])
     return "hardware", int(job["hardware_id"]), str(job["hardware_code"])
-
-
-def _release_asset_if_idle(conn: sqlite3.Connection, asset_kind: str, asset_id: int) -> bool:
-    """Return a maintenance asset to active when no job remains.
-
-    Quarantine is never cleared here: an asset under quarantine
-    stays quarantined however much maintenance completes.
-    """
-    column = _ASSET_COLUMNS[asset_kind]
-    table = _ASSET_TABLES[asset_kind]
-    row = conn.execute(f"SELECT status FROM {table} WHERE id = ?", (asset_id,)).fetchone()
-    if row is None or row["status"] != "maintenance":
-        return False
-    remaining = conn.execute(
-        f"SELECT COUNT(*) AS n FROM flying_maintenance WHERE {column} = ?"
-        " AND status = 'in_progress'",
-        (asset_id,),
-    ).fetchone()
-    if int(remaining["n"]):
-        return False
-    conn.execute(f"UPDATE {table} SET status = 'active' WHERE id = ?", (asset_id,))
-    return True
 
 
 def start_maintenance(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
@@ -3217,7 +3196,15 @@ def complete_maintenance(
                     "UPDATE flying_hardware SET inspection_expires_on = ? WHERE id = ?",
                     (next_inspection.isoformat(), asset_id),
                 )
-        released = _release_asset_if_idle(conn, asset_kind, asset_id)
+        released = release_asset_if_idle(
+            conn,
+            asset_table=asset_column(_ASSET_TABLES, asset_kind),
+            maintenance_table="flying_maintenance",
+            asset_column_name=asset_column(_ASSET_COLUMNS, asset_kind),
+            asset_id=asset_id,
+            allowed_tables=frozenset({*_ASSET_TABLES.values(), "flying_maintenance"}),
+            allowed_columns=frozenset(_ASSET_COLUMNS.values()),
+        )
         audit.record(
             conn,
             actor,
@@ -3251,7 +3238,15 @@ def cancel_maintenance(conn: sqlite3.Connection, actor: str, code: str) -> dict[
             "UPDATE flying_maintenance SET status = 'cancelled' WHERE id = ?",
             (job["id"],),
         )
-        released = _release_asset_if_idle(conn, asset_kind, asset_id)
+        released = release_asset_if_idle(
+            conn,
+            asset_table=asset_column(_ASSET_TABLES, asset_kind),
+            maintenance_table="flying_maintenance",
+            asset_column_name=asset_column(_ASSET_COLUMNS, asset_kind),
+            asset_id=asset_id,
+            allowed_tables=frozenset({*_ASSET_TABLES.values(), "flying_maintenance"}),
+            allowed_columns=frozenset(_ASSET_COLUMNS.values()),
+        )
         audit.record(
             conn,
             actor,
