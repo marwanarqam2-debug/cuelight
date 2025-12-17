@@ -2,6 +2,18 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.95.0
+
+Operations surface: a `doctor` command reports database
+integrity (`integrity_check`, `foreign_key_check`), applied vs
+expected schema version, table/audit counts and size, exiting 1
+when anything is unsound so wrappers can alert on it; a global
+`--verbose` flag emits one structured JSON-lines log record per
+invocation (command, actor, exit code, duration, error code) to
+stderr without touching stdout; and a `Dockerfile` runs the CLI
+as a non-root user with the database on a volume. Documented in
+`docs/operations.md`. No schema change.
+
 ## 0.94.0
 
 Schema layout: the ninety append-only migrations move out of

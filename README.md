@@ -26,7 +26,9 @@ cuelight --db house.db venue list
 
 Every mutation requires `--actor` and is written to an append-only audit
 trail in the same transaction as the change. Add `--json` before the
-command for machine-readable output.
+command for machine-readable output, `--verbose` for structured
+JSON-lines logs on stderr, and run `doctor` to check the database
+file itself (see [docs/operations.md](docs/operations.md)).
 
 ## Conventions
 
@@ -147,6 +149,7 @@ command for machine-readable output.
 | `flying` | flying systems, harnesses and load-path hardware, certified operators/riggers, plots, performers, cues, sign-offs, checks, flights, incidents, maintenance, hires |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
+| `doctor` | database integrity, schema version and size check |
 
 ## Documentation
 
@@ -246,3 +249,4 @@ and quality gates.
 ## Licence
 
 MIT, Copyright (c) 2022 Marwan Othman.
+- [docs/operations.md](docs/operations.md) — doctor checks, structured logs, Docker
