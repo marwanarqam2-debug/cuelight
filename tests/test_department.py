@@ -99,3 +99,75 @@ def test_certification_state_boundaries() -> None:
     assert certification_state(base, date(2025, 12, 31)) == "not_yet_valid"
     assert certification_state({**base, "status": "suspended"}, date(2026, 6, 1)) == ("suspended")
     assert certification_state({**base, "status": "expired"}, date(2026, 6, 1)) == ("expired")
+
+
+def test_schedule_and_release_maintenance(conn: sqlite3.Connection) -> None:
+    from cuelight import drones
+
+    unit = drones.add_unit(
+        conn,
+        ACTOR,
+        code="D1",
+        name="Drone One",
+        serial="SN1",
+        aircraft_class="light",
+        max_takeoff_weight_g=3500,
+        max_speed_kmh=60,
+        max_altitude_m=120,
+    )
+    job = drones.add_maintenance(
+        conn,
+        ACTOR,
+        code="M1",
+        unit_code="D1",
+        kind="repair",
+        scheduled_on="2026-03-01",
+        cost_cents=5000,
+        technician="Tech",
+    )
+    assert job["status"] == "scheduled"
+    assert job["cost_cents"] == 5000
+    with pytest.raises(ConflictError) as exc:
+        drones.add_maintenance(
+            conn,
+            ACTOR,
+            code="M1",
+            unit_code="D1",
+            kind="repair",
+            scheduled_on="2026-03-02",
+        )
+    assert exc.value.code == "drone_maintenance_exists"
+    drones.start_maintenance(conn, ACTOR, "M1")
+    assert drones.get_unit(conn, "D1")["status"] == "maintenance"
+    drones.complete_maintenance(conn, ACTOR, "M1", completed_on="2026-03-03", cost_cents=6200)
+    assert drones.get_unit(conn, "D1")["status"] == "active"
+    assert unit["code"] == "D1"
+
+
+def test_release_asset_if_idle_refuses_bad_identifiers(conn: sqlite3.Connection) -> None:
+    from cuelight.department import release_asset_if_idle
+
+    with pytest.raises(ValidationError) as exc:
+        release_asset_if_idle(
+            conn,
+            asset_table="drone_units; DROP TABLE drone_units",
+            maintenance_table="drone_maintenance",
+            asset_column_name="unit_id",
+            asset_id=1,
+            allowed_tables=frozenset({"drone_units", "drone_maintenance"}),
+            allowed_columns=frozenset({"unit_id"}),
+        )
+    assert exc.value.code == "bad_identifier"
+    # Unknown asset id is simply nothing to release.
+    assert (
+        release_asset_if_idle(
+            conn,
+            asset_table="drone_units",
+            maintenance_table="drone_maintenance",
+            asset_column_name="unit_id",
+            asset_id=999999,
+            allowed_tables=frozenset({"drone_units", "drone_maintenance"}),
+            allowed_columns=frozenset({"unit_id"}),
+        )
+        is False
+    )
