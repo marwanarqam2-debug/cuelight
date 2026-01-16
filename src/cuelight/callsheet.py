@@ -79,6 +79,7 @@ from cuelight.validation import (
     parse_date,
     parse_datetime,
     require_actor,
+    round_half_up,
 )
 
 CALL_KINDS = ("rehearsal", "performance", "fitting", "travel", "tech", "other")
@@ -103,18 +104,13 @@ def _minutes_between(start: datetime, end: datetime) -> int:
     return int((end - start).total_seconds()) // 60
 
 
-def _round_half_up(numerator: int, denominator: int) -> int:
-    """Exact integer division rounding half up (both non-negative)."""
-    return (2 * numerator + denominator) // (2 * denominator)
-
-
 def pay_cents(hourly_rate_cents: int, minutes: int, multiplier_bp: int = 10000) -> int:
     """Pay for ``minutes`` at an hourly rate and multiplier, in cents.
 
     Rounded half up to the cent: ninety minutes at $20.00 an hour at
     time-and-a-half is exactly 4500 cents.
     """
-    return _round_half_up(hourly_rate_cents * minutes * multiplier_bp, 60 * 10000)
+    return round_half_up(hourly_rate_cents * minutes * multiplier_bp, 60 * 10000)
 
 
 # ----------------------------------------------------------------- fetchers

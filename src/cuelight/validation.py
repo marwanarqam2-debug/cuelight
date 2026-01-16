@@ -173,3 +173,17 @@ def bounded_cents(value: int, field: str, *, minimum: int = 0, maximum: int = 10
     copying a private ``_money`` wrapper around :func:`bounded_int`.
     """
     return bounded_int(value, field, minimum=minimum, maximum=maximum)
+
+
+def round_half_up(numerator: int, denominator: int) -> int:
+    """Exact integer division rounding half up, sign-aware.
+
+    Money and measurement arithmetic stays in integers; this is the
+    one rounding rule the departments share instead of each keeping
+    a private copy. ``denominator`` must be positive.
+    """
+    if denominator <= 0:
+        raise ValidationError("denominator must be positive", code="bad_denominator")
+    if numerator >= 0:
+        return (2 * numerator + denominator) // (2 * denominator)
+    return -((2 * -numerator + denominator) // (2 * denominator))

@@ -180,6 +180,7 @@ from cuelight.validation import (
     parse_date,
     parse_datetime,
     require_actor,
+    round_half_up,
 )
 
 ASSET_KINDS = ("system", "hardware")
@@ -252,13 +253,6 @@ _ASSET_COLUMNS = {"system": "system_id", "hardware": "hardware_id"}
 # ------------------------------------------------------------------- model
 
 
-def _round_half_up(numerator: int, denominator: int) -> int:
-    """Integer division rounding half up, sign-aware."""
-    if numerator >= 0:
-        return (numerator + denominator // 2) // denominator
-    return -((-numerator + denominator // 2) // denominator)
-
-
 def dynamic_factor_bp(peak_speed_m_s_x100: int, ramp_seconds_x10: int) -> int:
     """Dynamic factor ``1 + a/g`` in basis points, rounded half up.
 
@@ -267,7 +261,7 @@ def dynamic_factor_bp(peak_speed_m_s_x100: int, ramp_seconds_x10: int) -> int:
     """
     bounded_int(peak_speed_m_s_x100, "peak_speed_m_s_x100", minimum=0, maximum=100_000)
     bounded_int(ramp_seconds_x10, "ramp_seconds_x10", minimum=1, maximum=100_000)
-    extra = _round_half_up(peak_speed_m_s_x100 * 10 * 10_000, ramp_seconds_x10 * GRAVITY_CM_S2)
+    extra = round_half_up(peak_speed_m_s_x100 * 10 * 10_000, ramp_seconds_x10 * GRAVITY_CM_S2)
     return 10_000 + extra
 
 
@@ -283,16 +277,14 @@ def dynamic_load_kg_x10(
     bounded_int(peak_speed_m_s_x100, "peak_speed_m_s_x100", minimum=0, maximum=100_000)
     bounded_int(ramp_seconds_x10, "ramp_seconds_x10", minimum=1, maximum=100_000)
     denominator = ramp_seconds_x10 * GRAVITY_CM_S2
-    return _round_half_up(
-        flying_mass_kg_x10 * (denominator + peak_speed_m_s_x100 * 10), denominator
-    )
+    return round_half_up(flying_mass_kg_x10 * (denominator + peak_speed_m_s_x100 * 10), denominator)
 
 
 def required_rating_kg_x10(dynamic_load_x10: int, safety_factor_x10: int) -> int:
     """Rating the weakest link must carry: dynamic load x factor."""
     bounded_int(dynamic_load_x10, "dynamic_load_kg_x10", minimum=0, maximum=100_000_000)
     bounded_int(safety_factor_x10, "safety_factor_x10", minimum=1, maximum=1000)
-    return _round_half_up(dynamic_load_x10 * safety_factor_x10, 10)
+    return round_half_up(dynamic_load_x10 * safety_factor_x10, 10)
 
 
 def allowable_load_kg_x10(weakest_rating_x10: int, safety_factor_x10: int) -> int:
@@ -306,14 +298,14 @@ def utilisation_bp(required_rating_x10: int, weakest_rating_x10: int) -> int:
     """Required rating as basis points of the weakest rating."""
     bounded_int(required_rating_x10, "required_rating_kg_x10", minimum=0, maximum=100_000_000)
     bounded_int(weakest_rating_x10, "weakest_rating_kg_x10", minimum=1, maximum=100_000_000)
-    return _round_half_up(required_rating_x10 * 10_000, weakest_rating_x10)
+    return round_half_up(required_rating_x10 * 10_000, weakest_rating_x10)
 
 
 def average_speed_m_s_x100(travel_m_x10: int, duration_seconds: int) -> int:
     """Mean speed of a cue in hundredths of a metre per second."""
     bounded_int(travel_m_x10, "travel_m_x10", minimum=0, maximum=1_000_000)
     bounded_int(duration_seconds, "duration_seconds", minimum=1, maximum=86_400)
-    return _round_half_up(travel_m_x10 * 10, duration_seconds)
+    return round_half_up(travel_m_x10 * 10, duration_seconds)
 
 
 def retirement_date(manufactured_on: date, max_age_years: int) -> date:
@@ -329,7 +321,7 @@ def life_used_bp(used: int, limit: int) -> int:
     """Life consumed as basis points of a limit (cycles or days)."""
     bounded_int(used, "used", minimum=0, maximum=100_000_000)
     bounded_int(limit, "limit", minimum=1, maximum=100_000_000)
-    return _round_half_up(used * 10_000, limit)
+    return round_half_up(used * 10_000, limit)
 
 
 # ----------------------------------------------------------------- fetchers

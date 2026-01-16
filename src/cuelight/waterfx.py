@@ -149,6 +149,7 @@ from cuelight.validation import (
     parse_date,
     parse_datetime,
     require_actor,
+    round_half_up,
 )
 
 ASSET_KINDS = ("tank", "pump", "rig")
@@ -213,18 +214,11 @@ _ASSET_COLUMNS = {"tank": "tank_id", "pump": "pump_id", "rig": "rig_id"}
 # ------------------------------------------------------------------- model
 
 
-def _round_half_up(numerator: int, denominator: int) -> int:
-    """Integer division rounding half up, sign-aware."""
-    if numerator >= 0:
-        return (numerator + denominator // 2) // denominator
-    return -((-numerator + denominator // 2) // denominator)
-
-
 def cue_volume_ml(flow_l_min: int, duration_seconds: int) -> int:
     """Millilitres a cue delivers: flow * duration / 60 litres."""
     bounded_int(flow_l_min, "flow_l_min", minimum=0, maximum=100_000_000)
     bounded_int(duration_seconds, "duration_seconds", minimum=0, maximum=100_000_000)
-    return _round_half_up(flow_l_min * duration_seconds * 1000, 60)
+    return round_half_up(flow_l_min * duration_seconds * 1000, 60)
 
 
 def reserve_litres(capacity_litres: int) -> int:
@@ -248,7 +242,7 @@ def floor_load_kg_m2_x100(standing_ml: int, stage_area_m2_x10: int) -> int:
     """Floor load in hundredths of a kg/m2; 1 litre weighs 1 kg."""
     bounded_int(standing_ml, "standing_ml", minimum=0, maximum=10_000_000_000)
     bounded_int(stage_area_m2_x10, "stage_area_m2_x10", minimum=1, maximum=100_000_000)
-    return _round_half_up(standing_ml, stage_area_m2_x10)
+    return round_half_up(standing_ml, stage_area_m2_x10)
 
 
 def depth_mm_x100(standing_ml: int, stage_area_m2_x10: int) -> int:
@@ -269,7 +263,7 @@ def concentration_ppm_x100(dose_ml: int, tank_volume_litres: int) -> int:
     """
     bounded_int(dose_ml, "dose_ml", minimum=0, maximum=100_000_000)
     bounded_int(tank_volume_litres, "tank_volume_litres", minimum=1, maximum=100_000_000)
-    return _round_half_up(dose_ml * 100_000, tank_volume_litres)
+    return round_half_up(dose_ml * 100_000, tank_volume_litres)
 
 
 def temperature_state(temperature_c_x10: int) -> str:
@@ -322,7 +316,7 @@ def simulate_timeline(cues: list[dict[str, Any]], drainage_l_min: int) -> dict[s
         )
         seconds = end - start
         total_inflow_ml += cue_volume_ml(inflow, seconds)
-        delta_ml = _round_half_up((inflow - drainage_l_min) * seconds * 1000, 60)
+        delta_ml = round_half_up((inflow - drainage_l_min) * seconds * 1000, 60)
         standing_ml = max(0, standing_ml + delta_ml)
         if standing_ml > peak_ml:
             peak_ml = standing_ml
