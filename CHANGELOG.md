@@ -2,6 +2,22 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.96.0
+
+Maintenance lifecycle, shared: the six technical departments
+(flying, drones, lasers, power, water effects, puppetry) each
+carried a near-verbatim `add_maintenance` and five carried their
+own release-if-idle helper. Both now live once in
+`department.py` as `schedule_maintenance` (validation order,
+duplicate refusal, insert and audit in one transaction; each
+department supplies its asset lookup and retired check) and
+`release_asset_if_idle` (only an asset in `maintenance` returns
+to `active`, so retired/quarantined assets are never revived).
+Error codes, audit actions and CLI behaviour are unchanged.
+Also: the README operations link moves into the documentation
+index, dev tools gain a hash-pinned `requirements-dev.lock`,
+and the build backend is pinned exactly.
+
 ## 0.95.0
 
 Operations surface: a `doctor` command reports database

@@ -166,6 +166,7 @@ file itself (see [docs/operations.md](docs/operations.md)).
 - [docs/finance.md](docs/finance.md) — budgets and invoicing
 - [docs/touring.md](docs/touring.md) — touring and freight
 - [docs/portability.md](docs/portability.md) — export, import, backup, audit queries and the digest
+- [docs/operations.md](docs/operations.md) — doctor checks, structured logs, Docker
 - [docs/safety.md](docs/safety.md) — safety and compliance
 - [docs/access.md](docs/access.md) — accessibility services
 - [docs/education.md](docs/education.md) — education and outreach
@@ -249,4 +250,3 @@ and quality gates.
 ## Licence
 
 MIT, Copyright (c) 2022 Marwan Othman.
-- [docs/operations.md](docs/operations.md) — doctor checks, structured logs, Docker

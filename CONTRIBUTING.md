@@ -13,6 +13,13 @@ pip install -r requirements-dev.txt
 pip install -e .
 ```
 
+Development tools are pinned in `requirements-dev.txt` and
+hash-locked in `requirements-dev.lock` (regenerate with
+`pip-compile --generate-hashes -o requirements-dev.lock
+requirements-dev.txt` after changing a pin). CI installs the
+pinned text file across the Python matrix; the lock records
+the exact resolved graph with hashes.
+
 ## Quality gates
 
 Every change must pass the same gates CI runs:

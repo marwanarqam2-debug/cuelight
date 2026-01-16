@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools>=65.6"]
+requires = ["setuptools==84.2.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "cuelight"
-version = "0.95.0"
+version = "0.96.0"
 description = "Performing-arts venue and live-production operations CLI"
 readme = "README.md"
 requires-python = ">=3.10"
