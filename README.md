@@ -167,6 +167,7 @@ file itself (see [docs/operations.md](docs/operations.md)).
 - [docs/touring.md](docs/touring.md) — touring and freight
 - [docs/portability.md](docs/portability.md) — export, import, backup, audit queries and the digest
 - [docs/operations.md](docs/operations.md) — doctor checks, structured logs, Docker
+- [docs/schema.md](docs/schema.md) — schema layout and migration rules
 - [docs/safety.md](docs/safety.md) — safety and compliance
 - [docs/access.md](docs/access.md) — accessibility services
 - [docs/education.md](docs/education.md) — education and outreach

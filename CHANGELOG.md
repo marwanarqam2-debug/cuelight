@@ -2,6 +2,16 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.97.0
+
+One rounding rule: `round_half_up` moves into `validation.py` as
+the exact sign-aware integer division the money and measurement
+arithmetic shares, replacing the private copies in callsheet,
+flying and waterfx. A new `docs/schema.md` maps the migration
+layout (per-era modules joined by `schema.py`), the append-only
+rules, why there are no down-migrations, and how to inspect a
+database. No schema or CLI change.
+
 ## 0.96.0
 
 Maintenance lifecycle, shared: the six technical departments
