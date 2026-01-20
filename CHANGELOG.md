@@ -2,6 +2,16 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.98.0
+
+Identifier checks at every interpolation site: asset table/column
+lookups in flying, water effects and power go through the typed
+`department.asset_column` instead of bare dict indexing (an
+unknown kind is `unknown_asset_kind`, never a `KeyError`), the
+drone auto-code helper allowlists its table, and export validates
+each table and ordering column against the schema before building
+its query. No schema or CLI change.
+
 ## 0.97.0
 
 One rounding rule: `round_half_up` moves into `validation.py` as
