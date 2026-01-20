@@ -667,7 +667,11 @@ def build_export(conn: sqlite3.Connection) -> dict[str, Any]:
     """Build the export document for the current database."""
     tables: dict[str, list[dict[str, Any]]] = {}
     for table in EXPORT_TABLES:
-        order = ", ".join(_primary_key(conn, table)) or "rowid"
+        records.require_identifier(table, frozenset(EXPORT_TABLES), "table")
+        order_columns = _primary_key(conn, table)
+        for column in order_columns:
+            records.require_identifier(column, frozenset(_columns(conn, table)), "column")
+        order = ", ".join(order_columns) or "rowid"
         tables[table] = rows_list(
             conn.execute(f"SELECT * FROM {table} ORDER BY {order}").fetchall()
         )

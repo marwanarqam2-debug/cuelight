@@ -338,7 +338,7 @@ def _percent_bp(part: int, whole: int) -> int:
 
 def _record(conn: sqlite3.Connection, kind: str, code: str) -> dict[str, Any]:
     row = conn.execute(
-        f"SELECT * FROM {_TABLES[kind]} WHERE code = ?",
+        f"SELECT * FROM {asset_column(_TABLES, kind)} WHERE code = ?",
         (clean_code(code, f"{kind} code"),),
     ).fetchone()
     if row is None:
@@ -867,7 +867,10 @@ def _retire_equipment(conn: sqlite3.Connection, actor: str, kind: str, code: str
             code=f"power_{kind}_in_maintenance",
         )
     with mutate(conn):
-        conn.execute(f"UPDATE {_TABLES[kind]} SET status = 'retired' WHERE id = ?", (item["id"],))
+        conn.execute(
+            f"UPDATE {asset_column(_TABLES, kind)} SET status = 'retired' WHERE id = ?",
+            (item["id"],),
+        )
         audit.record(
             conn,
             actor,
@@ -2470,7 +2473,7 @@ def start_maintenance(conn: sqlite3.Connection, actor: str, code: str) -> dict[s
         item_down = False
         if job["kind"] in EQUIPMENT_DOWN_KINDS and job["equipment_status"] == "active":
             conn.execute(
-                f"UPDATE {_TABLES[kind]} SET status = 'maintenance' WHERE id = ?",
+                f"UPDATE {asset_column(_TABLES, kind)} SET status = 'maintenance' WHERE id = ?",
                 (equipment_id,),
             )
             item_down = True
@@ -2815,7 +2818,7 @@ def hire_return(
             )
             if hire["equipment_status"] == "active":
                 conn.execute(
-                    f"UPDATE {_TABLES[kind]} SET status = 'maintenance' WHERE id = ?",
+                    f"UPDATE {asset_column(_TABLES, kind)} SET status = 'maintenance' WHERE id = ?",
                     (equipment_id,),
                 )
         audit.record(
@@ -3780,7 +3783,7 @@ def digest(conn: sqlite3.Connection, *, as_of: str) -> dict[str, Any]:
     for kind in EQUIPMENT_KINDS:
         kind_counts = {status: 0 for status in EQUIPMENT_STATUSES}
         for row in conn.execute(
-            f"SELECT status, purchase_cost_cents FROM {_TABLES[kind]}"
+            f"SELECT status, purchase_cost_cents FROM {asset_column(_TABLES, kind)}"
         ).fetchall():
             kind_counts[str(row["status"])] += 1
             if row["status"] != "retired":

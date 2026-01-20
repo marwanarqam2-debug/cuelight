@@ -149,6 +149,7 @@ from cuelight.department import (
     unique_code,
 )
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
+from cuelight.records import require_identifier
 from cuelight.validation import (
     bounded_cents,
     bounded_int,
@@ -2941,6 +2942,7 @@ def hire_out(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
 
 
 def _auto_code(conn: sqlite3.Connection, table: str, prefix: str, hire_code: str) -> str:
+    require_identifier(table, frozenset({"drone_incidents", "drone_maintenance"}), "table")
     base = f"{prefix}-{hire_code}"[:32].rstrip("-_")
     candidate = base
     suffix = 2

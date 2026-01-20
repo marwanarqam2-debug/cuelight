@@ -633,7 +633,7 @@ _EXISTS_CODES = {
 
 
 def _open_incident_count(conn: sqlite3.Connection, asset_kind: str, asset_id: int) -> int:
-    column = _ASSET_COLUMNS[asset_kind]
+    column = asset_column(_ASSET_COLUMNS, asset_kind)
     row = conn.execute(
         f"SELECT COUNT(*) AS n FROM flying_incidents WHERE {column} = ?"
         " AND status IN ('open', 'under_review')",
@@ -778,8 +778,8 @@ def _retire_asset(
     """Retire a system or component; terminal, never while out."""
     actor = require_actor(actor)
     asset = _asset_record(conn, asset_kind, code)
-    table = _ASSET_TABLES[asset_kind]
-    column = _ASSET_COLUMNS[asset_kind]
+    table = asset_column(_ASSET_TABLES, asset_kind)
+    column = asset_column(_ASSET_COLUMNS, asset_kind)
     if asset["status"] == "retired":
         raise StateError(
             f"flying {asset_kind} {asset['code']} is already retired", code="no_change"
@@ -2875,7 +2875,7 @@ def list_incidents(
                 code="flying_incident_target_required",
             )
         asset = _asset_record(conn, asset_kind, asset_code)
-        clauses.append(f"i.{_ASSET_COLUMNS[asset_kind]} = ?")
+        clauses.append(f"i.{asset_column(_ASSET_COLUMNS, asset_kind)} = ?")
         params.append(asset["id"])
     if status is not None:
         clauses.append("i.status = ?")
@@ -3049,7 +3049,7 @@ def list_maintenance(
                 code="flying_maintenance_target_required",
             )
         asset = _asset_record(conn, asset_kind, asset_code)
-        clauses.append(f"m.{_ASSET_COLUMNS[asset_kind]} = ?")
+        clauses.append(f"m.{asset_column(_ASSET_COLUMNS, asset_kind)} = ?")
         params.append(asset["id"])
     if kind is not None:
         clauses.append("m.kind = ?")
@@ -3095,7 +3095,8 @@ def start_maintenance(conn: sqlite3.Connection, actor: str, code: str) -> dict[s
         dropped: list[str] = []
         if job["kind"] in ASSET_DOWN_KINDS and asset["status"] == "active":
             conn.execute(
-                f"UPDATE {_ASSET_TABLES[asset_kind]} SET status = 'maintenance'" " WHERE id = ?",
+                f"UPDATE {asset_column(_ASSET_TABLES, asset_kind)} SET status = 'maintenance'"
+                " WHERE id = ?",
                 (asset_id,),
             )
             downed = True
@@ -3286,7 +3287,7 @@ def add_hire(
             f"flying {asset_kind} {asset['code']} is {asset['status']}",
             code="flying_asset_not_active",
         )
-    column = _ASSET_COLUMNS[asset_kind]
+    column = asset_column(_ASSET_COLUMNS, asset_kind)
     with mutate(conn):
         unique_code(conn, "flying_hires", hire_code, "flying hire", _EXISTS_CODES)
         clash = conn.execute(
@@ -3346,7 +3347,7 @@ def list_hires(
                 code="flying_hire_target_required",
             )
         asset = _asset_record(conn, asset_kind, asset_code)
-        clauses.append(f"y.{_ASSET_COLUMNS[asset_kind]} = ?")
+        clauses.append(f"y.{asset_column(_ASSET_COLUMNS, asset_kind)} = ?")
         params.append(asset["id"])
     if status is not None:
         clauses.append("y.status = ?")
@@ -3855,7 +3856,7 @@ def readiness(conn: sqlite3.Connection, code: str, *, as_of: str) -> dict[str, A
     ]
     for asset_kind, asset_id, asset_code in asset_refs:
         hire = conn.execute(
-            f"SELECT code FROM flying_hires WHERE {_ASSET_COLUMNS[asset_kind]} = ?"
+            f"SELECT code FROM flying_hires WHERE {asset_column(_ASSET_COLUMNS, asset_kind)} = ?"
             " AND status = 'out' AND starts_on <= ? AND ends_on >= ? ORDER BY code",
             (asset_id, day.isoformat(), day.isoformat()),
         ).fetchone()
@@ -4160,7 +4161,7 @@ def digest(conn: sqlite3.Connection, *, as_of: str) -> dict[str, Any]:
         by_kind[str(row["kind"])] = int(row["total"])
     by_asset_kind = {kind: 0 for kind in ASSET_KINDS}
     for asset_kind in ASSET_KINDS:
-        column = _ASSET_COLUMNS[asset_kind]
+        column = asset_column(_ASSET_COLUMNS, asset_kind)
         row = conn.execute(
             "SELECT COALESCE(SUM(cost_cents), 0) AS total FROM flying_maintenance"
             f" WHERE status = 'done' AND {column} IS NOT NULL"

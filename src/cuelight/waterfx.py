@@ -624,7 +624,7 @@ def _drop_approved_plan(
 def _plans_using_asset(
     conn: sqlite3.Connection, asset_kind: str, asset_id: int, *, approved_only: bool
 ) -> list[dict[str, Any]]:
-    column = _ASSET_COLUMNS[asset_kind]
+    column = asset_column(_ASSET_COLUMNS, asset_kind)
     clause = "r.id = ?" if asset_kind == "rig" else f"r.{column} = ?"
     status = " AND w.status = 'approved'" if approved_only else ""
     rows = conn.execute(
@@ -687,7 +687,7 @@ _EXISTS_CODES = {
 
 
 def _open_incident_count(conn: sqlite3.Connection, asset_kind: str, asset_id: int) -> int:
-    column = _ASSET_COLUMNS[asset_kind]
+    column = asset_column(_ASSET_COLUMNS, asset_kind)
     row = conn.execute(
         f"SELECT COUNT(*) AS n FROM water_incidents WHERE {column} = ?"
         " AND status IN ('open', 'under_review')",
@@ -876,7 +876,7 @@ def _retire_asset(
     label = f"water {asset_kind}"
     if asset["status"] == "retired":
         raise StateError(f"{label} {asset['code']} is already retired", code="no_change")
-    column = _ASSET_COLUMNS[asset_kind]
+    column = asset_column(_ASSET_COLUMNS, asset_kind)
     out = conn.execute(
         f"SELECT code FROM water_hires WHERE {column} = ? AND status = 'out'" " ORDER BY code",
         (asset["id"],),
@@ -896,7 +896,7 @@ def _retire_asset(
             f"{label} {asset['code']} has maintenance {working['code']} in progress",
             code=f"water_{asset_kind}_in_maintenance",
         )
-    table = _ASSET_TABLES[asset_kind]
+    table = asset_column(_ASSET_TABLES, asset_kind)
     with mutate(conn):
         conn.execute(f"UPDATE {table} SET status = 'retired' WHERE id = ?", (asset["id"],))
         audit.record(
@@ -2509,7 +2509,7 @@ def _insert_incident(
     """Insert one incident and its audit row; call inside mutate."""
     columns: dict[str, int | None] = {"tank_id": None, "pump_id": None, "rig_id": None}
     if asset_kind is not None and asset_id is not None:
-        columns[_ASSET_COLUMNS[asset_kind]] = asset_id
+        columns[asset_column(_ASSET_COLUMNS, asset_kind)] = asset_id
     cursor = conn.execute(
         "INSERT INTO water_incidents (code, plan_id, tank_id, pump_id, rig_id,"
         " reported_by, severity, description, notes)"
@@ -2635,7 +2635,7 @@ def list_incidents(
                 code="incident_asset_incomplete",
             )
         asset = _asset_record(conn, asset_kind, asset_code)
-        clauses.append(f"i.{_ASSET_COLUMNS[asset_kind]} = ?")
+        clauses.append(f"i.{asset_column(_ASSET_COLUMNS, asset_kind)} = ?")
         params.append(asset["id"])
     if status is not None:
         clauses.append("i.status = ?")
@@ -2808,7 +2808,7 @@ def list_maintenance(
                 code="maintenance_asset_incomplete",
             )
         asset = _asset_record(conn, asset_kind, asset_code)
-        clauses.append(f"m.{_ASSET_COLUMNS[asset_kind]} = ?")
+        clauses.append(f"m.{asset_column(_ASSET_COLUMNS, asset_kind)} = ?")
         params.append(asset["id"])
     if status is not None:
         clauses.append("m.status = ?")
@@ -2829,7 +2829,7 @@ def list_maintenance(
 def _job_asset(job: dict[str, Any]) -> tuple[str, int, str]:
     """(asset_kind, asset_id, asset_status) for a maintenance/hire row."""
     kind = str(job["asset_kind"])
-    return kind, int(job[_ASSET_COLUMNS[kind]]), str(job[f"{kind}_status"])
+    return kind, int(job[asset_column(_ASSET_COLUMNS, kind)]), str(job[f"{kind}_status"])
 
 
 def start_maintenance(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
@@ -2862,7 +2862,8 @@ def start_maintenance(conn: sqlite3.Connection, actor: str, code: str) -> dict[s
         asset_down = False
         if job["kind"] in ASSET_DOWN_KINDS and asset_status == "active":
             conn.execute(
-                f"UPDATE {_ASSET_TABLES[asset_kind]} SET status = 'maintenance'" " WHERE id = ?",
+                f"UPDATE {asset_column(_ASSET_TABLES, asset_kind)} SET status = 'maintenance'"
+                " WHERE id = ?",
                 (asset_id,),
             )
             asset_down = True
@@ -3030,7 +3031,7 @@ def add_hire(
             " hires need an active asset",
             code=f"water_{asset_kind}_not_active",
         )
-    column = _ASSET_COLUMNS[asset_kind]
+    column = asset_column(_ASSET_COLUMNS, asset_kind)
     columns: dict[str, int | None] = {"tank_id": None, "pump_id": None, "rig_id": None}
     columns[column] = int(asset["id"])
     with mutate(conn):
@@ -3099,7 +3100,7 @@ def list_hires(
                 "asset_kind and asset_code go together", code="hire_asset_incomplete"
             )
         asset = _asset_record(conn, asset_kind, asset_code)
-        clauses.append(f"h.{_ASSET_COLUMNS[asset_kind]} = ?")
+        clauses.append(f"h.{asset_column(_ASSET_COLUMNS, asset_kind)} = ?")
         params.append(asset["id"])
     if status is not None:
         clauses.append("h.status = ?")
@@ -3195,7 +3196,7 @@ def hire_return(
             )
             if asset_status == "active":
                 conn.execute(
-                    f"UPDATE {_ASSET_TABLES[asset_kind]} SET status = 'maintenance'"
+                    f"UPDATE {asset_column(_ASSET_TABLES, asset_kind)} SET status = 'maintenance'"
                     " WHERE id = ?",
                     (asset_id,),
                 )
@@ -3391,7 +3392,7 @@ def readiness(conn: sqlite3.Connection, code: str, *, as_of: str) -> dict[str, A
     )
     for asset_kind, asset_id, asset_code in asset_refs:
         hire = conn.execute(
-            f"SELECT code FROM water_hires WHERE {_ASSET_COLUMNS[asset_kind]} = ?"
+            f"SELECT code FROM water_hires WHERE {asset_column(_ASSET_COLUMNS, asset_kind)} = ?"
             " AND status = 'out' AND starts_on <= ? AND ends_on >= ? ORDER BY code",
             (asset_id, day.isoformat(), day.isoformat()),
         ).fetchone()
@@ -3746,7 +3747,7 @@ def digest(conn: sqlite3.Connection, *, as_of: str) -> dict[str, Any]:
         by_kind[str(row["kind"])] = int(row["total"])
     by_asset_kind = {kind: 0 for kind in ASSET_KINDS}
     for asset_kind in ASSET_KINDS:
-        column = _ASSET_COLUMNS[asset_kind]
+        column = asset_column(_ASSET_COLUMNS, asset_kind)
         row = conn.execute(
             "SELECT COALESCE(SUM(cost_cents), 0) AS total FROM water_maintenance"
             f" WHERE status = 'done' AND {column} IS NOT NULL"
