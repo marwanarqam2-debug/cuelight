@@ -9,10 +9,12 @@ import pytest
 
 from cuelight import people
 from cuelight.department import (
+    HireReturnSpec,
     active_person,
     asset_column,
     certification_state,
     maintenance_totals,
+    return_hire,
     unique_code,
 )
 from cuelight.errors import ConflictError, StateError, ValidationError
@@ -171,3 +173,85 @@ def test_release_asset_if_idle_refuses_bad_identifiers(conn: sqlite3.Connection)
         )
         is False
     )
+
+
+def _hire_spec(**overrides: object) -> HireReturnSpec:
+    fields: dict[str, object] = {
+        "table": "scratch_hires",
+        "label": "scratch hire",
+        "not_out_code": "scratch_hire_not_out",
+        "conditions": ("good", "worn", "damaged"),
+        "audit_action": "scratch.hire_return",
+        "audit_entity": "scratch_hire",
+        "allowed_tables": frozenset({"scratch_hires"}),
+    }
+    fields.update(overrides)
+    return HireReturnSpec(**fields)  # type: ignore[arg-type]
+
+
+def _scratch_hires(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "CREATE TABLE scratch_hires (id INTEGER PRIMARY KEY, code TEXT,"
+        " status TEXT, condition_in TEXT)"
+    )
+    conn.execute(
+        "INSERT INTO scratch_hires (code, status) VALUES ('H1', 'out'), ('H2', 'returned')"
+    )
+    conn.commit()
+
+
+def _fetch_scratch_hire(conn: sqlite3.Connection, code: str) -> dict[str, object]:
+    row = conn.execute("SELECT * FROM scratch_hires WHERE code = ?", (code,)).fetchone()
+    return dict(row)
+
+
+def test_return_hire_damaged_merges_extras_and_audits(conn: sqlite3.Connection) -> None:
+    _scratch_hires(conn)
+    seen: list[str] = []
+
+    def on_damaged(actor: str, hire: dict, context: dict) -> dict[str, object]:
+        seen.append(actor)
+        return {"incident_code": "INC-H1"}
+
+    view = return_hire(
+        conn,
+        ACTOR,
+        "H1",
+        _hire_spec(),
+        condition_in="damaged",
+        fetch_hire=_fetch_scratch_hire,
+        on_damaged=on_damaged,
+        audit_details=lambda hire, context, extras: {
+            "code": hire["code"],
+            "incident": extras["incident_code"],
+        },
+        result_defaults={"incident_code": None},
+    )
+    assert view["status"] == "returned"
+    assert view["condition_in"] == "damaged"
+    assert view["incident_code"] == "INC-H1"
+    assert seen == [ACTOR]
+    row = conn.execute(
+        "SELECT action, entity FROM audit_log WHERE action = 'scratch.hire_return'"
+    ).fetchone()
+    assert tuple(row) == ("scratch.hire_return", "scratch_hire")
+
+
+def test_return_hire_refuses_not_out_and_bad_table(conn: sqlite3.Connection) -> None:
+    _scratch_hires(conn)
+    kwargs = {
+        "condition_in": "good",
+        "fetch_hire": _fetch_scratch_hire,
+        "on_damaged": lambda actor, hire, context: {},
+        "audit_details": lambda hire, context, extras: {},
+        "result_defaults": {"incident_code": None},
+    }
+    with pytest.raises(StateError) as exc:
+        return_hire(conn, ACTOR, "H2", _hire_spec(), **kwargs)
+    assert exc.value.code == "scratch_hire_not_out"
+    assert "scratch hire H2 is returned; only an out hire can return" in str(exc.value)
+    with pytest.raises(ValidationError) as exc:
+        return_hire(conn, ACTOR, "H1", _hire_spec(table="scratch_hires; DROP TABLE x"), **kwargs)
+    assert exc.value.code == "bad_identifier"
+    # The refused return left the hire untouched.
+    assert _fetch_scratch_hire(conn, "H1")["status"] == "out"

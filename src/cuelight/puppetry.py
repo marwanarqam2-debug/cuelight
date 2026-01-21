@@ -81,9 +81,10 @@ from typing import Any
 from cuelight import audit, people, productions
 from cuelight.db import mutate
 from cuelight.department import (
+    MaintenanceSpec,
     active_person,
+    book_maintenance,
     maintenance_totals,
-    schedule_maintenance,
 )
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
@@ -151,6 +152,16 @@ _MAINTENANCE_COLUMNS = frozenset(
         "cost_cents",
         "notes",
     }
+)
+
+
+_MAINTENANCE_SPEC = MaintenanceSpec(
+    table="puppet_maintenance",
+    label="puppet maintenance",
+    exists_codes={"puppet_maintenance": "puppet_maintenance_exists"},
+    kinds=MAINTENANCE_KINDS,
+    audit_action="puppetry.maintenance_add",
+    allowed_columns=_MAINTENANCE_COLUMNS,
 )
 
 
@@ -1327,24 +1338,19 @@ def add_maintenance(
         values = {"puppet_id": puppet["id"], "technician_person_id": technician_id}
         return values, {"puppet": puppet["code"]}
 
-    job_code = schedule_maintenance(
+    return book_maintenance(
         conn,
         actor,
-        table="puppet_maintenance",
-        label="puppet maintenance",
-        exists_codes={"puppet_maintenance": "puppet_maintenance_exists"},
+        _MAINTENANCE_SPEC,
         code=code,
         kind=kind,
-        kinds=MAINTENANCE_KINDS,
         scheduled_on=scheduled_on,
         cost_cents=cost_cents,
         technician=None,
         notes=notes,
-        audit_action="puppetry.maintenance_add",
-        allowed_columns=_MAINTENANCE_COLUMNS,
         prepare=prepare,
+        fetch=get_maintenance,
     )
-    return get_maintenance(conn, job_code)
 
 
 def get_maintenance(conn: sqlite3.Connection, code: str) -> dict[str, Any]:

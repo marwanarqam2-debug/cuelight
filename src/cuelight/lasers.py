@@ -106,11 +106,14 @@ from typing import Any
 from cuelight import audit, people, productions
 from cuelight.db import mutate
 from cuelight.department import (
+    HireReturnSpec,
+    MaintenanceSpec,
     active_person,
+    book_maintenance,
     certification_state,
     maintenance_totals,
     release_asset_if_idle,
-    schedule_maintenance,
+    return_hire,
     unique_code,
 )
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
@@ -426,6 +429,26 @@ _EXISTS_CODES = {
     "laser_maintenance": "laser_maintenance_exists",
     "laser_hires": "laser_hire_exists",
 }
+
+
+_MAINTENANCE_SPEC = MaintenanceSpec(
+    table="laser_maintenance",
+    label="laser maintenance",
+    exists_codes=_EXISTS_CODES,
+    kinds=MAINTENANCE_KINDS,
+    audit_action="lasers.maintenance_add",
+    allowed_columns=_MAINTENANCE_COLUMNS,
+)
+
+_HIRE_RETURN_SPEC = HireReturnSpec(
+    table="laser_hires",
+    label="laser hire",
+    not_out_code="laser_hire_not_out",
+    conditions=HIRE_CONDITIONS,
+    audit_action="lasers.hire_return",
+    audit_entity="laser_hire",
+    allowed_tables=frozenset(_EXISTS_CODES),
+)
 
 
 # -------------------------------------------------------------------- units
@@ -1846,24 +1869,19 @@ def add_maintenance(
             )
         return {"unit_id": unit["id"]}, {"unit": unit["code"]}
 
-    job_code = schedule_maintenance(
+    return book_maintenance(
         conn,
         actor,
-        table="laser_maintenance",
-        label="laser maintenance",
-        exists_codes=_EXISTS_CODES,
+        _MAINTENANCE_SPEC,
         code=code,
         kind=kind,
-        kinds=MAINTENANCE_KINDS,
         scheduled_on=scheduled_on,
         cost_cents=cost_cents,
         technician=technician,
         notes=notes,
-        audit_action="lasers.maintenance_add",
-        allowed_columns=_MAINTENANCE_COLUMNS,
         prepare=prepare,
+        fetch=_maintenance_record,
     )
-    return _maintenance_record(conn, job_code)
 
 
 def list_maintenance(
@@ -2191,56 +2209,45 @@ def hire_return(
     name and sends the unit to maintenance: it does not go back
     into the cue or hire pool until somebody has looked at it.
     """
-    actor = require_actor(actor)
-    choice(condition_in, HIRE_CONDITIONS, "condition_in")
-    hire = _hire_record(conn, code)
-    if hire["status"] != "out":
-        raise StateError(
-            f"laser hire {hire['code']} is {hire['status']}; only an out hire can return",
-            code="laser_hire_not_out",
-        )
-    with mutate(conn):
-        conn.execute(
-            "UPDATE laser_hires SET status = 'returned', condition_in = ? WHERE id = ?",
-            (condition_in, hire["id"]),
-        )
-        incident_code: str | None = None
-        if condition_in == "damaged":
-            incident_code = _auto_incident_code(conn, str(hire["code"]))
-            _insert_incident(
-                conn,
-                actor,
-                code=incident_code,
-                show_id=None,
-                unit_id=int(hire["unit_id"]),
-                reported_by=actor,
-                severity="medium",
-                description=(
-                    f"Unit {hire['unit_code']} returned damaged from hire"
-                    f" {hire['code']} ({hire['hirer']})"
-                ),
-            )
-            if hire["unit_status"] == "active":
-                conn.execute(
-                    "UPDATE laser_units SET status = 'maintenance' WHERE id = ?",
-                    (hire["unit_id"],),
-                )
-        audit.record(
+
+    def on_damaged(actor: str, hire: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
+        incident_code = _auto_incident_code(conn, str(hire["code"]))
+        _insert_incident(
             conn,
             actor,
-            "lasers.hire_return",
-            "laser_hire",
-            int(hire["id"]),
-            {
-                "code": hire["code"],
-                "unit": hire["unit_code"],
-                "condition_in": condition_in,
-                "incident": incident_code,
-            },
+            code=incident_code,
+            show_id=None,
+            unit_id=int(hire["unit_id"]),
+            reported_by=actor,
+            severity="medium",
+            description=(
+                f"Unit {hire['unit_code']} returned damaged from hire"
+                f" {hire['code']} ({hire['hirer']})"
+            ),
         )
-    made = _hire_record(conn, code)
-    made["incident_code"] = incident_code
-    return made
+        if hire["unit_status"] == "active":
+            conn.execute(
+                "UPDATE laser_units SET status = 'maintenance' WHERE id = ?",
+                (hire["unit_id"],),
+            )
+        return {"incident_code": incident_code}
+
+    return return_hire(
+        conn,
+        actor,
+        code,
+        _HIRE_RETURN_SPEC,
+        condition_in=condition_in,
+        fetch_hire=_hire_record,
+        on_damaged=on_damaged,
+        audit_details=lambda hire, context, extras: {
+            "code": hire["code"],
+            "unit": hire["unit_code"],
+            "condition_in": condition_in,
+            "incident": extras["incident_code"],
+        },
+        result_defaults={"incident_code": None},
+    )
 
 
 def hire_cancel(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:

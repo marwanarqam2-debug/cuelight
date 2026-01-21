@@ -1,23 +1,26 @@
 """Shared plumbing for the technical departments.
 
 The safety departments (flying, drones, lasers, power, water
-effects, puppetry, makeup, intimacy) each grew the same four
-helpers: fetch a person and refuse them when inactive, refuse a
-duplicate record code, total completed maintenance spend per kind,
-and classify an operator certification against a date. Copying
-them per department meant a fix in one module never reached the
-others, so they live here once. Department-specific facts -- the
-table names, the conflict error codes, the maintenance kinds --
-stay in the owning module and are passed in; identifiers are
-checked against the caller's own mapping before any SQL is built,
-and an unknown table or asset kind is a typed error, never a bare
-``KeyError``.
+effects, puppetry, makeup, intimacy) each grew the same helpers:
+fetch a person and refuse them when inactive, refuse a duplicate
+record code, total completed maintenance spend per kind, classify
+an operator certification against a date, book a maintenance job,
+and take a hire back. Copying them per department meant a fix in
+one module never reached the others, so they live here once.
+Department-specific facts -- the table names, the conflict error
+codes, the maintenance kinds, the incident a damaged hire files --
+stay in the owning module, declared once in a ``MaintenanceSpec``
+or ``HireReturnSpec`` and in small callbacks; identifiers are
+checked against the caller's own allowlists before any SQL is
+built, and an unknown table or asset kind is a typed error, never
+a bare ``KeyError``.
 """
 
 from __future__ import annotations
 
 import sqlite3
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
@@ -208,3 +211,157 @@ def release_asset_if_idle(
         return False
     conn.execute(f"UPDATE {asset_table} SET status = 'active' WHERE id = ?", (asset_id,))
     return True
+
+
+@dataclass(frozen=True)
+class MaintenanceSpec:
+    """One department's maintenance table, declared once by its module.
+
+    ``exists_codes`` doubles as the table allowlist (see
+    ``unique_code``); ``allowed_columns`` bounds every column the
+    insert may name.
+    """
+
+    table: str
+    label: str
+    exists_codes: Mapping[str, str]
+    kinds: Sequence[str]
+    audit_action: str
+    allowed_columns: frozenset[str]
+
+
+def book_maintenance(
+    conn: sqlite3.Connection,
+    actor: str,
+    spec: MaintenanceSpec,
+    *,
+    code: str,
+    kind: str,
+    scheduled_on: str,
+    cost_cents: int | None,
+    technician: str | None,
+    notes: str,
+    prepare: Callable[[], tuple[Mapping[str, Any], Mapping[str, Any]]],
+    fetch: Callable[[sqlite3.Connection, str], dict[str, Any]],
+) -> dict[str, Any]:
+    """Book one maintenance job from ``spec`` and return its record.
+
+    The whole of every department's ``add_maintenance`` except the
+    asset lookup in ``prepare``: validation order, duplicate-code
+    refusal, insert and audit row are ``schedule_maintenance``'s,
+    and the returned view is the department's own ``fetch``.
+    ``cost_cents``/``technician`` of ``None`` mean the table has
+    no such column.
+    """
+    job_code = schedule_maintenance(
+        conn,
+        actor,
+        table=spec.table,
+        label=spec.label,
+        exists_codes=spec.exists_codes,
+        code=code,
+        kind=kind,
+        kinds=spec.kinds,
+        scheduled_on=scheduled_on,
+        cost_cents=cost_cents,
+        technician=technician,
+        notes=notes,
+        audit_action=spec.audit_action,
+        allowed_columns=spec.allowed_columns,
+        prepare=prepare,
+    )
+    return fetch(conn, job_code)
+
+
+@dataclass(frozen=True)
+class HireReturnSpec:
+    """One department's hire table and return wording, declared once.
+
+    ``label`` heads the not-out refusal (``"flying hire FLY-1 is
+    returned"`` plus ``not_out_suffix``); ``allowed_tables`` and
+    ``allowed_columns`` bound the identifiers the return update
+    may interpolate.
+    """
+
+    table: str
+    label: str
+    not_out_code: str
+    conditions: Sequence[str]
+    audit_action: str
+    audit_entity: str
+    allowed_tables: frozenset[str]
+    allowed_columns: frozenset[str] = field(
+        default_factory=lambda: frozenset({"status", "condition_in"})
+    )
+    not_out_suffix: str = "; only an out hire can return"
+
+
+def return_hire(
+    conn: sqlite3.Connection,
+    actor: str,
+    code: str,
+    spec: HireReturnSpec,
+    *,
+    condition_in: str,
+    fetch_hire: Callable[[sqlite3.Connection, str], dict[str, Any]],
+    on_damaged: Callable[[str, dict[str, Any], dict[str, Any]], Mapping[str, Any]],
+    audit_details: Callable[[dict[str, Any], dict[str, Any], Mapping[str, Any]], Mapping[str, Any]],
+    result_defaults: Mapping[str, Any],
+    pre_fetch: Callable[[dict[str, Any]], None] | None = None,
+    prepare: Callable[[dict[str, Any], dict[str, Any]], None] | None = None,
+    extra_update: Callable[[dict[str, Any]], Mapping[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Take one hire back; the shared skeleton of ``hire_return``.
+
+    Order is the departments' original one: actor, condition,
+    ``pre_fetch`` (extra input validation, e.g. a return date),
+    fetch, refuse a hire that is not out, ``prepare`` (resolve the
+    asset, extra hire checks) -- then, in one transaction, mark
+    the hire returned (plus any ``extra_update`` columns), run
+    ``on_damaged`` when the condition is ``damaged`` (file the
+    incident, down the asset), and write the audit row. Callbacks
+    share a context dict for values resolved along the way.
+    ``on_damaged`` returns result extras (incident code and kin)
+    merged over ``result_defaults`` into the re-fetched hire view;
+    ``audit_details`` builds the audit payload from the hire, the
+    context and those extras.
+    """
+    actor = require_actor(actor)
+    choice(condition_in, tuple(spec.conditions), "condition_in")
+    context: dict[str, Any] = {}
+    if pre_fetch is not None:
+        pre_fetch(context)
+    hire = fetch_hire(conn, code)
+    if hire["status"] != "out":
+        raise StateError(
+            f"{spec.label} {hire['code']} is {hire['status']}{spec.not_out_suffix}",
+            code=spec.not_out_code,
+        )
+    if prepare is not None:
+        prepare(hire, context)
+    require_identifier(spec.table, spec.allowed_tables, "table")
+    columns: dict[str, Any] = {"status": "returned", "condition_in": condition_in}
+    if extra_update is not None:
+        columns.update(extra_update(context))
+    for column in columns:
+        require_identifier(column, spec.allowed_columns, "column")
+    assignments = ", ".join(f"{column} = ?" for column in columns)
+    extras: dict[str, Any] = dict(result_defaults)
+    with mutate(conn):
+        conn.execute(
+            f"UPDATE {spec.table} SET {assignments} WHERE id = ?",
+            (*columns.values(), hire["id"]),
+        )
+        if condition_in == "damaged":
+            extras.update(on_damaged(actor, hire, context))
+        audit.record(
+            conn,
+            actor,
+            spec.audit_action,
+            spec.audit_entity,
+            int(hire["id"]),
+            dict(audit_details(hire, context, extras)),
+        )
+    view = fetch_hire(conn, code)
+    view.update(extras)
+    return view

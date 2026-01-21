@@ -161,12 +161,15 @@ from typing import Any
 from cuelight import audit, people, productions
 from cuelight.db import mutate
 from cuelight.department import (
+    HireReturnSpec,
+    MaintenanceSpec,
     active_person,
     asset_column,
+    book_maintenance,
     certification_state,
     maintenance_totals,
     release_asset_if_idle,
-    schedule_maintenance,
+    return_hire,
     unique_code,
 )
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
@@ -630,6 +633,27 @@ _EXISTS_CODES = {
     "flying_maintenance": "flying_maintenance_exists",
     "flying_hires": "flying_hire_exists",
 }
+
+
+_MAINTENANCE_SPEC = MaintenanceSpec(
+    table="flying_maintenance",
+    label="flying maintenance",
+    exists_codes=_EXISTS_CODES,
+    kinds=MAINTENANCE_KINDS,
+    audit_action="flying.maintenance_add",
+    allowed_columns=_MAINTENANCE_COLUMNS,
+)
+
+_HIRE_RETURN_SPEC = HireReturnSpec(
+    table="flying_hires",
+    label="flying hire",
+    not_out_code="flying_hire_not_out",
+    conditions=HIRE_CONDITIONS,
+    audit_action="flying.hire_return",
+    audit_entity="flying_hire",
+    allowed_tables=frozenset(_EXISTS_CODES),
+    not_out_suffix="",
+)
 
 
 def _open_incident_count(conn: sqlite3.Connection, asset_kind: str, asset_id: int) -> int:
@@ -3007,24 +3031,19 @@ def add_maintenance(
         column = asset_column(_ASSET_COLUMNS, asset_kind)
         return {column: asset["id"]}, {"asset": asset["code"]}
 
-    job_code = schedule_maintenance(
+    return book_maintenance(
         conn,
         actor,
-        table="flying_maintenance",
-        label="flying maintenance",
-        exists_codes=_EXISTS_CODES,
+        _MAINTENANCE_SPEC,
         code=code,
         kind=kind,
-        kinds=MAINTENANCE_KINDS,
         scheduled_on=scheduled_on,
         cost_cents=None,
         technician=technician,
         notes=notes,
-        audit_action="flying.maintenance_add",
-        allowed_columns=_MAINTENANCE_COLUMNS,
         prepare=prepare,
+        fetch=_maintenance_record,
     )
-    return _maintenance_record(conn, job_code)
 
 
 def list_maintenance(
@@ -3417,64 +3436,57 @@ def hire_return(
     cascade; a damaged system goes to maintenance. Either way
     approved plots using the asset lose their approval.
     """
-    actor = require_actor(actor)
-    choice(condition_in, HIRE_CONDITIONS, "condition_in")
-    hire = _hire_record(conn, code)
-    if hire["status"] != "out":
-        raise StateError(
-            f"flying hire {hire['code']} is {hire['status']}",
-            code="flying_hire_not_out",
-        )
-    asset_kind = str(hire["asset_kind"])
-    asset = _asset_record(conn, asset_kind, str(hire["asset_code"]))
-    with mutate(conn):
-        conn.execute(
-            "UPDATE flying_hires SET status = 'returned', condition_in = ?" " WHERE id = ?",
-            (condition_in, hire["id"]),
-        )
-        incident_code: str | None = None
-        dropped: list[str] = []
-        if condition_in == "damaged":
-            incident_code = _auto_incident_code(conn, str(hire["code"]))
-            view = _insert_incident(
-                conn,
-                actor,
-                code=incident_code,
-                plot=None,
-                asset_kind=asset_kind,
-                asset=asset,
-                reported_by=actor,
-                severity="medium",
-                description=(
-                    f"{asset['code']} returned damaged from hire"
-                    f" {hire['code']} ({hire['hirer']})"
-                ),
-                notes="",
-            )
-            dropped = list(view["plots_unapproved"])
-            if asset_kind == "system" and asset["status"] == "active":
-                conn.execute(
-                    "UPDATE flying_systems SET status = 'maintenance' WHERE id = ?",
-                    (asset["id"],),
-                )
-        audit.record(
+
+    def prepare(hire: dict[str, Any], context: dict[str, Any]) -> None:
+        asset_kind = str(hire["asset_kind"])
+        context["asset_kind"] = asset_kind
+        context["asset"] = _asset_record(conn, asset_kind, str(hire["asset_code"]))
+
+    def on_damaged(actor: str, hire: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
+        asset = context["asset"]
+        incident_code = _auto_incident_code(conn, str(hire["code"]))
+        view = _insert_incident(
             conn,
             actor,
-            "flying.hire_return",
-            "flying_hire",
-            int(hire["id"]),
-            {
-                "code": hire["code"],
-                "asset": asset["code"],
-                "condition_in": condition_in,
-                "incident": incident_code,
-                "plots_unapproved": dropped,
-            },
+            code=incident_code,
+            plot=None,
+            asset_kind=context["asset_kind"],
+            asset=asset,
+            reported_by=actor,
+            severity="medium",
+            description=(
+                f"{asset['code']} returned damaged from hire" f" {hire['code']} ({hire['hirer']})"
+            ),
+            notes="",
         )
-    view = _hire_record(conn, code)
-    view["incident_code"] = incident_code
-    view["plots_unapproved"] = dropped
-    return view
+        if context["asset_kind"] == "system" and asset["status"] == "active":
+            conn.execute(
+                "UPDATE flying_systems SET status = 'maintenance' WHERE id = ?",
+                (asset["id"],),
+            )
+        return {
+            "incident_code": incident_code,
+            "plots_unapproved": list(view["plots_unapproved"]),
+        }
+
+    return return_hire(
+        conn,
+        actor,
+        code,
+        _HIRE_RETURN_SPEC,
+        condition_in=condition_in,
+        fetch_hire=_hire_record,
+        prepare=prepare,
+        on_damaged=on_damaged,
+        audit_details=lambda hire, context, extras: {
+            "code": hire["code"],
+            "asset": context["asset"]["code"],
+            "condition_in": condition_in,
+            "incident": extras["incident_code"],
+            "plots_unapproved": extras["plots_unapproved"],
+        },
+        result_defaults={"incident_code": None, "plots_unapproved": []},
+    )
 
 
 def hire_cancel(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:

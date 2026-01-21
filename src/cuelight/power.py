@@ -133,10 +133,13 @@ from typing import Any
 from cuelight import audit, productions
 from cuelight.db import mutate
 from cuelight.department import (
+    HireReturnSpec,
+    MaintenanceSpec,
     asset_column,
+    book_maintenance,
     maintenance_totals,
     release_asset_if_idle,
-    schedule_maintenance,
+    return_hire,
     unique_code,
 )
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
@@ -695,6 +698,26 @@ _EXISTS_CODES = {
     "power_maintenance": "power_maintenance_exists",
     "power_hires": "power_hire_exists",
 }
+
+
+_MAINTENANCE_SPEC = MaintenanceSpec(
+    table="power_maintenance",
+    label="power maintenance",
+    exists_codes=_EXISTS_CODES,
+    kinds=MAINTENANCE_KINDS,
+    audit_action="power.maintenance_add",
+    allowed_columns=_MAINTENANCE_COLUMNS,
+)
+
+_HIRE_RETURN_SPEC = HireReturnSpec(
+    table="power_hires",
+    label="power hire",
+    not_out_code="power_hire_not_out",
+    conditions=HIRE_CONDITIONS,
+    audit_action="power.hire_return",
+    audit_entity="power_hire",
+    allowed_tables=frozenset(_EXISTS_CODES),
+)
 
 
 def _open_incident_count(conn: sqlite3.Connection, kind: str, equipment_id: int) -> int:
@@ -2375,24 +2398,19 @@ def add_maintenance(
         ids[f"{equip_kind}_id"] = int(item["id"])
         return ids, {"equipment_kind": equip_kind, "equipment": item["code"]}
 
-    job_code = schedule_maintenance(
+    return book_maintenance(
         conn,
         actor,
-        table="power_maintenance",
-        label="power maintenance",
-        exists_codes=_EXISTS_CODES,
+        _MAINTENANCE_SPEC,
         code=code,
         kind=kind,
-        kinds=MAINTENANCE_KINDS,
         scheduled_on=scheduled_on,
         cost_cents=cost_cents,
         technician=technician,
         notes=notes,
-        audit_action="power.maintenance_add",
-        allowed_columns=_MAINTENANCE_COLUMNS,
         prepare=prepare,
+        fetch=_maintenance_record,
     )
-    return _maintenance_record(conn, job_code)
 
 
 def list_maintenance(
@@ -2781,62 +2799,57 @@ def hire_return(
     name and sends the item to maintenance: it does not go back
     into the plan or hire pool until somebody has looked at it.
     """
-    actor = require_actor(actor)
-    choice(condition_in, HIRE_CONDITIONS, "condition_in")
-    hire = _hire_record(conn, code)
-    if hire["status"] != "out":
-        raise StateError(
-            f"power hire {hire['code']} is {hire['status']}; only an out hire can return",
-            code="power_hire_not_out",
-        )
-    kind = str(hire["equipment_kind"])
-    equipment_id = int(hire[f"{kind}_id"])
-    with mutate(conn):
-        conn.execute(
-            "UPDATE power_hires SET status = 'returned', condition_in = ? WHERE id = ?",
-            (condition_in, hire["id"]),
-        )
-        incident_code: str | None = None
-        if condition_in == "damaged":
-            incident_code = _auto_incident_code(conn, str(hire["code"]))
-            ids: dict[str, int | None] = {name: None for name in EQUIPMENT_KINDS}
-            ids[kind] = equipment_id
-            _insert_incident(
-                conn,
-                actor,
-                code=incident_code,
-                plan_id=None,
-                generator_id=ids["generator"],
-                board_id=ids["board"],
-                cable_id=ids["cable"],
-                reported_by=actor,
-                severity="medium",
-                description=(
-                    f"{_LABELS[kind].capitalize()} {hire['equipment_code']}"
-                    f" returned damaged from hire {hire['code']} ({hire['hirer']})"
-                ),
-            )
-            if hire["equipment_status"] == "active":
-                conn.execute(
-                    f"UPDATE {asset_column(_TABLES, kind)} SET status = 'maintenance' WHERE id = ?",
-                    (equipment_id,),
-                )
-        audit.record(
+
+    def prepare(hire: dict[str, Any], context: dict[str, Any]) -> None:
+        kind = str(hire["equipment_kind"])
+        context["kind"] = kind
+        context["equipment_id"] = int(hire[f"{kind}_id"])
+
+    def on_damaged(actor: str, hire: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
+        kind = context["kind"]
+        equipment_id = context["equipment_id"]
+        incident_code = _auto_incident_code(conn, str(hire["code"]))
+        ids: dict[str, int | None] = {name: None for name in EQUIPMENT_KINDS}
+        ids[kind] = equipment_id
+        _insert_incident(
             conn,
             actor,
-            "power.hire_return",
-            "power_hire",
-            int(hire["id"]),
-            {
-                "code": hire["code"],
-                "equipment": hire["equipment_code"],
-                "condition_in": condition_in,
-                "incident": incident_code,
-            },
+            code=incident_code,
+            plan_id=None,
+            generator_id=ids["generator"],
+            board_id=ids["board"],
+            cable_id=ids["cable"],
+            reported_by=actor,
+            severity="medium",
+            description=(
+                f"{_LABELS[kind].capitalize()} {hire['equipment_code']}"
+                f" returned damaged from hire {hire['code']} ({hire['hirer']})"
+            ),
         )
-    made = _hire_record(conn, code)
-    made["incident_code"] = incident_code
-    return made
+        if hire["equipment_status"] == "active":
+            conn.execute(
+                f"UPDATE {asset_column(_TABLES, kind)} SET status = 'maintenance' WHERE id = ?",
+                (equipment_id,),
+            )
+        return {"incident_code": incident_code}
+
+    return return_hire(
+        conn,
+        actor,
+        code,
+        _HIRE_RETURN_SPEC,
+        condition_in=condition_in,
+        fetch_hire=_hire_record,
+        prepare=prepare,
+        on_damaged=on_damaged,
+        audit_details=lambda hire, context, extras: {
+            "code": hire["code"],
+            "equipment": hire["equipment_code"],
+            "condition_in": condition_in,
+            "incident": extras["incident_code"],
+        },
+        result_defaults={"incident_code": None},
+    )
 
 
 def hire_cancel(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:

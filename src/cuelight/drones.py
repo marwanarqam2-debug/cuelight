@@ -142,10 +142,13 @@ from typing import Any
 from cuelight import audit, people, productions
 from cuelight.db import mutate
 from cuelight.department import (
+    HireReturnSpec,
+    MaintenanceSpec,
     active_person,
+    book_maintenance,
     maintenance_totals,
     release_asset_if_idle,
-    schedule_maintenance,
+    return_hire,
     unique_code,
 )
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
@@ -505,6 +508,27 @@ _EXISTS_CODES = {
     "drone_maintenance": "drone_maintenance_exists",
     "drone_hires": "drone_hire_exists",
 }
+
+
+_MAINTENANCE_SPEC = MaintenanceSpec(
+    table="drone_maintenance",
+    label="drone maintenance",
+    exists_codes=_EXISTS_CODES,
+    kinds=MAINTENANCE_KINDS,
+    audit_action="drones.maintenance_add",
+    allowed_columns=_MAINTENANCE_COLUMNS,
+)
+
+_HIRE_RETURN_SPEC = HireReturnSpec(
+    table="drone_hires",
+    label="drone hire",
+    not_out_code="drone_hire_not_out",
+    conditions=HIRE_CONDITIONS,
+    audit_action="drones.hire_return",
+    audit_entity="drone_hire",
+    allowed_tables=frozenset(_EXISTS_CODES),
+    allowed_columns=frozenset({"status", "condition_in", "returned_on"}),
+)
 
 
 # -------------------------------------------------------------------- units
@@ -2616,24 +2640,19 @@ def add_maintenance(
             )
         return {"unit_id": unit["id"]}, {"unit": unit["code"]}
 
-    job_code = schedule_maintenance(
+    return book_maintenance(
         conn,
         actor,
-        table="drone_maintenance",
-        label="drone maintenance",
-        exists_codes=_EXISTS_CODES,
+        _MAINTENANCE_SPEC,
         code=code,
         kind=kind,
-        kinds=MAINTENANCE_KINDS,
         scheduled_on=scheduled_on,
         cost_cents=cost_cents,
         technician=technician,
         notes=notes,
-        audit_action="drones.maintenance_add",
-        allowed_columns=_MAINTENANCE_COLUMNS,
         prepare=prepare,
+        fetch=_maintenance_record,
     )
-    return _maintenance_record(conn, job_code)
 
 
 def list_maintenance(
@@ -2970,91 +2989,86 @@ def hire_return(
     go back into the sortie or hire pool until that job completes
     or is cancelled.
     """
-    actor = require_actor(actor)
-    choice(condition_in, HIRE_CONDITIONS, "condition_in")
-    returned = parse_date(returned_on, "returned_on")
-    hire = _hire_record(conn, code)
-    if hire["status"] != "out":
-        raise StateError(
-            f"drone hire {hire['code']} is {hire['status']}; only an out hire can return",
-            code="drone_hire_not_out",
-        )
-    if returned < parse_date(str(hire["starts_on"])):
-        raise ValidationError(
-            f"returned_on {returned.isoformat()} is before starts_on {hire['starts_on']}",
-            code="hire_return_early",
-        )
-    with mutate(conn):
-        conn.execute(
-            "UPDATE drone_hires SET status = 'returned', condition_in = ?,"
-            " returned_on = ? WHERE id = ?",
-            (condition_in, returned.isoformat(), hire["id"]),
-        )
-        incident_code: str | None = None
-        maintenance_code: str | None = None
-        if condition_in == "damaged":
-            incident_code = _auto_code(conn, "drone_incidents", "INC", str(hire["code"]))
-            _insert_incident(
-                conn,
-                actor,
-                code=incident_code,
-                show_id=None,
-                unit_id=int(hire["unit_id"]),
-                reported_by=actor,
-                severity="medium",
-                description=(
-                    f"Unit {hire['unit_code']} returned damaged from hire"
-                    f" {hire['code']} ({hire['hirer']})"
-                ),
+
+    def pre_fetch(context: dict[str, Any]) -> None:
+        context["returned"] = parse_date(returned_on, "returned_on")
+
+    def prepare(hire: dict[str, Any], context: dict[str, Any]) -> None:
+        returned = context["returned"]
+        if returned < parse_date(str(hire["starts_on"])):
+            raise ValidationError(
+                f"returned_on {returned.isoformat()} is before starts_on {hire['starts_on']}",
+                code="hire_return_early",
             )
-            maintenance_code = _auto_code(conn, "drone_maintenance", "MNT", str(hire["code"]))
-            cursor = conn.execute(
-                "INSERT INTO drone_maintenance (code, unit_id, kind, status,"
-                " scheduled_on, notes) VALUES (?, ?, 'repair', 'in_progress', ?, ?)",
-                (
-                    maintenance_code,
-                    hire["unit_id"],
-                    returned.isoformat(),
-                    f"Auto-opened by damaged hire return {hire['code']}",
-                ),
-            )
-            audit.record(
-                conn,
-                actor,
-                "drones.maintenance_add",
-                "drone_maintenance",
-                int(cursor.lastrowid or 0),
-                {
-                    "code": maintenance_code,
-                    "unit": hire["unit_code"],
-                    "kind": "repair",
-                    "auto_from_hire": hire["code"],
-                },
-            )
-            if hire["unit_status"] == "active":
-                conn.execute(
-                    "UPDATE drone_units SET status = 'maintenance' WHERE id = ?",
-                    (hire["unit_id"],),
-                )
+
+    def on_damaged(actor: str, hire: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
+        returned = context["returned"]
+        incident_code = _auto_code(conn, "drone_incidents", "INC", str(hire["code"]))
+        _insert_incident(
+            conn,
+            actor,
+            code=incident_code,
+            show_id=None,
+            unit_id=int(hire["unit_id"]),
+            reported_by=actor,
+            severity="medium",
+            description=(
+                f"Unit {hire['unit_code']} returned damaged from hire"
+                f" {hire['code']} ({hire['hirer']})"
+            ),
+        )
+        maintenance_code = _auto_code(conn, "drone_maintenance", "MNT", str(hire["code"]))
+        cursor = conn.execute(
+            "INSERT INTO drone_maintenance (code, unit_id, kind, status,"
+            " scheduled_on, notes) VALUES (?, ?, 'repair', 'in_progress', ?, ?)",
+            (
+                maintenance_code,
+                hire["unit_id"],
+                returned.isoformat(),
+                f"Auto-opened by damaged hire return {hire['code']}",
+            ),
+        )
         audit.record(
             conn,
             actor,
-            "drones.hire_return",
-            "drone_hire",
-            int(hire["id"]),
+            "drones.maintenance_add",
+            "drone_maintenance",
+            int(cursor.lastrowid or 0),
             {
-                "code": hire["code"],
+                "code": maintenance_code,
                 "unit": hire["unit_code"],
-                "condition_in": condition_in,
-                "returned_on": returned.isoformat(),
-                "incident": incident_code,
-                "maintenance": maintenance_code,
+                "kind": "repair",
+                "auto_from_hire": hire["code"],
             },
         )
-    made = _hire_record(conn, code)
-    made["incident_code"] = incident_code
-    made["maintenance_code"] = maintenance_code
-    return made
+        if hire["unit_status"] == "active":
+            conn.execute(
+                "UPDATE drone_units SET status = 'maintenance' WHERE id = ?",
+                (hire["unit_id"],),
+            )
+        return {"incident_code": incident_code, "maintenance_code": maintenance_code}
+
+    return return_hire(
+        conn,
+        actor,
+        code,
+        _HIRE_RETURN_SPEC,
+        condition_in=condition_in,
+        fetch_hire=_hire_record,
+        pre_fetch=pre_fetch,
+        prepare=prepare,
+        extra_update=lambda context: {"returned_on": context["returned"].isoformat()},
+        on_damaged=on_damaged,
+        audit_details=lambda hire, context, extras: {
+            "code": hire["code"],
+            "unit": hire["unit_code"],
+            "condition_in": condition_in,
+            "returned_on": context["returned"].isoformat(),
+            "incident": extras["incident_code"],
+            "maintenance": extras["maintenance_code"],
+        },
+        result_defaults={"incident_code": None, "maintenance_code": None},
+    )
 
 
 def hire_cancel(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
