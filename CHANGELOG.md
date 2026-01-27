@@ -2,6 +2,24 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 0.99.0
+
+Hire returns and maintenance booking, shared: the five hire
+departments (flying, power, drones, water effects, lasers) each
+carried a near-verbatim `hire_return`, and all six maintenance
+departments repeated the same schedule-and-fetch wrapper. Both now
+live once in `department.py` as `return_hire` and
+`book_maintenance`, driven by a `HireReturnSpec`/`MaintenanceSpec`
+each module declares once plus small callbacks for the genuinely
+department-specific parts (asset lookup, the incident a damaged
+return files, the audit payload). Signatures, error codes and
+messages, audit actions and return shapes are unchanged, and the
+return update's identifiers are allowlist-checked. CI gains pip
+caching, a concurrency group cancelling superseded runs, and
+`--require-hashes` installs from `requirements-dev.lock` on the
+Python 3.12 leg (older legs keep `requirements-dev.txt`). No
+schema or CLI change.
+
 ## 0.98.0
 
 Identifier checks at every interpolation site: asset table/column
