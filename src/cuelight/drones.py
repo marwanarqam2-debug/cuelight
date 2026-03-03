@@ -145,14 +145,15 @@ from cuelight.department import (
     HireReturnSpec,
     MaintenanceSpec,
     active_person,
+    auto_code,
     book_maintenance,
     maintenance_totals,
+    performance_record,
     release_asset_if_idle,
     return_hire,
     unique_code,
 )
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
-from cuelight.records import require_identifier
 from cuelight.validation import (
     bounded_cents,
     bounded_int,
@@ -434,19 +435,6 @@ def _hire_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
     ).fetchone()
     if row is None:
         raise NotFoundError(f"drone hire {code} not found", code="drone_hire_not_found")
-    return dict(row)
-
-
-def _performance(conn: sqlite3.Connection, performance_id: int) -> dict[str, Any]:
-    row = conn.execute(
-        "SELECT pf.*, pr.code AS production_code FROM performances pf"
-        " JOIN productions pr ON pr.id = pf.production_id WHERE pf.id = ?",
-        (performance_id,),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(
-            f"performance #{performance_id} not found", code="performance_not_found"
-        )
     return dict(row)
 
 
@@ -2110,7 +2098,7 @@ def add_weather(
     show = _show_record(conn, show_code)
     _refuse_retired_show(show, "weather records")
     if performance_id is not None:
-        performance = _performance(conn, performance_id)
+        performance = performance_record(conn, performance_id)
         if int(performance["production_id"]) != int(show["production_id"]):
             raise ValidationError(
                 f"performance #{performance_id} belongs to"
@@ -2282,7 +2270,7 @@ def add_check(
     show = _show_record(conn, show_code)
     _refuse_retired_show(show, "checks")
     if performance_id is not None:
-        performance = _performance(conn, performance_id)
+        performance = performance_record(conn, performance_id)
         if int(performance["production_id"]) != int(show["production_id"]):
             raise ValidationError(
                 f"performance #{performance_id} belongs to"
@@ -2960,18 +2948,6 @@ def hire_out(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     return _hire_record(conn, code)
 
 
-def _auto_code(conn: sqlite3.Connection, table: str, prefix: str, hire_code: str) -> str:
-    require_identifier(table, frozenset({"drone_incidents", "drone_maintenance"}), "table")
-    base = f"{prefix}-{hire_code}"[:32].rstrip("-_")
-    candidate = base
-    suffix = 2
-    while conn.execute(f"SELECT id FROM {table} WHERE code = ?", (candidate,)).fetchone():
-        tail = f"-{suffix}"
-        candidate = base[: 32 - len(tail)] + tail
-        suffix += 1
-    return candidate
-
-
 def hire_return(
     conn: sqlite3.Connection,
     actor: str,
@@ -3003,7 +2979,9 @@ def hire_return(
 
     def on_damaged(actor: str, hire: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
         returned = context["returned"]
-        incident_code = _auto_code(conn, "drone_incidents", "INC", str(hire["code"]))
+        incident_code = auto_code(
+            conn, "drone_incidents", "INC", str(hire["code"]), frozenset(_EXISTS_CODES)
+        )
         _insert_incident(
             conn,
             actor,
@@ -3017,7 +2995,9 @@ def hire_return(
                 f" {hire['code']} ({hire['hirer']})"
             ),
         )
-        maintenance_code = _auto_code(conn, "drone_maintenance", "MNT", str(hire["code"]))
+        maintenance_code = auto_code(
+            conn, "drone_maintenance", "MNT", str(hire["code"]), frozenset(_EXISTS_CODES)
+        )
         cursor = conn.execute(
             "INSERT INTO drone_maintenance (code, unit_id, kind, status,"
             " scheduled_on, notes) VALUES (?, ?, 'repair', 'in_progress', ?, ?)",
@@ -3409,7 +3389,7 @@ def performance_readiness(
     unchecked is not checked, and unmeasured sky is not calm sky.
     """
     show = _show_record(conn, code)
-    performance = _performance(conn, performance_id)
+    performance = performance_record(conn, performance_id)
     if int(performance["production_id"]) != int(show["production_id"]):
         raise ValidationError(
             f"performance #{performance_id} belongs to"

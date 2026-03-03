@@ -136,8 +136,10 @@ from cuelight.department import (
     HireReturnSpec,
     MaintenanceSpec,
     asset_column,
+    auto_code,
     book_maintenance,
     maintenance_totals,
+    performance_record,
     release_asset_if_idle,
     return_hire,
     unique_code,
@@ -554,19 +556,6 @@ def _equipment_view(view: dict[str, Any]) -> dict[str, Any]:
     view["equipment_code"] = None
     view["equipment_status"] = None
     return view
-
-
-def _performance(conn: sqlite3.Connection, performance_id: int) -> dict[str, Any]:
-    row = conn.execute(
-        "SELECT pf.*, pr.code AS production_code FROM performances pf"
-        " JOIN productions pr ON pr.id = pf.production_id WHERE pf.id = ?",
-        (performance_id,),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(
-            f"performance #{performance_id} not found", code="performance_not_found"
-        )
-    return dict(row)
 
 
 def _resolve_equipment(
@@ -1471,7 +1460,7 @@ def add_load(
     if board["status"] == "retired":
         raise StateError(f"board {board['code']} is retired", code="power_board_retired")
     if performance_id is not None:
-        performance = _performance(conn, performance_id)
+        performance = performance_record(conn, performance_id)
         if int(performance["production_id"]) != int(plan["production_id"]):
             raise ValidationError(
                 f"performance #{performance_id} belongs to"
@@ -1843,7 +1832,7 @@ def add_fuel(
             code="fuel_over_tank",
         )
     if performance_id is not None:
-        _performance(conn, performance_id)
+        performance_record(conn, performance_id)
     with mutate(conn):
         unique_code(conn, "power_fuel", fuel_code, "fuel log", _EXISTS_CODES)
         cursor = conn.execute(
@@ -2002,7 +1991,7 @@ def add_check(
     plan = _plan_record(conn, plan_code)
     _refuse_retired_plan(plan, "checks")
     if performance_id is not None:
-        performance = _performance(conn, performance_id)
+        performance = performance_record(conn, performance_id)
         if int(performance["production_id"]) != int(plan["production_id"]):
             raise ValidationError(
                 f"performance #{performance_id} belongs to"
@@ -2779,17 +2768,6 @@ def hire_out(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     return _hire_record(conn, code)
 
 
-def _auto_incident_code(conn: sqlite3.Connection, hire_code: str) -> str:
-    base = f"INC-{hire_code}"[:32].rstrip("-_")
-    candidate = base
-    suffix = 2
-    while conn.execute("SELECT id FROM power_incidents WHERE code = ?", (candidate,)).fetchone():
-        tail = f"-{suffix}"
-        candidate = base[: 32 - len(tail)] + tail
-        suffix += 1
-    return candidate
-
-
 def hire_return(
     conn: sqlite3.Connection, actor: str, code: str, *, condition_in: str
 ) -> dict[str, Any]:
@@ -2808,7 +2786,9 @@ def hire_return(
     def on_damaged(actor: str, hire: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
         kind = context["kind"]
         equipment_id = context["equipment_id"]
-        incident_code = _auto_incident_code(conn, str(hire["code"]))
+        incident_code = auto_code(
+            conn, "power_incidents", "INC", str(hire["code"]), frozenset(_EXISTS_CODES)
+        )
         ids: dict[str, int | None] = {name: None for name in EQUIPMENT_KINDS}
         ids[kind] = equipment_id
         _insert_incident(
@@ -3431,7 +3411,7 @@ def performance_readiness(
     unchecked is not checked.
     """
     plan = _plan_record(conn, code)
-    performance = _performance(conn, performance_id)
+    performance = performance_record(conn, performance_id)
     if int(performance["production_id"]) != int(plan["production_id"]):
         raise ValidationError(
             f"performance #{performance_id} belongs to"

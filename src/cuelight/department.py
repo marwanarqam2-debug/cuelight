@@ -3,7 +3,9 @@
 The safety departments (flying, drones, lasers, power, water
 effects, puppetry, makeup, intimacy) each grew the same helpers:
 fetch a person and refuse them when inactive, refuse a duplicate
-record code, total completed maintenance spend per kind, classify
+record code, mint an auto incident/damage code from a hire or
+transport code, fetch a performance, total completed maintenance
+spend per kind, classify
 an operator certification against a date, book a maintenance job,
 and take a hire back. Copying them per department meant a fix in
 one module never reached the others, so they live here once.
@@ -26,7 +28,7 @@ from typing import Any
 
 from cuelight import audit, people
 from cuelight.db import mutate
-from cuelight.errors import ConflictError, StateError, ValidationError
+from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.records import require_identifier
 from cuelight.validation import (
     bounded_cents,
@@ -66,6 +68,59 @@ def unique_code(
     require_identifier(table, frozenset(exists_codes), "table")
     if conn.execute(f"SELECT id FROM {table} WHERE code = ?", (code,)).fetchone():
         raise ConflictError(f"{label} {code} already exists", code=exists_codes[table])
+
+
+def auto_code(
+    conn: sqlite3.Connection,
+    table: str,
+    prefix: str,
+    source_code: str,
+    allowed_tables: frozenset[str],
+) -> str:
+    """First free ``<prefix>-<source_code>`` code in ``table``, max 32 chars.
+
+    The base is truncated to the 32-character code ceiling and any
+    trailing ``-``/``_`` left dangling by the cut is stripped. When
+    the base is taken, ``-2``, ``-3`` ... suffixes are tried, each
+    time shortening the base so base plus suffix still fits the
+    ceiling. This lived as a private copy in five departments (and
+    inline in a sixth) and the copies had drifted: flying dropped
+    the strip and fixed the suffix cut at 29 characters, so a long
+    hire code could yield a trailing-dash incident code or, past
+    suffix 99, one over the ceiling.
+    """
+    require_identifier(table, allowed_tables, "table")
+    base = f"{prefix}-{source_code}"[:32].rstrip("-_")
+    candidate = base
+    suffix = 2
+    while conn.execute(f"SELECT id FROM {table} WHERE code = ?", (candidate,)).fetchone():
+        tail = f"-{suffix}"
+        candidate = base[: 32 - len(tail)] + tail
+        suffix += 1
+    return candidate
+
+
+def performance_record(
+    conn: sqlite3.Connection, performance_id: int, *, with_runtime: bool = False
+) -> dict[str, Any]:
+    """A performance row plus its production code, or a typed refusal.
+
+    Every department carried this lookup verbatim; puppetry alone
+    also needs the production's ``runtime_minutes``, hence the flag
+    (the extra column is only selected when asked for, so callers'
+    row shapes are unchanged).
+    """
+    runtime = ", pr.runtime_minutes" if with_runtime else ""
+    row = conn.execute(
+        f"SELECT pf.*, pr.code AS production_code{runtime} FROM performances pf"
+        " JOIN productions pr ON pr.id = pf.production_id WHERE pf.id = ?",
+        (performance_id,),
+    ).fetchone()
+    if row is None:
+        raise NotFoundError(
+            f"performance #{performance_id} not found", code="performance_not_found"
+        )
+    return dict(row)
 
 
 def asset_column(columns: Mapping[str, str], asset_kind: str) -> str:

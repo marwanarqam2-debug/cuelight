@@ -83,8 +83,10 @@ from cuelight.db import mutate
 from cuelight.department import (
     MaintenanceSpec,
     active_person,
+    auto_code,
     book_maintenance,
     maintenance_totals,
+    performance_record,
 )
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
@@ -256,20 +258,6 @@ def _transport_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
     ).fetchone()
     if row is None:
         raise NotFoundError(f"puppet transport {code} not found", code="puppet_transport_not_found")
-    return dict(row)
-
-
-def _performance(conn: sqlite3.Connection, performance_id: int) -> dict[str, Any]:
-    row = conn.execute(
-        "SELECT pf.*, pr.code AS production_code, pr.runtime_minutes"
-        " FROM performances pf JOIN productions pr ON pr.id = pf.production_id"
-        " WHERE pf.id = ?",
-        (performance_id,),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(
-            f"performance #{performance_id} not found", code="performance_not_found"
-        )
     return dict(row)
 
 
@@ -1041,7 +1029,7 @@ def add_assignment(
     assignment_code = clean_code(code, "assignment code")
     puppet = _puppet_record(conn, puppet_code)
     _refuse_retired(puppet, "assignments")
-    performance = _performance(conn, performance_id)
+    performance = performance_record(conn, performance_id, with_runtime=True)
     if performance["status"] in ("cancelled", "performed"):
         raise StateError(
             f"performance #{performance_id} is {performance['status']}",
@@ -1590,7 +1578,7 @@ def add_damage(
     puppet = _puppet_record(conn, puppet_code)
     _refuse_retired(puppet, "damage reports")
     if performance_id is not None:
-        _performance(conn, performance_id)
+        performance_record(conn, performance_id, with_runtime=True)
     with mutate(conn):
         if conn.execute("SELECT id FROM puppet_damage WHERE code = ?", (damage_code,)).fetchone():
             raise ConflictError(
@@ -2205,15 +2193,13 @@ def arrive_transport(
             (condition_in, transport["id"]),
         )
         if damaged_in_transit:
-            base = f"DMG-{transport['code']}"[:32]
-            damage_code = base
-            suffix = 2
-            while conn.execute(
-                "SELECT id FROM puppet_damage WHERE code = ?", (damage_code,)
-            ).fetchone():
-                tail = f"-{suffix}"
-                damage_code = base[: 32 - len(tail)] + tail
-                suffix += 1
+            damage_code = auto_code(
+                conn,
+                "puppet_damage",
+                "DMG",
+                str(transport["code"]),
+                frozenset({"puppet_damage"}),
+            )
             damage_id = _insert_damage(
                 conn,
                 code=damage_code,
@@ -2306,7 +2292,7 @@ def readiness(conn: sqlite3.Connection, performance_id: int) -> dict[str, Any]:
     controls and open minor damage are warnings. ``ready`` is true
     only when at least one puppet is assigned and none is blocked.
     """
-    performance = _performance(conn, performance_id)
+    performance = performance_record(conn, performance_id, with_runtime=True)
     starts, ends = _performance_window(performance)
     entries: list[dict[str, Any]] = []
     for assignment in list_assignments(conn, performance_id=performance_id):

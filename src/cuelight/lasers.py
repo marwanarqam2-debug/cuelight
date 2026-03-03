@@ -109,9 +109,11 @@ from cuelight.department import (
     HireReturnSpec,
     MaintenanceSpec,
     active_person,
+    auto_code,
     book_maintenance,
     certification_state,
     maintenance_totals,
+    performance_record,
     release_asset_if_idle,
     return_hire,
     unique_code,
@@ -360,19 +362,6 @@ def _hire_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
     ).fetchone()
     if row is None:
         raise NotFoundError(f"laser hire {code} not found", code="laser_hire_not_found")
-    return dict(row)
-
-
-def _performance(conn: sqlite3.Connection, performance_id: int) -> dict[str, Any]:
-    row = conn.execute(
-        "SELECT pf.*, pr.code AS production_code FROM performances pf"
-        " JOIN productions pr ON pr.id = pf.production_id WHERE pf.id = ?",
-        (performance_id,),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(
-            f"performance #{performance_id} not found", code="performance_not_found"
-        )
     return dict(row)
 
 
@@ -1511,7 +1500,7 @@ def add_check(
     show = _show_record(conn, show_code)
     _refuse_retired_show(show, "checks")
     if performance_id is not None:
-        performance = _performance(conn, performance_id)
+        performance = performance_record(conn, performance_id)
         if int(performance["production_id"]) != int(show["production_id"]):
             raise ValidationError(
                 f"performance #{performance_id} belongs to"
@@ -2189,17 +2178,6 @@ def hire_out(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     return _hire_record(conn, code)
 
 
-def _auto_incident_code(conn: sqlite3.Connection, hire_code: str) -> str:
-    base = f"INC-{hire_code}"[:32].rstrip("-_")
-    candidate = base
-    suffix = 2
-    while conn.execute("SELECT id FROM laser_incidents WHERE code = ?", (candidate,)).fetchone():
-        tail = f"-{suffix}"
-        candidate = base[: 32 - len(tail)] + tail
-        suffix += 1
-    return candidate
-
-
 def hire_return(
     conn: sqlite3.Connection, actor: str, code: str, *, condition_in: str
 ) -> dict[str, Any]:
@@ -2211,7 +2189,9 @@ def hire_return(
     """
 
     def on_damaged(actor: str, hire: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
-        incident_code = _auto_incident_code(conn, str(hire["code"]))
+        incident_code = auto_code(
+            conn, "laser_incidents", "INC", str(hire["code"]), frozenset(_EXISTS_CODES)
+        )
         _insert_incident(
             conn,
             actor,
@@ -2569,7 +2549,7 @@ def performance_readiness(
     blocks exactly like a failing one: unchecked is not checked.
     """
     show = _show_record(conn, code)
-    performance = _performance(conn, performance_id)
+    performance = performance_record(conn, performance_id)
     if int(performance["production_id"]) != int(show["production_id"]):
         raise ValidationError(
             f"performance #{performance_id} belongs to"

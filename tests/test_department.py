@@ -12,12 +12,14 @@ from cuelight.department import (
     HireReturnSpec,
     active_person,
     asset_column,
+    auto_code,
     certification_state,
     maintenance_totals,
+    performance_record,
     return_hire,
     unique_code,
 )
-from cuelight.errors import ConflictError, StateError, ValidationError
+from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 
 ACTOR = "Sam Stage"
 
@@ -255,3 +257,48 @@ def test_return_hire_refuses_not_out_and_bad_table(conn: sqlite3.Connection) -> 
     assert exc.value.code == "bad_identifier"
     # The refused return left the hire untouched.
     assert _fetch_scratch_hire(conn, "H1")["status"] == "out"
+
+
+def test_auto_code_truncation_strip_and_collision_suffixes(
+    conn: sqlite3.Connection,
+) -> None:
+    conn.execute("CREATE TABLE codes (id INTEGER PRIMARY KEY, code TEXT)")
+    allowed = frozenset({"codes"})
+    # Short source: plain prefix, no truncation.
+    assert auto_code(conn, "codes", "INC", "HIRE-1", allowed) == "INC-HIRE-1"
+    # The 32-char cut lands on a dash: it is stripped, not left dangling
+    # (the drifted flying copy returned the trailing dash).
+    source = "A" * 27 + "-BBBB"
+    base = "INC-" + "A" * 27
+    assert len(base) == 31
+    assert auto_code(conn, "codes", "INC", source, allowed) == base
+    # Collision: -2 is fitted inside the ceiling by shortening the base.
+    conn.execute("INSERT INTO codes (code) VALUES (?)", (base,))
+    assert auto_code(conn, "codes", "INC", source, allowed) == base[:30] + "-2"
+    # Two-digit suffixes shorten the base further, never exceeding 32.
+    for suffix in range(2, 10):
+        conn.execute("INSERT INTO codes (code) VALUES (?)", (base[:30] + f"-{suffix}",))
+    candidate = auto_code(conn, "codes", "INC", source, allowed)
+    assert candidate == base[:29] + "-10"
+    assert len(candidate) == 32
+    # A table the caller did not declare is refused before any SQL.
+    with pytest.raises(ValidationError) as exc:
+        auto_code(conn, "venues", "INC", "HIRE-1", allowed)
+    assert exc.value.code == "bad_identifier"
+
+
+def test_performance_record_found_runtime_and_missing(
+    conn: sqlite3.Connection,
+) -> None:
+    from tests.test_show import add_performance, make_house
+
+    make_house(conn)
+    performance_id = add_performance(conn)
+    row = performance_record(conn, performance_id)
+    assert row["production_code"]
+    assert "runtime_minutes" not in row
+    with_runtime = performance_record(conn, performance_id, with_runtime=True)
+    assert isinstance(with_runtime["runtime_minutes"], int)
+    with pytest.raises(NotFoundError) as exc:
+        performance_record(conn, 999999)
+    assert exc.value.code == "performance_not_found"

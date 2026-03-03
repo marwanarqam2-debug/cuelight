@@ -165,9 +165,11 @@ from cuelight.department import (
     MaintenanceSpec,
     active_person,
     asset_column,
+    auto_code,
     book_maintenance,
     certification_state,
     maintenance_totals,
+    performance_record,
     release_asset_if_idle,
     return_hire,
     unique_code,
@@ -505,19 +507,6 @@ def _hire_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
     if row is None:
         raise NotFoundError(f"flying hire {code} not found", code="flying_hire_not_found")
     return _asset_fields(dict(row))
-
-
-def _performance(conn: sqlite3.Connection, performance_id: int) -> dict[str, Any]:
-    row = conn.execute(
-        "SELECT pf.*, pr.code AS production_code FROM performances pf"
-        " JOIN productions pr ON pr.id = pf.production_id WHERE pf.id = ?",
-        (performance_id,),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(
-            f"performance #{performance_id} not found", code="performance_not_found"
-        )
-    return dict(row)
 
 
 def _asset_record(conn: sqlite3.Connection, asset_kind: str, code: str) -> dict[str, Any]:
@@ -2449,7 +2438,7 @@ def add_check(
     plot = _plot_record(conn, plot_code)
     _refuse_retired_plot(plot, "checks")
     if performance_id is not None:
-        performance = _performance(conn, performance_id)
+        performance = performance_record(conn, performance_id)
         if int(performance["production_id"]) != int(plot["production_id"]):
             raise ValidationError(
                 f"performance #{performance_id} belongs to"
@@ -2605,7 +2594,7 @@ def record_flights(
             f"flying plot {plot['code']} is {plot['status']};" " only an approved plot flies",
             code="flying_plot_not_approved",
         )
-    performance = _performance(conn, performance_id)
+    performance = performance_record(conn, performance_id)
     if int(performance["production_id"]) != int(plot["production_id"]):
         raise ValidationError(
             f"performance #{performance_id} belongs to"
@@ -3417,16 +3406,6 @@ def hire_out(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     return view
 
 
-def _auto_incident_code(conn: sqlite3.Connection, hire_code: str) -> str:
-    base = f"INC-{hire_code}"[:32]
-    candidate = base
-    suffix = 2
-    while conn.execute("SELECT id FROM flying_incidents WHERE code = ?", (candidate,)).fetchone():
-        candidate = f"{base[:29]}-{suffix}"
-        suffix += 1
-    return candidate
-
-
 def hire_return(
     conn: sqlite3.Connection, actor: str, code: str, *, condition_in: str
 ) -> dict[str, Any]:
@@ -3444,7 +3423,9 @@ def hire_return(
 
     def on_damaged(actor: str, hire: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
         asset = context["asset"]
-        incident_code = _auto_incident_code(conn, str(hire["code"]))
+        incident_code = auto_code(
+            conn, "flying_incidents", "INC", str(hire["code"]), frozenset(_EXISTS_CODES)
+        )
         view = _insert_incident(
             conn,
             actor,
@@ -3923,7 +3904,7 @@ def performance_readiness(
     is not checked.
     """
     plot = _plot_record(conn, code)
-    performance = _performance(conn, performance_id)
+    performance = performance_record(conn, performance_id)
     if int(performance["production_id"]) != int(plot["production_id"]):
         raise ValidationError(
             f"performance #{performance_id} belongs to"
