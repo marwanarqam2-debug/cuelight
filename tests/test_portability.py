@@ -209,3 +209,45 @@ def test_data_cli_round_trip(
     out = capsys.readouterr().out
     assert "Digest from 2022-10-01" in out
     assert run("data", "import", str(tmp_path / "nope.json")) == 2
+
+
+def test_import_duplicate_key_refusal_and_skip_are_exact(
+    conn: sqlite3.Connection,
+) -> None:
+    """Existing-key checks see only the document's keys, exactly.
+
+    A document carrying one venue id that already exists and one
+    that does not: ``fail`` refuses the whole import naming the
+    duplicate key (nothing is inserted), ``skip`` imports the new
+    row and counts the duplicate as skipped.
+    """
+    make_house(conn)
+    document = portability.build_export(conn)
+    existing_venue = dict(document["tables"]["venues"][0])
+    new_venue = {**existing_venue, "id": 999001, "code": "ANNEX", "name": "The Annex"}
+    subset = {
+        **document,
+        "tables": {"venues": [existing_venue, new_venue]},
+    }
+    with pytest.raises(ConflictError) as exc:
+        portability.import_document(conn, ACTOR, subset, on_conflict="fail")
+    assert exc.value.code == "import_conflict"
+    assert f"venues key ({existing_venue['id']},) already exists" in str(exc.value)
+    assert conn.execute("SELECT COUNT(*) FROM venues WHERE code = 'ANNEX'").fetchone()[0] == 0
+    # A document larger than one IN-query chunk still refuses exactly.
+    many = {
+        **document,
+        "tables": {
+            "venues": [existing_venue]
+            + [{**existing_venue, "id": 900000 + n, "code": f"ANNEX{n}"} for n in range(1000)]
+        },
+    }
+    with pytest.raises(ConflictError) as exc:
+        portability.import_document(conn, ACTOR, many, on_conflict="fail")
+    assert exc.value.code == "import_conflict"
+    result = portability.import_document(conn, ACTOR, subset)
+    assert result["inserted"] == {"venues": 1}
+    assert result["skipped"] == {"venues": 1}
+    assert conn.execute("SELECT name FROM venues WHERE code = 'ANNEX'").fetchone()[0] == (
+        "The Annex"
+    )

@@ -770,6 +770,45 @@ def _validate_document(conn: sqlite3.Connection, document: Any) -> dict[str, lis
     return cleaned
 
 
+def _existing_keys(
+    conn: sqlite3.Connection,
+    table: str,
+    key_columns: list[str],
+    rows: list[dict[str, Any]],
+) -> set[tuple[Any, ...]]:
+    """Which of ``rows``' primary keys already exist in ``table``.
+
+    Only the keys the import document actually carries are looked
+    up, in chunked ``IN`` queries over the key columns alone; the
+    previous implementation materialised every primary key of every
+    table into a Python set, so importing a handful of rows into a
+    large house database cost a full scan of each table. Chunking
+    keeps each query under SQLite's bound-variable limit however
+    many rows the document holds. Call inside the import
+    transaction so the answer cannot race another writer.
+    """
+    records.require_identifier(table, frozenset(EXPORT_TABLES), "table")
+    for column in key_columns:
+        records.require_identifier(column, frozenset(_columns(conn, table)), "column")
+    keys = [_row_key(row, key_columns) for row in rows]
+    existing: set[tuple[Any, ...]] = set()
+    chunk_size = max(1, 900 // max(1, len(key_columns)))
+    for start in range(0, len(keys), chunk_size):
+        chunk = keys[start : start + chunk_size]
+        if len(key_columns) == 1:
+            placeholders = ", ".join("?" for _ in chunk)
+            sql = f"SELECT {key_columns[0]} FROM {table} WHERE {key_columns[0]} IN ({placeholders})"
+            params: list[Any] = [key[0] for key in chunk]
+        else:
+            columns = ", ".join(key_columns)
+            tuples = ", ".join("(" + ", ".join("?" for _ in key_columns) + ")" for _ in chunk)
+            sql = f"SELECT {columns} FROM {table} WHERE ({columns}) IN (VALUES {tuples})"
+            params = [value for key in chunk for value in key]
+        for found in conn.execute(sql, params).fetchall():
+            existing.add(tuple(found[column] for column in key_columns))
+    return existing
+
+
 def import_document(
     conn: sqlite3.Connection,
     actor: str,
@@ -799,10 +838,7 @@ def import_document(
                 if not rows:
                     continue
                 key_columns = _primary_key(conn, table)
-                existing = {
-                    _row_key(dict(row), key_columns)
-                    for row in conn.execute(f"SELECT * FROM {table}").fetchall()
-                }
+                existing = _existing_keys(conn, table, key_columns, rows)
                 columns = _columns(conn, table)
                 for row in rows:
                     if _row_key(row, key_columns) in existing:
