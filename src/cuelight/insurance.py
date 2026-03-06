@@ -42,7 +42,6 @@ ratio against premium.
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Callable
 from datetime import date, timedelta
 from typing import Any
 
@@ -99,28 +98,12 @@ _LIST_ORDERS = frozenset({"effective_on, id", "incident_on, code", "starts_on, c
 _LIST_ID_COLUMNS = frozenset({"id"})
 
 
-def _list(
-    conn: sqlite3.Connection,
-    from_sql: str,
-    clauses: list[str],
-    params: list[Any],
-    order: str,
-    view: Callable[[int], dict[str, Any]],
-    id_column: str = "id",
-) -> list[dict[str, Any]]:
-    """List through a view; identifiers allowlisted in records."""
-    return records.list_views(
-        conn,
-        from_sql,
-        clauses,
-        params,
-        order,
-        view,
-        allowed_from=_LIST_FROM,
-        allowed_orders=_LIST_ORDERS,
-        id_column=id_column,
-        allowed_id_columns=_LIST_ID_COLUMNS,
-    )
+_records = records.RecordSet(
+    list_from=_LIST_FROM,
+    list_orders=_LIST_ORDERS,
+    list_id_columns=_LIST_ID_COLUMNS,
+)
+_list = _records.list_views
 
 
 def _add_months(day: date, months: int) -> date:

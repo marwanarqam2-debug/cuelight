@@ -54,7 +54,6 @@ and a per-funder summary. Money is integer USD cents throughout.
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Callable
 from datetime import date, timedelta
 from typing import Any
 
@@ -194,28 +193,15 @@ _LIST_ORDERS = frozenset(
 _LIST_ID_COLUMNS = frozenset({"id", "w.id"})
 
 
-def _list(
-    conn: sqlite3.Connection,
-    from_sql: str,
-    clauses: list[str],
-    params: list[Any],
-    order: str,
-    view: Callable[[int], dict[str, Any]],
-    id_column: str = "id",
-) -> list[dict[str, Any]]:
-    """List through a view; identifiers allowlisted in records."""
-    return records.list_views(
-        conn,
-        from_sql,
-        clauses,
-        params,
-        order,
-        view,
-        allowed_from=_LIST_FROM,
-        allowed_orders=_LIST_ORDERS,
-        id_column=id_column,
-        allowed_id_columns=_LIST_ID_COLUMNS,
-    )
+_records = records.RecordSet(
+    code_tables=_CODE_TABLES,
+    list_from=_LIST_FROM,
+    list_orders=_LIST_ORDERS,
+    list_id_columns=_LIST_ID_COLUMNS,
+)
+_list = _records.list_views
+_by_code = _records.by_code
+_check_unique = _records.check_unique
 
 
 def _ceil_share(amount_cents: int, bp: int) -> int:
@@ -254,18 +240,6 @@ def allocate_bp(amount_cents: int, shares_bp: tuple[int, ...]) -> list[int]:
     for index in order[:leftover]:
         floors[index] += 1
     return floors
-
-
-def _by_code(
-    conn: sqlite3.Connection, table: str, code: str, label: str, field: str
-) -> dict[str, Any]:
-    """Fetch by code from an allowlisted table (see records)."""
-    return records.by_code(conn, table, code, label, allowed=_CODE_TABLES, field=field)
-
-
-def _check_unique(conn: sqlite3.Connection, table: str, code: str, label: str) -> None:
-    """Refuse a duplicate code in an allowlisted table."""
-    records.check_unique(conn, table, code, label, allowed=_CODE_TABLES)
 
 
 def _transition_day(current: str | None, on: str, field: str = "on") -> date:

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from typing import Any
 
 from cuelight.db import row_dict
@@ -132,3 +133,76 @@ def list_views(
         params,
     )
     return [view(int(row["id"])) for row in rows.fetchall()]
+
+
+@dataclass(frozen=True)
+class RecordSet:
+    """One module's record allowlists, declared once.
+
+    Domain modules used to repeat the same three thin wrappers
+    (``_list``/``_by_code``/``_check_unique``) around the functions
+    above, differing only in their allowlist constants. A module now
+    declares a single ``RecordSet`` with those constants and binds
+    the names it uses to the bound methods::
+
+        _records = records.RecordSet(
+            code_tables=_CODE_TABLES,
+            list_from=_LIST_FROM,
+            list_orders=_LIST_ORDERS,
+            list_id_columns=_LIST_ID_COLUMNS,
+        )
+        _list = _records.list_views
+        _by_code = _records.by_code
+        _check_unique = _records.check_unique
+
+    Signatures, error codes and return shapes are exactly the
+    module-level functions'; the allowlists are the module's own.
+    """
+
+    code_tables: frozenset[str] = frozenset()
+    list_from: frozenset[str] = frozenset()
+    list_orders: frozenset[str] = frozenset()
+    list_id_columns: frozenset[str] = frozenset({"id"})
+
+    def by_code(
+        self,
+        conn: sqlite3.Connection,
+        table: str,
+        code: str,
+        label: str,
+        field: str | None = None,
+    ) -> dict[str, Any]:
+        """Fetch by code from one of this module's allowlisted tables."""
+        return by_code(conn, table, code, label, allowed=self.code_tables, field=field)
+
+    def check_unique(self, conn: sqlite3.Connection, table: str, code: str, label: str) -> None:
+        """Refuse a duplicate code in one of this module's tables."""
+        check_unique(conn, table, code, label, allowed=self.code_tables)
+
+    def lookup_id(self, conn: sqlite3.Connection, table: str, code: str, label: str) -> int:
+        """Resolve a code in one of this module's tables to its id."""
+        return lookup_id(conn, table, code, label, allowed=self.code_tables)
+
+    def list_views(
+        self,
+        conn: sqlite3.Connection,
+        from_sql: str,
+        clauses: list[str],
+        params: list[Any],
+        order: str,
+        view: Callable[[int], dict[str, Any]],
+        id_column: str = "id",
+    ) -> list[dict[str, Any]]:
+        """List through ``view``; identifiers allowlisted by this set."""
+        return list_views(
+            conn,
+            from_sql,
+            clauses,
+            params,
+            order,
+            view,
+            allowed_from=self.list_from,
+            allowed_orders=self.list_orders,
+            id_column=id_column,
+            allowed_id_columns=self.list_id_columns,
+        )

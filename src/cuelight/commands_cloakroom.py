@@ -6,7 +6,13 @@ import argparse
 from typing import Any
 
 from cuelight import cloakroom
-from cuelight.cli_common import Context, Result, add_command, add_group
+from cuelight.cli_common import (
+    Context,
+    Result,
+    add_command,
+    add_group,
+    money_report_handler,
+)
 from cuelight.render import table
 from cuelight.validation import format_cents, parse_cents
 
@@ -444,13 +450,14 @@ def _inventory(ctx: Context, args: argparse.Namespace) -> Result:
     return Result(data, text, exit_code=1 if data["overdue_count"] else 0)
 
 
-def _money_report(ctx: Context, args: argparse.Namespace) -> Result:
-    data = cloakroom.money_report(ctx.conn)
-    return Result(
-        data,
+def _money_report_text(data: dict[str, Any]) -> str:
+    return (
         f"Collected fees {format_cents(int(data['collected_fee_cents']))},"
         f" surcharges {format_cents(int(data['collected_surcharge_cents']))},"
         f" storage {format_cents(int(data['collected_storage_cents']))};"
         f" auction proceeds {format_cents(int(data['auction_proceeds_cents']))},"
-        f" cash released {format_cents(int(data['cash_released_cents']))}.",
+        f" cash released {format_cents(int(data['cash_released_cents']))}."
     )
+
+
+_money_report = money_report_handler(cloakroom.money_report, _money_report_text)

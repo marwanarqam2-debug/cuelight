@@ -56,7 +56,6 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -247,36 +246,15 @@ _LIST_ORDERS = frozenset(
 _LIST_ID_COLUMNS = frozenset({"id"})
 
 
-def _list(
-    conn: sqlite3.Connection,
-    from_sql: str,
-    clauses: list[str],
-    params: list[Any],
-    order: str,
-    view: Callable[[int], dict[str, Any]],
-) -> list[dict[str, Any]]:
-    """List through a view; identifiers allowlisted in records."""
-    return records.list_views(
-        conn,
-        from_sql,
-        clauses,
-        params,
-        order,
-        view,
-        allowed_from=_LIST_FROM,
-        allowed_orders=_LIST_ORDERS,
-        allowed_id_columns=_LIST_ID_COLUMNS,
-    )
-
-
-def _by_code(conn: sqlite3.Connection, table: str, code: str, label: str) -> dict[str, Any]:
-    """Fetch by code from an allowlisted table (see records)."""
-    return records.by_code(conn, table, code, label, allowed=_CODE_TABLES)
-
-
-def _check_unique(conn: sqlite3.Connection, table: str, code: str, label: str) -> None:
-    """Refuse a duplicate code in an allowlisted table."""
-    records.check_unique(conn, table, code, label, allowed=_CODE_TABLES)
+_records = records.RecordSet(
+    code_tables=_CODE_TABLES,
+    list_from=_LIST_FROM,
+    list_orders=_LIST_ORDERS,
+    list_id_columns=_LIST_ID_COLUMNS,
+)
+_list = _records.list_views
+_by_code = _records.by_code
+_check_unique = _records.check_unique
 
 
 def _scaled(value: int, field: str, minimum: int, maximum: int) -> int:

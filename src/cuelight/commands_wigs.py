@@ -6,7 +6,13 @@ import argparse
 from typing import Any
 
 from cuelight import wigs
-from cuelight.cli_common import Context, Result, add_command, add_group
+from cuelight.cli_common import (
+    Context,
+    Result,
+    add_command,
+    add_group,
+    money_report_handler,
+)
 from cuelight.render import table
 from cuelight.validation import format_cents, parse_cents
 
@@ -514,13 +520,14 @@ def _hygiene(ctx: Context, args: argparse.Namespace) -> Result:
     return Result(data, text, exit_code=1 if problems else 0)
 
 
-def _money_report(ctx: Context, args: argparse.Namespace) -> Result:
-    data = wigs.money_report(ctx.conn)
-    return Result(
-        data,
+def _money_report_text(data: dict[str, Any]) -> str:
+    return (
         f"{data['pieces']} piece(s) bought for"
         f" {format_cents(int(data['purchase_cents']))}; hire fees"
         f" {format_cents(int(data['hire_fee_cents']))}, care"
         f" {format_cents(int(data['care_cost_cents']))}, makeup shelf"
-        f" {format_cents(int(data['makeup_shelf_value_cents']))}.",
+        f" {format_cents(int(data['makeup_shelf_value_cents']))}."
     )
+
+
+_money_report = money_report_handler(wigs.money_report, _money_report_text)

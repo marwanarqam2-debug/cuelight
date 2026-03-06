@@ -6,7 +6,13 @@ import argparse
 from typing import Any
 
 from cuelight import commissioning
-from cuelight.cli_common import Context, Result, add_command, add_group
+from cuelight.cli_common import (
+    Context,
+    Result,
+    add_command,
+    add_group,
+    money_report_handler,
+)
 from cuelight.render import money_rows, table
 from cuelight.validation import format_cents, parse_cents
 
@@ -598,8 +604,7 @@ def _overdue(ctx: Context, args: argparse.Namespace) -> Result:
     return Result(rows, text, exit_code=1 if rows else 0)
 
 
-def _money_report(ctx: Context, _args: argparse.Namespace) -> Result:
-    data = commissioning.money_report(ctx.conn)
+def _money_report_text(data: dict[str, Any]) -> str:
     shown = money_rows(
         data["by_commissioner"],
         {
@@ -625,7 +630,10 @@ def _money_report(ctx: Context, _args: argparse.Namespace) -> Result:
             ],
         ),
     ]
-    return Result(data, "\n".join(lines))
+    return "\n".join(lines)
+
+
+_money_report = money_report_handler(commissioning.money_report, _money_report_text)
 
 
 def _digest(ctx: Context, args: argparse.Namespace) -> Result:

@@ -150,9 +150,10 @@ _LIVE_CHECK_CONDITIONS = frozenset(
 _LOOKUP_TABLES = frozenset({"archive_locations", "productions", "seasons", "venues"})
 
 
-def _lookup_id(conn: sqlite3.Connection, table: str, code: str, label: str) -> int:
-    """Resolve a code in an allowlisted table to its id."""
-    return records.lookup_id(conn, table, code, label, allowed=_LOOKUP_TABLES)
+_records = records.RecordSet(
+    code_tables=_LOOKUP_TABLES,
+)
+_lookup_id = _records.lookup_id
 
 
 def _optional_id(conn: sqlite3.Connection, table: str, code: str | None, label: str) -> int | None:

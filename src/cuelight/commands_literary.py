@@ -6,8 +6,14 @@ import argparse
 from typing import Any
 
 from cuelight import literary
-from cuelight.cli_common import Context, Result, add_command, add_group
-from cuelight.render import key_values, table
+from cuelight.cli_common import (
+    Context,
+    Result,
+    add_command,
+    add_group,
+    money_report_handler,
+)
+from cuelight.render import key_values, money_rows, table
 from cuelight.validation import format_cents, parse_cents, parse_percent_bp
 
 
@@ -745,15 +751,15 @@ def _overdue_drafts(ctx: Context, args: argparse.Namespace) -> Result:
     return Result(data, text, exit_code=1 if data["count"] else 0)
 
 
-def _money_report(ctx: Context, _args: argparse.Namespace) -> Result:
-    data = literary.commission_money_report(ctx.conn)
-    shown = []
-    for row in data["commissions"]:
-        item = dict(row)
-        item["committed"] = format_cents(int(row["committed_cents"]))
-        item["paid"] = format_cents(int(row["paid_cents"]))
-        item["outstanding"] = format_cents(int(row["outstanding_cents"]))
-        shown.append(item)
+def _money_report_text(data: dict[str, Any]) -> str:
+    shown = money_rows(
+        data["commissions"],
+        {
+            "committed_cents": "committed",
+            "paid_cents": "paid",
+            "outstanding_cents": "outstanding",
+        },
+    )
     text = table(
         shown,
         [
@@ -772,7 +778,14 @@ def _money_report(ctx: Context, _args: argparse.Namespace) -> Result:
         f" (kill fees outstanding"
         f" {format_cents(int(data['kill_fees_outstanding_cents']))})."
     )
-    return Result(data, text, exit_code=1 if data["outstanding_cents"] > 0 else 0)
+    return text
+
+
+_money_report = money_report_handler(
+    literary.commission_money_report,
+    _money_report_text,
+    exit_code=lambda data: 1 if data["outstanding_cents"] > 0 else 0,
+)
 
 
 def _options_expiring(ctx: Context, args: argparse.Namespace) -> Result:
