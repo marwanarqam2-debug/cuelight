@@ -34,7 +34,7 @@ import sqlite3
 from datetime import datetime, timedelta
 from typing import Any
 
-from cuelight import audit, people
+from cuelight import audit, people, records
 from cuelight.db import mutate, row_dict, rows_list
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
@@ -312,8 +312,7 @@ def _transition(
     at: str,
     body: str,
     action: str,
-    extra_sql: str = "",
-    extra_params: tuple[Any, ...] = (),
+    extra: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     case = _case_view(conn, case_id)
     if case["status"] not in from_statuses:
@@ -324,10 +323,30 @@ def _transition(
     moment = _moment(at)
     if format_datetime(moment) < case["opened_at"]:
         raise ValidationError("the change cannot predate the case opening", code="bad_time")
+    updates = extra or {}
+    assignments = (
+        ", "
+        + records.assignments_sql(
+            updates,
+            frozenset(
+                {
+                    "closed_at",
+                    "compensation_cents",
+                    "compensation_kind",
+                    "first_responded_at",
+                    "resolution_summary",
+                    "resolved_at",
+                    "satisfaction_score",
+                }
+            ),
+        )
+        if updates
+        else ""
+    )
     with mutate(conn):
         conn.execute(
-            f"UPDATE patron_cases SET status = ?{extra_sql} WHERE id = ?",
-            (to_status, *extra_params, case_id),
+            f"UPDATE patron_cases SET status = ?{assignments} WHERE id = ?",
+            (to_status, *updates.values(), case_id),
         )
         _event(conn, case_id, "status", body, moment, actor)
         audit.record(conn, actor, action, "patron_case", case_id, {"status": to_status})
@@ -339,11 +358,9 @@ def acknowledge_case(
 ) -> dict[str, Any]:
     """Acknowledge an open case, stamping the first response."""
     case = _case_view(conn, case_id)
-    extra = ""
-    params: tuple[Any, ...] = ()
+    extra: dict[str, Any] = {}
     if case["first_responded_at"] is None:
-        extra = ", first_responded_at = ?"
-        params = (format_datetime(_moment(at)),)
+        extra["first_responded_at"] = format_datetime(_moment(at))
     return _transition(
         conn,
         actor,
@@ -353,8 +370,7 @@ def acknowledge_case(
         at=at,
         body="acknowledged",
         action="patron.case_acknowledge",
-        extra_sql=extra,
-        extra_params=params,
+        extra=extra,
     )
 
 
@@ -484,19 +500,14 @@ def resolve_case(
             code="bad_compensation",
         )
     moment = _moment(at)
-    extra = (
-        ", resolved_at = ?, resolution_summary = ?, compensation_kind = ?,"
-        " compensation_cents = ?"
-    )
-    params: tuple[Any, ...] = (
-        format_datetime(moment),
-        clean_text(summary, "summary", max_length=2000),
-        compensation_kind,
-        compensation_cents,
-    )
+    extra: dict[str, Any] = {
+        "resolved_at": format_datetime(moment),
+        "resolution_summary": clean_text(summary, "summary", max_length=2000),
+        "compensation_kind": compensation_kind,
+        "compensation_cents": compensation_cents,
+    }
     if case["first_responded_at"] is None:
-        extra += ", first_responded_at = ?"
-        params = (*params, format_datetime(moment))
+        extra["first_responded_at"] = format_datetime(moment)
     return _transition(
         conn,
         actor,
@@ -506,8 +517,7 @@ def resolve_case(
         at=at,
         body="resolved",
         action="patron.case_resolve",
-        extra_sql=extra,
-        extra_params=params,
+        extra=extra,
     )
 
 
@@ -520,12 +530,11 @@ def close_case(
     satisfaction_score: int | None = None,
 ) -> dict[str, Any]:
     """Close a resolved case, optionally recording satisfaction 1-5."""
-    extra = ", closed_at = ?"
-    params: tuple[Any, ...] = (format_datetime(_moment(at)),)
+    extra: dict[str, Any] = {"closed_at": format_datetime(_moment(at))}
     if satisfaction_score is not None:
-        score = bounded_int(satisfaction_score, "satisfaction_score", minimum=1, maximum=5)
-        extra += ", satisfaction_score = ?"
-        params = (*params, score)
+        extra["satisfaction_score"] = bounded_int(
+            satisfaction_score, "satisfaction_score", minimum=1, maximum=5
+        )
     return _transition(
         conn,
         actor,
@@ -535,8 +544,7 @@ def close_case(
         at=at,
         body="closed",
         action="patron.case_close",
-        extra_sql=extra,
-        extra_params=params,
+        extra=extra,
     )
 
 

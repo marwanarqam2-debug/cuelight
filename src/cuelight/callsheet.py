@@ -66,7 +66,7 @@ from datetime import date, datetime, timedelta
 from itertools import pairwise
 from typing import Any
 
-from cuelight import audit, people, productions
+from cuelight import audit, people, productions, records
 from cuelight.db import mutate
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
@@ -386,7 +386,20 @@ def amend_rule(
     merged = {key: int(given.get(key, rule[key])) for key in updates}
     _validate_rule_numbers(merged)
     with mutate(conn):
-        assignments = ", ".join(f"{key} = ?" for key in given)
+        assignments = records.assignments_sql(
+            given,
+            frozenset(
+                {
+                    "daily_contracted_minutes",
+                    "meal_after_minutes",
+                    "meal_break_minutes",
+                    "meal_penalty_cents",
+                    "overtime_multiplier_bp",
+                    "turnaround_minutes",
+                    "weekly_contracted_minutes",
+                }
+            ),
+        )
         conn.execute(
             f"UPDATE working_rules SET {assignments} WHERE id = ?",
             (*given.values(), rule["id"]),

@@ -489,7 +489,20 @@ def update_volunteer(
     if not updates:
         raise ValidationError("nothing to update", code="empty_update")
     with mutate(conn):
-        assignments = ", ".join(f"{column} = ?" for column in updates)
+        assignments = records.assignments_sql(
+            updates,
+            frozenset(
+                {
+                    "emergency_name",
+                    "emergency_phone",
+                    "emergency_relation",
+                    "max_hours_per_week",
+                    "min_rest_hours",
+                    "notes",
+                    "phone",
+                }
+            ),
+        )
         conn.execute(
             f"UPDATE volunteers SET {assignments} WHERE id = ?",
             [*updates.values(), int(volunteer["id"])],
@@ -516,8 +529,12 @@ def _membership(
     allowed: tuple[str, ...],
     add: bool,
 ) -> dict[str, Any]:
-    if (table, column) not in _MEMBERSHIP_TABLES:
-        raise ValidationError(f"cannot write {table}.{column}", code="bad_identifier")
+    records.require_identifier(table, frozenset(t for t, _c in _MEMBERSHIP_TABLES), "table")
+    records.require_identifier(
+        column,
+        frozenset(c for t, c in _MEMBERSHIP_TABLES if t == table),
+        "column",
+    )
     volunteer = get_volunteer(conn, code)
     chosen = _choice(value, allowed, column)
     volunteer_id = int(volunteer["id"])

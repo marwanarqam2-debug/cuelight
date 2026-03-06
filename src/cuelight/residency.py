@@ -38,7 +38,7 @@ import sqlite3
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from cuelight import audit, people, venues
+from cuelight import audit, people, records, venues
 from cuelight.db import mutate, rows_list
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
@@ -443,7 +443,20 @@ def transition_programme(
         updates["cancelled_on"] = when.isoformat()
         updates["cancel_reason"] = clean_text(reason, "reason", max_length=500)
     with mutate(conn):
-        assignments = ", ".join(f"{column} = ?" for column in updates)
+        assignments = records.assignments_sql(
+            updates,
+            frozenset(
+                {
+                    "cancel_reason",
+                    "cancelled_on",
+                    "completed_on",
+                    "opened_on",
+                    "running_on",
+                    "selecting_on",
+                    "status",
+                }
+            ),
+        )
         conn.execute(
             f"UPDATE residency_programmes SET {assignments} WHERE id = ?",
             (*updates.values(), programme["id"]),
@@ -890,7 +903,9 @@ def update_budget(
     if not updates:
         raise ValidationError("nothing to change", code="no_change_requested")
     with mutate(conn):
-        assignments = ", ".join(f"{column} = ?" for column in updates)
+        assignments = records.assignments_sql(
+            updates, frozenset({"materials_cents", "stipend_cents"})
+        )
         conn.execute(
             f"UPDATE residencies SET {assignments} WHERE id = ?",
             (*updates.values(), residency["id"]),
@@ -996,7 +1011,10 @@ def transition_residency(
                 ),
                 check_capacity=True,
             )
-        assignments = ", ".join(f"{column} = ?" for column in updates)
+        assignments = records.assignments_sql(
+            updates,
+            frozenset({"arrived_on", "completed_on", "decision_reason", "decided_on", "state"}),
+        )
         conn.execute(
             f"UPDATE residencies SET {assignments} WHERE id = ?",
             (*updates.values(), residency["id"]),

@@ -158,7 +158,7 @@ import sqlite3
 from datetime import date, timedelta
 from typing import Any
 
-from cuelight import audit, people, productions
+from cuelight import audit, people, productions, records
 from cuelight.db import mutate
 from cuelight.department import (
     HireReturnSpec,
@@ -1493,7 +1493,11 @@ def set_plot_crew(
     current_id = plot["operator_person_id"] if role == "operator" else plot["rigger_person_id"]
     if current_id is not None and int(current_id) == int(person["id"]):
         raise StateError(f"{person['code']} is already {role} of {plot['code']}", code="no_change")
-    column = "operator_person_id" if role == "operator" else "rigger_person_id"
+    column = records.require_identifier(
+        "operator_person_id" if role == "operator" else "rigger_person_id",
+        frozenset({"operator_person_id", "rigger_person_id"}),
+        "column",
+    )
     was = plot["operator_code"] if role == "operator" else plot["rigger_code"]
     with mutate(conn):
         conn.execute(

@@ -29,7 +29,7 @@ from typing import Any
 from cuelight import audit, people
 from cuelight.db import mutate
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
-from cuelight.records import require_identifier
+from cuelight.records import assignments_sql, require_identifier
 from cuelight.validation import (
     bounded_cents,
     choice,
@@ -124,11 +124,17 @@ def performance_record(
 
 
 def asset_column(columns: Mapping[str, str], asset_kind: str) -> str:
-    """The foreign-key column for an asset kind, or a typed error."""
+    """The foreign-key column/table for an asset kind, or a typed error.
+
+    The mapping is the allowlist: the returned identifier is checked
+    against the mapping's own values through
+    :func:`cuelight.records.require_identifier` before any caller
+    interpolates it into SQL.
+    """
     column = columns.get(asset_kind)
     if column is None:
         raise ValidationError(f"unknown asset kind {asset_kind!r}", code="unknown_asset_kind")
-    return column
+    return require_identifier(column, frozenset(columns.values()), "identifier")
 
 
 def maintenance_totals(
@@ -400,7 +406,7 @@ def return_hire(
         columns.update(extra_update(context))
     for column in columns:
         require_identifier(column, spec.allowed_columns, "column")
-    assignments = ", ".join(f"{column} = ?" for column in columns)
+    assignments = assignments_sql(columns, spec.allowed_columns)
     extras: dict[str, Any] = dict(result_defaults)
     with mutate(conn):
         conn.execute(

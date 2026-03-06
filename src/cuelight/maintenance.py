@@ -28,7 +28,7 @@ import sqlite3
 from datetime import timedelta
 from typing import Any
 
-from cuelight import audit, venues
+from cuelight import audit, records, venues
 from cuelight.db import mutate, row_dict, rows_list
 from cuelight.errors import (
     ConflictError,
@@ -659,7 +659,12 @@ def set_work_order_status(
                 # The service charge is what the job actually cost the
                 # house: contract-covered visits land at zero.
                 updates["actual_cents"] = int(service["charged_cents"])
-        assignments = ", ".join(f"{field} = ?" for field in updates)
+        assignments = records.assignments_sql(
+            updates,
+            frozenset(
+                {"actual_cents", "completed_on", "downtime_minutes", "scheduled_on", "status"}
+            ),
+        )
         conn.execute(
             f"UPDATE work_orders SET {assignments} WHERE id = ?",
             (*updates.values(), work_order_id),

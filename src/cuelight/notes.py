@@ -27,7 +27,7 @@ import sqlite3
 from datetime import date, timedelta
 from typing import Any
 
-from cuelight import audit, people, productions
+from cuelight import audit, people, productions, records
 from cuelight.db import mutate, rows_list
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import bounded_int, clean_code, clean_text, parse_date
@@ -434,6 +434,16 @@ def set_note_status(
         "wont_fix": ("verified_by", "verified_on"),
     }
     by_column, on_column = stamp_columns[status]
+    records.require_identifier(
+        by_column,
+        frozenset({"acknowledged_by", "actioned_by", "verified_by"}),
+        "column",
+    )
+    records.require_identifier(
+        on_column,
+        frozenset({"acknowledged_on", "actioned_on", "verified_on"}),
+        "column",
+    )
     with mutate(conn):
         conn.execute(
             f"UPDATE production_notes SET status = ?, {by_column} = ?, {on_column} = ?,"

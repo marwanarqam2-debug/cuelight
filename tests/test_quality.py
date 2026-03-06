@@ -184,3 +184,38 @@ def test_module_allowlists_refuse_foreign_tables(conn: sqlite3.Connection) -> No
         animals._list(
             conn, "animal_handlers", [], [], "code DESC; DROP TABLE venues", lambda i: {"id": i}
         )
+
+
+def test_assignments_sql_and_column_list_allowlists() -> None:
+    allowed = frozenset({"status", "decided_on"})
+    assert records.assignments_sql({"status": "x"}, allowed) == "status = ?"
+    assert (
+        records.assignments_sql(["status", "decided_on"], allowed) == "status = ?, decided_on = ?"
+    )
+    assert records.column_list(["status", "decided_on"], allowed) == "status, decided_on"
+    for bad in ("status; DROP TABLE venues", "audit_log", ""):
+        with pytest.raises(ValidationError) as exc:
+            records.assignments_sql([bad], allowed)
+        assert exc.value.code == "bad_identifier"
+        with pytest.raises(ValidationError):
+            records.column_list([bad], allowed)
+
+
+def test_licensing_close_application_refuses_bad_table(conn: sqlite3.Connection) -> None:
+    """The licensing UPDATE table argument is allowlisted, not trusted."""
+    from cuelight import licensing
+
+    for bad in ("licensing_licences", "audit_log", "licensing_renewals WHERE 1=1"):
+        with pytest.raises(ValidationError) as exc:
+            licensing._close_application(
+                conn,
+                "Sam",
+                bad,
+                "licensing_renewal",
+                1,
+                status="refused",
+                decided_on="2027-01-01",
+                note="no",
+                action="licensing.renewal_refuse",
+            )
+        assert exc.value.code == "bad_identifier"

@@ -28,7 +28,7 @@ import sqlite3
 from datetime import date, timedelta
 from typing import Any
 
-from cuelight import audit, people, productions, venues
+from cuelight import audit, people, productions, records, venues
 from cuelight.db import mutate, row_dict
 from cuelight.errors import (
     ConflictError,
@@ -731,7 +731,17 @@ def _action_transition(
             f"corrective action #{action_id} is {action['status']};" f" it cannot become {target}",
             code="action_state",
         )
-    assignments = "".join(f", {column} = ?" for column in updates)
+    assignments = (
+        ", "
+        + records.assignments_sql(
+            updates,
+            frozenset(
+                {"completed_by", "completed_on", "completion_note", "verified_by", "verified_on"}
+            ),
+        )
+        if updates
+        else ""
+    )
     with mutate(conn):
         conn.execute(
             f"UPDATE corrective_actions SET status = ?{assignments} WHERE id = ?",

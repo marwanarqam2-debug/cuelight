@@ -1039,6 +1039,9 @@ def _close_application(
     note: str,
     action: str,
 ) -> None:
+    records.require_identifier(
+        table, frozenset({"licensing_renewals", "licensing_variations"}), "table"
+    )
     view = (
         _renewal_view(conn, row_id)
         if table == "licensing_renewals"
@@ -1281,7 +1284,12 @@ def approve_variation(
             (decided.isoformat(), variation_id),
         )
         if updates:
-            assignments = ", ".join(f"{column} = ?" for column in updates)
+            assignments = records.assignments_sql(
+                updates,
+                frozenset(
+                    {"capacity_limit", "closes_at", "closes_next_day", "holder_name", "opens_at"}
+                ),
+            )
             conn.execute(
                 f"UPDATE licensing_licences SET {assignments} WHERE id = ?",
                 (*updates.values(), licence["id"]),

@@ -27,7 +27,7 @@ import sqlite3
 from datetime import timedelta
 from typing import Any
 
-from cuelight import audit, boxoffice, productions
+from cuelight import audit, boxoffice, productions, records
 from cuelight.db import mutate, row_dict, rows_list
 from cuelight.errors import (
     ConflictError,
@@ -196,7 +196,9 @@ def set_product_price(
         updates["reorder_level"] = bounded_int(
             reorder_level, "reorder_level", minimum=0, maximum=1_000_000
         )
-    assignments = ", ".join(f"{field} = ?" for field in updates)
+    assignments = records.assignments_sql(
+        updates, frozenset({"cost_cents", "price_cents", "reorder_level"})
+    )
     with mutate(conn):
         conn.execute(
             f"UPDATE concession_products SET {assignments} WHERE id = ?",

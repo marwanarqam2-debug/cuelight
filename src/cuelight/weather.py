@@ -987,10 +987,10 @@ def set_limits(
         if value is not None:
             values[field] = value
     _validate_limits(values)
-    columns = ", ".join(LIMIT_FIELDS)
+    columns = records.column_list(LIMIT_FIELDS, frozenset(LIMIT_FIELDS))
     with mutate(conn):
         if existing is not None:
-            assignments = ", ".join(f"{field} = ?" for field in LIMIT_FIELDS)
+            assignments = records.assignments_sql(LIMIT_FIELDS, frozenset(LIMIT_FIELDS))
             conn.execute(
                 f"UPDATE weather_limits SET {assignments}, notes = ? WHERE id = ?",
                 (

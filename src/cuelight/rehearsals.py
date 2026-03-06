@@ -31,7 +31,7 @@ import sqlite3
 from datetime import datetime, timedelta
 from typing import Any
 
-from cuelight import audit, diary, people, productions, venues
+from cuelight import audit, diary, people, productions, records, venues
 from cuelight.db import mutate, row_dict, rows_list
 from cuelight.errors import (
     ConflictError,
@@ -266,7 +266,11 @@ def _space_clash(
     exclude_id: int | None = None,
 ) -> sqlite3.Row | None:
     """First live session overlapping ``[start, end)`` in the same space."""
-    column = "stage_id" if stage_id is not None else "room_id"
+    column = records.require_identifier(
+        "stage_id" if stage_id is not None else "room_id",
+        frozenset({"room_id", "stage_id"}),
+        "column",
+    )
     space_id = stage_id if stage_id is not None else room_id
     query = (
         f"SELECT h.id, h.starts_at, h.ends_at, pr.code AS production_code"

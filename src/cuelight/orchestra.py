@@ -34,7 +34,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
-from cuelight import audit, boxoffice, people, productions
+from cuelight import audit, boxoffice, people, productions, records
 from cuelight.db import mutate, row_dict, rows_list
 from cuelight.errors import (
     ConflictError,
@@ -677,7 +677,11 @@ def set_roster_status(
             code="roster_has_vacancies",
         )
     stamp = parse_date(on, "on").isoformat() if on else None
-    column = "confirmed_at" if status == "confirmed" else "paid_at"
+    column = records.require_identifier(
+        "confirmed_at" if status == "confirmed" else "paid_at",
+        frozenset({"confirmed_at", "paid_at"}),
+        "column",
+    )
     with mutate(conn):
         if stamp:
             conn.execute(

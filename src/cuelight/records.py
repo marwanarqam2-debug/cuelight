@@ -15,7 +15,7 @@ always bound parameters, never interpolated.
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from cuelight.db import row_dict
@@ -31,6 +31,23 @@ def require_identifier(value: str, allowed: frozenset[str], kind: str) -> str:
             code="bad_identifier",
         )
     return value
+
+
+def assignments_sql(columns: Iterable[str], allowed: frozenset[str]) -> str:
+    """``col = ?, ...`` for an UPDATE, every column allowlisted first.
+
+    Callers build an ``updates`` dict with literal keys and pass its
+    keys (or the dict itself) here; a key the module did not declare
+    in ``allowed`` is refused before any SQL is built, so an update
+    dict can never smuggle an identifier into the statement. Values
+    stay bound parameters at the call site, in dict order.
+    """
+    return ", ".join(f"{require_identifier(column, allowed, 'column')} = ?" for column in columns)
+
+
+def column_list(columns: Iterable[str], allowed: frozenset[str]) -> str:
+    """Comma-joined column names for INSERT/SELECT, allowlisted first."""
+    return ", ".join(require_identifier(column, allowed, "column") for column in columns)
 
 
 def by_code(

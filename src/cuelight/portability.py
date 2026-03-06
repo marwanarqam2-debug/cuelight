@@ -800,7 +800,7 @@ def _existing_keys(
             sql = f"SELECT {key_columns[0]} FROM {table} WHERE {key_columns[0]} IN ({placeholders})"
             params: list[Any] = [key[0] for key in chunk]
         else:
-            columns = ", ".join(key_columns)
+            columns = records.column_list(key_columns, frozenset(_columns(conn, table)))
             tuples = ", ".join("(" + ", ".join("?" for _ in key_columns) + ")" for _ in chunk)
             sql = f"SELECT {columns} FROM {table} WHERE ({columns}) IN (VALUES {tuples})"
             params = [value for key in chunk for value in key]
@@ -851,8 +851,10 @@ def import_document(
                         skipped[table] = skipped.get(table, 0) + 1
                         continue
                     present = [c for c in columns if c in row]
+                    records.require_identifier(table, frozenset(EXPORT_TABLES), "table")
+                    present_sql = records.column_list(present, frozenset(columns))
                     placeholders = ", ".join("?" for _ in present)
-                    sql = f"INSERT INTO {table} ({', '.join(present)}) VALUES ({placeholders})"
+                    sql = f"INSERT INTO {table} ({present_sql}) VALUES ({placeholders})"
                     values = [row[c] for c in present]
                     if on_conflict == "skip":
                         conn.execute("SAVEPOINT import_row")

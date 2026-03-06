@@ -127,7 +127,7 @@ from datetime import date, timedelta
 from itertools import pairwise
 from typing import Any
 
-from cuelight import audit, people, productions
+from cuelight import audit, people, productions, records
 from cuelight.db import mutate
 from cuelight.department import (
     HireReturnSpec,
@@ -3719,6 +3719,7 @@ def digest(conn: sqlite3.Connection, *, as_of: str) -> dict[str, Any]:
     fleet_value = 0
     maintenance_value = 0
     for asset_kind, table in _ASSET_TABLES.items():
+        records.require_identifier(table, frozenset(_ASSET_TABLES.values()), "table")
         counts = {status: 0 for status in ASSET_STATUSES}
         for row in conn.execute(f"SELECT status, purchase_cost_cents FROM {table}").fetchall():
             counts[str(row["status"])] += 1

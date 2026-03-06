@@ -55,7 +55,7 @@ import sqlite3
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from cuelight import audit, venues
+from cuelight import audit, records, venues
 from cuelight.db import mutate, rows_list
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
@@ -430,7 +430,10 @@ def set_festival_defaults(
     if not updates:
         raise ValidationError("nothing to change", code="no_change_requested")
     with mutate(conn):
-        assignments = ", ".join(f"{column} = ?" for column in updates)
+        assignments = records.assignments_sql(
+            updates,
+            frozenset({"default_slot_fee_cents", "default_split_bp", "default_turnaround_minutes"}),
+        )
         conn.execute(
             f"UPDATE festivals SET {assignments} WHERE id = ?", (*updates.values(), festival["id"])
         )
@@ -712,7 +715,9 @@ def update_company_contact(
     if not updates:
         raise ValidationError("nothing to change", code="no_change_requested")
     with mutate(conn):
-        assignments = ", ".join(f"{column} = ?" for column in updates)
+        assignments = records.assignments_sql(
+            updates, frozenset({"contact_email", "contact_name", "home_city", "home_country"})
+        )
         conn.execute(
             f"UPDATE festival_companies SET {assignments} WHERE id = ?",
             (*updates.values(), company["id"]),
@@ -1442,7 +1447,18 @@ def set_slot_terms(
                 turnaround_minutes=new_turnaround,
                 exclude_slot_id=int(slot["id"]),
             )
-        assignments = ", ".join(f"{column} = ?" for column in updates)
+        assignments = records.assignments_sql(
+            updates,
+            frozenset(
+                {
+                    "capacity",
+                    "slot_fee_cents",
+                    "split_bp",
+                    "ticket_price_cents",
+                    "turnaround_minutes",
+                }
+            ),
+        )
         conn.execute(
             f"UPDATE festival_slots SET {assignments} WHERE id = ?", (*updates.values(), slot["id"])
         )

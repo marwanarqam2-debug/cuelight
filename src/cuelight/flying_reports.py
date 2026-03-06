@@ -17,6 +17,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
+from cuelight import records
 from cuelight.department import asset_column, certification_state
 from cuelight.validation import bounded_int, parse_date
 
@@ -187,6 +188,7 @@ def digest(conn: sqlite3.Connection, *, as_of: str) -> dict[str, Any]:
     fleet_value = 0
     quarantined_value = 0
     for asset_kind, table in flying._ASSET_TABLES.items():
+        records.require_identifier(table, frozenset(flying._ASSET_TABLES.values()), "table")
         statuses = flying.SYSTEM_STATUSES if asset_kind == "system" else flying.HARDWARE_STATUSES
         counts = {status: 0 for status in statuses}
         for row in conn.execute(f"SELECT status, purchase_cost_cents FROM {table}").fetchall():

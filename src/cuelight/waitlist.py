@@ -36,7 +36,7 @@ import sqlite3
 from datetime import datetime, timedelta
 from typing import Any
 
-from cuelight import audit, boxoffice, productions
+from cuelight import audit, boxoffice, productions, records
 from cuelight.db import mutate, row_dict, rows_list
 from cuelight.errors import ConflictError, NotFoundError, StateError, require_not_none
 from cuelight.validation import (
@@ -701,7 +701,11 @@ def _release_offer(
         " AND status = 'offered'",
         (int(offer["id"]),),
     )
-    counter = "declines" if status == "declined" else "expiries"
+    counter = records.require_identifier(
+        "declines" if status == "declined" else "expiries",
+        frozenset({"declines", "expiries"}),
+        "column",
+    )
     conn.execute(
         f"UPDATE waitlist_entries SET status = 'waiting',"
         f" {counter} = {counter} + 1 WHERE id = ?",

@@ -42,7 +42,7 @@ import sqlite3
 from datetime import datetime, timedelta
 from typing import Any
 
-from cuelight import audit, boxoffice, people, productions, venues
+from cuelight import audit, boxoffice, people, productions, records, venues
 from cuelight.db import mutate, rows_list
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
@@ -1032,6 +1032,7 @@ def _check_no_overlap(
     start: datetime,
     end: datetime,
 ) -> None:
+    records.require_identifier(column, frozenset({"board_id", "operator_id"}), "column")
     rows = conn.execute(
         f"SELECT a.id, a.performance_id FROM surtitle_assignments a"
         f" WHERE a.{column} = ? AND a.status = 'scheduled'",

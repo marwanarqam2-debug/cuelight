@@ -35,7 +35,7 @@ import sqlite3
 from datetime import timedelta
 from typing import Any
 
-from cuelight import audit, productions
+from cuelight import audit, productions, records
 from cuelight.db import mutate, row_dict
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
@@ -590,6 +590,10 @@ def _move_invitation(
     moment = _moment(at)
     if moment < str(invitation["invited_at"]):
         raise ValidationError("the change cannot predate the invitation", code="bad_time")
+    if stamp_column is not None:
+        records.require_identifier(
+            stamp_column, frozenset({"attended_at", "responded_at"}), "column"
+        )
     stamp = f", {stamp_column} = ?" if stamp_column else ""
     params: tuple[Any, ...] = (
         (to_status, moment, invitation_id)
@@ -969,8 +973,7 @@ def _move_quote(
     from_statuses: tuple[str, ...],
     to_status: str,
     action: str,
-    extra_sql: str = "",
-    extra_params: tuple[Any, ...] = (),
+    extra: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     quote = _quote_view(conn, quote_id)
     if quote["status"] not in from_statuses:
@@ -980,10 +983,17 @@ def _move_quote(
         )
     if to_status in ("approved", "in_use") and quote["review_status"] != "published":
         raise StateError("the source review is retracted", code="review_retracted")
+    updates = extra or {}
+    assignments = (
+        ", "
+        + records.assignments_sql(updates, frozenset({"approved_at", "approved_by", "used_in"}))
+        if updates
+        else ""
+    )
     with mutate(conn):
         conn.execute(
-            f"UPDATE pull_quotes SET status = ?{extra_sql} WHERE id = ?",
-            (to_status, *extra_params, quote_id),
+            f"UPDATE pull_quotes SET status = ?{assignments} WHERE id = ?",
+            (to_status, *updates.values(), quote_id),
         )
         audit.record(conn, actor, action, "pull_quote", quote_id, {"status": to_status})
     return _quote_view(conn, quote_id)
@@ -1000,8 +1010,7 @@ def approve_quote(
         from_statuses=("proposed",),
         to_status="approved",
         action="press.quote_approve",
-        extra_sql=", approved_by = ?, approved_at = ?",
-        extra_params=(actor, _moment(at)),
+        extra={"approved_by": actor, "approved_at": _moment(at)},
     )
 
 
@@ -1028,8 +1037,7 @@ def use_quote(
         from_statuses=("approved",),
         to_status="in_use",
         action="press.quote_use",
-        extra_sql=", used_in = ?",
-        extra_params=(clean_text(used_in, "used_in", max_length=200),),
+        extra={"used_in": clean_text(used_in, "used_in", max_length=200)},
     )
 
 

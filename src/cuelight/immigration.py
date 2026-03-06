@@ -1125,7 +1125,11 @@ def advance_fee(
     if outcome == "waived" and not note.strip():
         raise ValidationError("waiving a fee needs a note", code="note_required")
     day = _transition_day(fee["due_on"], on) if outcome == "paid" else parse_date(on, "on")
-    column = {"paid": "paid_on", "waived": "decided_on", "refunded": "decided_on"}[outcome]
+    column = records.require_identifier(
+        {"paid": "paid_on", "waived": "decided_on", "refunded": "decided_on"}[outcome],
+        frozenset({"decided_on", "paid_on"}),
+        "column",
+    )
     with mutate(conn):
         conn.execute(
             f"UPDATE immigration_fees SET status = ?, {column} = ?, reference = ?,"

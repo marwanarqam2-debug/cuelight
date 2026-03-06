@@ -33,7 +33,7 @@ import sqlite3
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from cuelight import audit, people
+from cuelight import audit, people, records
 from cuelight.db import mutate, row_dict, rows_list
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
@@ -464,6 +464,7 @@ def _clash(
     starts: datetime,
     ends: datetime,
 ) -> bool:
+    records.require_identifier(column, frozenset({"person_id", "practitioner_id"}), "column")
     rows = conn.execute(
         f"SELECT starts_at, minutes FROM health_appointments"
         f" WHERE {column} = ? AND status = 'booked'",

@@ -12,6 +12,7 @@ import sqlite3
 from datetime import timedelta
 from typing import Any
 
+from cuelight import records
 from cuelight.db import rows_list
 from cuelight.validation import parse_date, parse_datetime
 
@@ -84,10 +85,12 @@ def list_audit(
         params.append(escaped + "%")
     if since is not None:
         operator, stamp = _bound(since, "since", upper=False)
+        records.require_identifier(operator, frozenset({"<", ">="}), "operator")
         clauses.append(f"created_at {operator} ?")
         params.append(stamp)
     if until is not None:
         operator, stamp = _bound(until, "until", upper=True)
+        records.require_identifier(operator, frozenset({"<", ">="}), "operator")
         clauses.append(f"created_at {operator} ?")
         params.append(stamp)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""

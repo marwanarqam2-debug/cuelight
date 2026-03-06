@@ -33,7 +33,7 @@ import sqlite3
 from datetime import date
 from typing import Any
 
-from cuelight import audit, people, productions, venues
+from cuelight import audit, people, productions, records, venues
 from cuelight.db import mutate, row_dict, rows_list
 from cuelight.errors import (
     ConflictError,
@@ -1032,7 +1032,20 @@ def set_initiative_status(
             )
     elif status in ("rejected", "abandoned"):
         updates["closed_on"] = day.isoformat()
-    assignments = ", ".join(f"{column} = ?" for column in updates)
+    assignments = records.assignments_sql(
+        updates,
+        frozenset(
+            {
+                "closed_on",
+                "completed_on",
+                "cost_cents",
+                "started_on",
+                "status",
+                "status_note",
+                "verified_saving_grams",
+            }
+        ),
+    )
     with mutate(conn):
         conn.execute(
             f"UPDATE sustainability_initiatives SET {assignments} WHERE id = ?",
@@ -1284,7 +1297,11 @@ def retire_offset(
 def _retired_grams(
     conn: sqlite3.Connection, *, production_id: int | None = None, season_id: int | None = None
 ) -> int:
-    column = "production_id" if production_id is not None else "season_id"
+    column = records.require_identifier(
+        "production_id" if production_id is not None else "season_id",
+        frozenset({"production_id", "season_id"}),
+        "column",
+    )
     row = conn.execute(
         "SELECT COALESCE(SUM(grams), 0) AS total"
         f" FROM sustainability_offset_retirements WHERE {column} = ?",

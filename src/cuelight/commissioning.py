@@ -49,7 +49,7 @@ import sqlite3
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from cuelight import audit, people, venues
+from cuelight import audit, people, records, venues
 from cuelight.db import mutate, rows_list
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
@@ -774,7 +774,7 @@ def update_commission_terms(
     if not updates:
         raise ValidationError("nothing to change", code="no_change_requested")
     with mutate(conn):
-        assignments = ", ".join(f"{column} = ?" for column in updates)
+        assignments = records.assignments_sql(updates, frozenset({"brief", "fee_cents", "form"}))
         conn.execute(
             f"UPDATE commissions SET {assignments} WHERE id = ?",
             (*updates.values(), commission["id"]),
@@ -1009,7 +1009,21 @@ def transition_commission(
                 ),
                 ends=parse_date(str(commission["exclusivity_ends_on"]), "exclusivity_ends_on"),
             )
-        assignments = ", ".join(f"{column} = ?" for column in updates)
+        assignments = records.assignments_sql(
+            updates,
+            frozenset(
+                {
+                    "cancel_approved_by",
+                    "cancel_reason",
+                    "cancelled_on",
+                    "contracted_on",
+                    "delivered_on",
+                    "development_started_on",
+                    "premiered_on",
+                    "status",
+                }
+            ),
+        )
         conn.execute(
             f"UPDATE commissions SET {assignments} WHERE id = ?",
             (*updates.values(), commission["id"]),
@@ -1244,7 +1258,19 @@ def transition_milestone(
             decision_reason=clean_text(reason, "reason", max_length=500),
         )
     with mutate(conn):
-        assignments = ", ".join(f"{column} = ?" for column in updates)
+        assignments = records.assignments_sql(
+            updates,
+            frozenset(
+                {
+                    "decided_by",
+                    "decided_on",
+                    "decision_reason",
+                    "state",
+                    "submitted_by",
+                    "submitted_on",
+                }
+            ),
+        )
         conn.execute(
             f"UPDATE commission_milestones SET {assignments} WHERE id = ?",
             (*updates.values(), milestone["id"]),

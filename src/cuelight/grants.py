@@ -2177,9 +2177,11 @@ def advance_match(
     if outcome == "rejected" and not note.strip():
         raise ValidationError("rejecting match needs a note", code="note_required")
     day = _transition_day(match["pledged_on"], on)
-    column = {"received": "received_on", "verified": "verified_on", "rejected": "decided_on"}[
-        outcome
-    ]
+    column = records.require_identifier(
+        {"received": "received_on", "verified": "verified_on", "rejected": "decided_on"}[outcome],
+        frozenset({"decided_on", "received_on", "verified_on"}),
+        "column",
+    )
     with mutate(conn):
         conn.execute(
             f"UPDATE grant_match_contributions SET status = ?, {column} = ?,"

@@ -711,7 +711,7 @@ _HIRE_RETURN_SPEC = HireReturnSpec(
 
 def _open_incident_count(conn: sqlite3.Connection, kind: str, equipment_id: int) -> int:
     row = conn.execute(
-        f"SELECT COUNT(*) AS n FROM power_incidents WHERE {kind}_id = ?"
+        f"SELECT COUNT(*) AS n FROM power_incidents WHERE {asset_column(_ASSET_COLUMNS, kind)} = ?"
         " AND status IN ('open', 'under_review')",
         (equipment_id,),
     ).fetchone()
@@ -727,7 +727,8 @@ def _latest_inspection(
         " LEFT JOIN power_generators g ON g.id = i.generator_id"
         " LEFT JOIN power_boards b ON b.id = i.board_id"
         " LEFT JOIN power_cables cb ON cb.id = i.cable_id"
-        f" WHERE i.{kind}_id = ? ORDER BY i.tested_on DESC, i.id DESC LIMIT 1",
+        f" WHERE i.{asset_column(_ASSET_COLUMNS, kind)} = ?"
+        " ORDER BY i.tested_on DESC, i.id DESC LIMIT 1",
         (equipment_id,),
     ).fetchone()
     return _equipment_view(dict(row)) if row is not None else None
@@ -860,7 +861,9 @@ def _retire_equipment(conn: sqlite3.Connection, actor: str, kind: str, code: str
     if item["status"] == "retired":
         raise StateError(f"{label} {item['code']} is already retired", code="no_change")
     out = conn.execute(
-        f"SELECT code FROM power_hires WHERE {kind}_id = ? AND status = 'out'" " ORDER BY code",
+        f"SELECT code FROM power_hires WHERE {asset_column(_ASSET_COLUMNS, kind)} = ?"
+        " AND status = 'out'"
+        " ORDER BY code",
         (item["id"],),
     ).fetchone()
     if out is not None:
@@ -869,7 +872,7 @@ def _retire_equipment(conn: sqlite3.Connection, actor: str, kind: str, code: str
             code=f"power_{kind}_on_hire",
         )
     working = conn.execute(
-        f"SELECT code FROM power_maintenance WHERE {kind}_id = ?"
+        f"SELECT code FROM power_maintenance WHERE {asset_column(_ASSET_COLUMNS, kind)} = ?"
         " AND status = 'in_progress' ORDER BY code",
         (item["id"],),
     ).fetchone()
@@ -1649,7 +1652,7 @@ def list_inspections(
         ("cable", cable_code),
     ):
         if code is not None:
-            clauses.append(f"i.{kind}_id = ?")
+            clauses.append(f"i.{asset_column(_ASSET_COLUMNS, kind)} = ?")
             params.append(_record(conn, kind, code)["id"])
     if result is not None:
         clauses.append("i.result = ?")
@@ -2236,7 +2239,7 @@ def list_incidents(
         ("cable", cable_code),
     ):
         if code is not None:
-            clauses.append(f"i.{kind}_id = ?")
+            clauses.append(f"i.{asset_column(_ASSET_COLUMNS, kind)} = ?")
             params.append(_record(conn, kind, code)["id"])
     if status is not None:
         clauses.append("i.status = ?")
@@ -2424,7 +2427,7 @@ def list_maintenance(
         ("cable", cable_code),
     ):
         if code is not None:
-            clauses.append(f"m.{equip_kind}_id = ?")
+            clauses.append(f"m.{asset_column(_ASSET_COLUMNS, equip_kind)} = ?")
             params.append(_record(conn, equip_kind, code)["id"])
     if status is not None:
         clauses.append("m.status = ?")
@@ -2654,7 +2657,7 @@ def add_hire(
         unique_code(conn, "power_hires", hire_code, "power hire", _EXISTS_CODES)
         clash = conn.execute(
             "SELECT code, starts_on, ends_on FROM power_hires"
-            f" WHERE {equip_kind}_id = ? AND status IN ('booked', 'out')"
+            f" WHERE {asset_column(_ASSET_COLUMNS, equip_kind)} = ? AND status IN ('booked', 'out')"
             " AND starts_on <= ? AND ends_on >= ? ORDER BY starts_on, code",
             (item["id"], ends.isoformat(), starts.isoformat()),
         ).fetchone()
@@ -2717,7 +2720,7 @@ def list_hires(
         ("cable", cable_code),
     ):
         if code is not None:
-            clauses.append(f"h.{equip_kind}_id = ?")
+            clauses.append(f"h.{asset_column(_ASSET_COLUMNS, equip_kind)} = ?")
             params.append(_record(conn, equip_kind, code)["id"])
     if status is not None:
         clauses.append("h.status = ?")
@@ -3351,7 +3354,7 @@ def _readiness(
                     }
                 )
             hire = conn.execute(
-                f"SELECT code FROM power_hires WHERE {kind}_id = ?"
+                f"SELECT code FROM power_hires WHERE {asset_column(_ASSET_COLUMNS, kind)} = ?"
                 " AND status = 'out' AND starts_on <= ? AND ends_on >= ?"
                 " ORDER BY code",
                 (item["id"], day.isoformat(), day.isoformat()),

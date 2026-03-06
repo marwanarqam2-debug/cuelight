@@ -54,7 +54,7 @@ import sqlite3
 from datetime import date, timedelta
 from typing import Any
 
-from cuelight import audit, boxoffice, productions, venues
+from cuelight import audit, boxoffice, productions, records, venues
 from cuelight.db import mutate, rows_list
 from cuelight.errors import ConflictError, NotFoundError, StateError, ValidationError
 from cuelight.validation import (
@@ -103,8 +103,8 @@ _FETCHABLE: dict[str, frozenset[str]] = {
 
 def _row_by(conn: sqlite3.Connection, table: str, column: str, value: str) -> dict[str, Any] | None:
     """Fetch one row by an allowlisted table/column, or ``None``."""
-    if column not in _FETCHABLE.get(table, frozenset()):
-        raise ValidationError(f"cannot fetch {table} by {column}", code="bad_fetch")
+    records.require_identifier(table, frozenset(_FETCHABLE), "table")
+    records.require_identifier(column, _FETCHABLE[table], "column")
     row = conn.execute(f"SELECT * FROM {table} WHERE {column} = ?", (value,)).fetchone()
     return dict(row) if row is not None else None
 
