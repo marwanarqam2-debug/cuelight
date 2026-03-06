@@ -2,6 +2,28 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 1.0.0
+
+Quality round, no schema or CLI change. The auto incident/damage
+code helper (`INC-<hire>`, 32-character ceiling) lived in five
+departments plus inline in puppetry, and the copies had drifted:
+flying and puppetry never stripped a trailing dash left by the
+truncation, and flying's collision suffix was cut at a fixed 29
+characters. `department.auto_code` is now the single
+implementation, with a unit test pinning truncation, stripping
+and tail-fitted suffixes; the verbatim performance lookup in the
+same six modules becomes `department.performance_record`. Import
+no longer materialises every primary key of every table to check
+for duplicates: only the keys the document carries are looked up,
+in chunked `IN` queries inside the import transaction, with
+identical conflict errors. CI installs dev tools with
+`--require-hashes` on every Python leg from per-version lockfiles
+(`requirements-dev-py310.lock`, `requirements-dev-py311.lock`,
+`requirements-dev.lock`), with pip pinned first; previously only
+the 3.12 leg was hashed. Flying's report/digest builders split
+into `flying_reports.py` along the read-only seam, re-exported
+from `flying` so the public API is unchanged.
+
 ## 0.99.0
 
 Hire returns and maintenance booking, shared: the five hire
