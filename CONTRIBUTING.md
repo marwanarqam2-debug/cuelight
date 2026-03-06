@@ -14,11 +14,27 @@ pip install -e .
 ```
 
 Development tools are pinned in `requirements-dev.txt` and
-hash-locked in `requirements-dev.lock` (regenerate with
-`pip-compile --generate-hashes -o requirements-dev.lock
-requirements-dev.txt` after changing a pin). CI installs the
-pinned text file across the Python matrix; the lock records
-the exact resolved graph with hashes.
+hash-locked per Python version: `requirements-dev.lock` (3.12),
+`requirements-dev-py311.lock` and `requirements-dev-py310.lock`.
+CI installs each matrix leg from its own lockfile with
+`--require-hashes` (pip itself is pinned in the workflow first),
+so no leg resolves unhashed. After changing a pin, regenerate
+all three locks:
+
+```bash
+pip-compile --generate-hashes -o requirements-dev.lock requirements-dev.txt
+uv pip compile --python-version 3.11 --generate-hashes \
+  --no-emit-package pip -o requirements-dev-py311.lock requirements-dev.txt
+uv pip compile --python-version 3.10 --generate-hashes \
+  --no-emit-package pip -o requirements-dev-py310.lock requirements-dev.txt
+```
+
+The per-version locks exist because the resolved graph genuinely
+differs by version (for example coverage and filelock cap lower
+on 3.10, and exceptiongroup/tomli only appear there); a single
+3.12 lock cannot be installed with hashes on the older legs.
+`--no-emit-package pip` matches pip-compile, which never emits
+pip itself.
 
 ## Quality gates
 
