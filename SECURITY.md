@@ -16,6 +16,17 @@ access to the host as full access to the house's records. There are
 no passwords, tokens or secrets to leak, and none should be put in
 notes fields.
 
+A house may optionally register operators (`operator add`) and turn
+on `operator require on`: then every mutation's `--actor` must be
+the code of an active registered operator (viewers are read-only),
+enforced at the audit chokepoint inside the mutation's transaction.
+This is off by default and remains an accountability gate, not
+authentication -- anyone with shell access can claim a registered
+code or edit the registry and the setting in the database file
+directly. It guards against accidents and casual misuse on a
+shared terminal; filesystem permissions remain the real boundary.
+See docs/operators.md.
+
 ## Input handling
 
 All values crossing the CLI boundary are validated and normalised

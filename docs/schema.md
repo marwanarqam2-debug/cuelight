@@ -6,7 +6,8 @@ through numbered, append-only migrations; this page is the map.
 ## Layout
 
 - `src/cuelight/schema_001_030.py`, `schema_031_060.py`,
-  `schema_061_090.py` — the migration scripts, grouped by era so
+  `schema_061_090.py`, `schema_091_120.py` — the migration
+  scripts, grouped by era so
   no single file holds the whole history. Each entry is
   `(version, SQL script)`.
 - `src/cuelight/schema.py` — joins the era modules into the one

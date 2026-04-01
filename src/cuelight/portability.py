@@ -1,9 +1,11 @@
 """Data portability and the house digest.
 
 **Export** writes every domain table to one JSON document, in foreign
-key order, with row ids preserved. The audit trail, schema metadata
-and transfer log are deliberately excluded: an export is the house's
-data, not its history. **Import** validates the whole document before
+key order, with row ids preserved. The audit trail, schema metadata,
+transfer log and the settings table are deliberately excluded: an
+export is the house's data, not its history or its local policy
+(the operator registry travels; whether registered operators are
+required does not). **Import** validates the whole document before
 touching the database (format marker, known tables and columns, scalar
 values, unique ids), then inserts in the same FK order inside one
 transaction. Rows whose id already exists are either skipped or refuse
@@ -591,6 +593,7 @@ EXPORT_TABLES: tuple[str, ...] = (
     "flying_incidents",
     "flying_maintenance",
     "flying_hires",
+    "operators",
 )
 
 

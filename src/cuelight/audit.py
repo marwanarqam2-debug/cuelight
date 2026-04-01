@@ -13,7 +13,7 @@ from datetime import timedelta
 from typing import Any
 
 from cuelight import records
-from cuelight.db import rows_list
+from cuelight.db import require_registered_actor, rows_list
 from cuelight.validation import parse_date, parse_datetime
 
 
@@ -25,7 +25,16 @@ def record(
     entity_id: int | None,
     detail: dict[str, Any] | None = None,
 ) -> None:
-    """Append one audit row; call inside :func:`cuelight.db.mutate`."""
+    """Append one audit row; call inside :func:`cuelight.db.mutate`.
+
+    This is the actor-bearing chokepoint of every mutation: when the
+    ``require_operator`` setting is on, an actor who is not an active
+    registered operator is refused here, and because the audit row
+    shares the mutation's transaction the refusal rolls the whole
+    change back. With the setting off this is exactly the historical
+    append.
+    """
+    require_registered_actor(conn, actor)
     conn.execute(
         "INSERT INTO audit_log (actor, action, entity, entity_id, detail) "
         "VALUES (?, ?, ?, ?, ?)",

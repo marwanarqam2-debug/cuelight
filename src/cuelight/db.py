@@ -20,7 +20,7 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
 
-from cuelight.errors import ValidationError
+from cuelight.errors import StateError, ValidationError
 from cuelight.schema import MIGRATIONS, SCHEMA_VERSION
 
 __all__ = [
@@ -31,6 +31,8 @@ __all__ = [
     "default_db_path",
     "migrate",
     "mutate",
+    "operator_required",
+    "require_registered_actor",
     "row_dict",
     "rows_list",
 ]
@@ -124,15 +126,76 @@ def migrate(conn: sqlite3.Connection) -> int:
     return version
 
 
+def operator_required(conn: sqlite3.Connection) -> bool:
+    """Whether mutations require a registered operator (default off).
+
+    The flag lives in the ``settings`` table (migration 91). A
+    database that predates that migration -- or has no flag row --
+    reads as off, which is exactly the historical behaviour.
+    """
+    row = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'settings'"
+    ).fetchone()
+    if row is None:
+        return False
+    found = conn.execute("SELECT value FROM settings WHERE key = 'require_operator'").fetchone()
+    return found is not None and str(found["value"]) == "1"
+
+
+def require_registered_actor(conn: sqlite3.Connection, actor: str) -> None:
+    """Refuse ``actor`` unless operator registration allows the mutation.
+
+    No-op while the ``require_operator`` setting is off. When it is
+    on, the actor string must be the ``code`` of an active row in
+    ``operators`` (matched case-insensitively, since codes are
+    stored upper-case) and that operator must not be a read-only
+    ``viewer``. This is an accountability gate, not authentication:
+    anyone with shell access can still edit the database file (see
+    SECURITY.md).
+    """
+    if not operator_required(conn):
+        return
+    row = conn.execute(
+        "SELECT code, role, active FROM operators WHERE code = ?",
+        (actor.strip().upper(),),
+    ).fetchone()
+    if row is None:
+        raise StateError(
+            f"actor {actor!r} is not a registered operator; "
+            "register one with 'operator add' or use a registered code as --actor",
+            code="operator_not_registered",
+        )
+    if not int(row["active"]):
+        raise StateError(
+            f"operator {row['code']} is deactivated and cannot mutate",
+            code="operator_inactive",
+        )
+    if str(row["role"]) == "viewer":
+        raise StateError(
+            f"operator {row['code']} is a viewer and cannot mutate",
+            code="operator_read_only",
+        )
+
+
 @contextmanager
-def mutate(conn: sqlite3.Connection) -> Iterator[None]:
+def mutate(conn: sqlite3.Connection, actor: str | None = None) -> Iterator[None]:
     """Run a mutation atomically under ``BEGIN IMMEDIATE``.
 
     A failing ``COMMIT`` (for example a deferred foreign-key
     violation surfacing only at commit time) attempts a
     ``ROLLBACK`` before re-raising, so the connection is never
     left holding an open transaction after the error.
+
+    When ``actor`` is given it is checked with
+    :func:`require_registered_actor` before the transaction opens.
+    Call sites that do not pass it are still covered: every mutation
+    records its actor through ``audit.record`` inside this
+    transaction, and that is the actor-bearing chokepoint which
+    performs the same check -- a refusal there rolls the whole
+    mutation back.
     """
+    if actor is not None:
+        require_registered_actor(conn, actor)
     conn.execute("BEGIN IMMEDIATE")
     try:
         yield

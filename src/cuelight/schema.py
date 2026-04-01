@@ -9,10 +9,13 @@ numbered entry in the newest era module.
 
 from __future__ import annotations
 
-from cuelight import schema_001_030, schema_031_060, schema_061_090
+from cuelight import schema_001_030, schema_031_060, schema_061_090, schema_091_120
 
 MIGRATIONS: list[tuple[int, str]] = (
-    schema_001_030.MIGRATIONS + schema_031_060.MIGRATIONS + schema_061_090.MIGRATIONS
+    schema_001_030.MIGRATIONS
+    + schema_031_060.MIGRATIONS
+    + schema_061_090.MIGRATIONS
+    + schema_091_120.MIGRATIONS
 )
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]

@@ -147,6 +147,7 @@ file itself (see [docs/operations.md](docs/operations.md)).
 | `power` | generators, distribution boards, cables, circuits, power plans, loads, inspections, earth/RCD tests, fuel, checks, incidents, maintenance, hires |
 | `waterfx` | tanks, pumps, certified operators, water plans, rigs, cues, quality tests, dosing, checks, usage, incidents, maintenance, hires |
 | `flying` | flying systems, harnesses and load-path hardware, certified operators/riggers, plots, performers, cues, sign-offs, checks, flights, incidents, maintenance, hires |
+| `operator` | operator registry and the optional registered-operator mutation gate |
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 | `doctor` | database integrity, schema version and size check |
@@ -168,6 +169,7 @@ file itself (see [docs/operations.md](docs/operations.md)).
 - [docs/portability.md](docs/portability.md) — export, import, backup, audit queries and the digest
 - [docs/operations.md](docs/operations.md) — doctor checks, structured logs, Docker
 - [docs/schema.md](docs/schema.md) — schema layout and migration rules
+- [docs/operators.md](docs/operators.md) — operator registry and the mutation gate
 - [docs/safety.md](docs/safety.md) — safety and compliance
 - [docs/access.md](docs/access.md) — accessibility services
 - [docs/education.md](docs/education.md) — education and outreach
