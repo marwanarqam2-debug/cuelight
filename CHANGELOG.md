@@ -2,6 +2,39 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 1.1.0
+
+Operator registry and quality round. New `operator` command group
+(schema 91): register operators with roles (`admin`/`operator`/
+`viewer`), activate/deactivate them, and optionally turn on
+`operator require on`, after which every mutation's `--actor` must
+be the code of an active registered operator -- enforced at the
+audit chokepoint inside the mutation transaction, with
+`operator_not_registered`/`operator_inactive`/`operator_read_only`
+refusals that roll the change back. The gate is off by default,
+enabling it requires the acting operator to be registered first,
+and it is an accountability gate, not authentication (see
+docs/operators.md). The registry exports with the house data; the
+require flag is local policy and does not.
+
+SQL identifier hygiene: `licensing._close_application` interpolated
+its table argument into `UPDATE` unchecked and notes/orchestra
+interpolated stamp columns from local dicts; all three now go
+through `records.require_identifier` with explicit allowlists. A
+sweep of the whole tree fixed the same pattern everywhere else --
+update-dict assignments via new `records.assignments_sql`/
+`column_list`, outcome/role/space column picks, column parameters,
+press/patron `extra_sql` fragments replaced by allowlisted
+assignment dicts, power's `{kind}_id` interpolation replaced by
+`department.asset_column` (which now validates its return value),
+digest table loops, portability insert columns and the audit
+comparison operator. Duplicated thin wrappers are gone: ten modules
+declare one `records.RecordSet` instead of repeating
+`_list`/`_by_code`/`_check_unique`/`_lookup_id`, and the four
+`_money_report` handlers share `cli_common.money_report_handler`.
+CI and release workflows publish `coverage.xml` as an artifact
+(`--cov-fail-under=90` unchanged).
+
 ## 1.0.0
 
 Quality round, no schema or CLI change. The auto incident/damage
