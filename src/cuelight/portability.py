@@ -42,8 +42,9 @@ FORMAT_VERSION = 1
 CONFLICT_POLICIES = ("skip", "fail")
 
 # Every domain table, parents before children, so an import can insert
-# in this order with foreign keys on. Audit/schema/transfer tables are
-# excluded by design.
+# in this order with foreign keys on. The tables in EXCLUDED_TABLES are
+# left out by design; together the two tuples name every table in the
+# schema exactly once (asserted in tests/test_portability.py).
 EXPORT_TABLES: tuple[str, ...] = (
     "venues",
     "stages",
@@ -177,6 +178,7 @@ EXPORT_TABLES: tuple[str, ...] = (
     "waitlist_policies",
     "waitlist_entries",
     "waitlist_offers",
+    "ticket_returns",
     "waitlist_offer_returns",
     "choreo_coordinators",
     "choreo_sequences",
@@ -373,9 +375,9 @@ EXPORT_TABLES: tuple[str, ...] = (
     "lost_property_claims",
     "wig_pieces",
     "wig_assignments",
-    "makeup_ops_designs",
+    "makeup_designs",
     "makeup_stock",
-    "makeup_ops_patch_tests",
+    "makeup_patch_tests",
     "makeup_movements",
     "wig_care_jobs",
     "merch_products",
@@ -547,8 +549,8 @@ EXPORT_TABLES: tuple[str, ...] = (
     "drone_pilots",
     "drone_shows",
     "drone_zones",
-    "drone_sorties",
     "drone_batteries",
+    "drone_sorties",
     "drone_weather",
     "drone_checks",
     "drone_incidents",
@@ -594,6 +596,16 @@ EXPORT_TABLES: tuple[str, ...] = (
     "flying_maintenance",
     "flying_hires",
     "operators",
+)
+
+# Deliberately not exported: the audit trail and transfer log are the
+# house's history, schema_meta is migration bookkeeping, and settings
+# is local policy (see the module docstring).
+EXCLUDED_TABLES: tuple[str, ...] = (
+    "audit_log",
+    "data_transfer_runs",
+    "schema_meta",
+    "settings",
 )
 
 
@@ -1104,6 +1116,7 @@ def today() -> str:
 
 __all__ = [
     "CONFLICT_POLICIES",
+    "EXCLUDED_TABLES",
     "EXPORT_TABLES",
     "FORMAT",
     "FORMAT_VERSION",

@@ -251,3 +251,37 @@ def test_import_duplicate_key_refusal_and_skip_are_exact(
     assert conn.execute("SELECT name FROM venues WHERE code = 'ANNEX'").fetchone()[0] == (
         "The Annex"
     )
+
+
+def test_export_tables_cover_schema_once_in_fk_order(conn: sqlite3.Connection) -> None:
+    """Every schema table is exported once or excluded by design, FK-safe.
+
+    Regression: ``makeup_ops_designs``/``makeup_ops_patch_tests`` each
+    appeared twice (the wig-era ``makeup_designs``/``makeup_patch_tests``
+    were missing), ``ticket_returns`` was missing although
+    ``waitlist_offer_returns`` references it, and ``drone_sorties``
+    preceded its parent ``drone_batteries``.
+    """
+    exported = portability.EXPORT_TABLES
+    excluded = portability.EXCLUDED_TABLES
+    assert len(exported) == len(set(exported)), "duplicate export tables"
+    assert len(excluded) == len(set(excluded)), "duplicate excluded tables"
+    assert not set(exported) & set(excluded)
+    schema = {
+        str(row[0])
+        for row in conn.execute(
+            "SELECT name FROM sqlite_master"
+            " WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+        )
+    }
+    assert set(exported) | set(excluded) == schema
+    position = {table: index for index, table in enumerate(exported)}
+    for table in exported:
+        for fk in conn.execute(f"PRAGMA foreign_key_list({table})"):
+            parent = str(fk[2])
+            assert parent in position, f"{table} references unexported {parent}"
+            # A self-reference cannot be ordered against itself; the
+            # table's own position is the only constraint available.
+            assert parent == table or position[parent] < position[table], (
+                f"{parent} must precede its child {table}"
+            )

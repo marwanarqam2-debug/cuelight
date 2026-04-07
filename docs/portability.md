@@ -15,9 +15,12 @@ cuelight audit --action finance. --actor "Sam Stage" \
 
 `data export` writes every domain table — venues through tour rosters —
 to one JSON document in foreign-key order, row ids preserved, with a
-format marker and per-table counts. The audit trail, schema metadata
-and transfer log are deliberately excluded: an export is the house's
-data, not its history. The file is created `0600` and never silently
+format marker and per-table counts. The audit trail, schema metadata,
+transfer log and settings table are deliberately excluded
+(`portability.EXCLUDED_TABLES`): an export is the house's data, not
+its history or local policy. Every other table in the schema appears
+exactly once, parents before children, so an import can insert in
+export order with foreign keys on. The file is created `0600` and never silently
 overwritten (`--force` replaces it).
 
 `data import` validates the whole document before writing anything:
