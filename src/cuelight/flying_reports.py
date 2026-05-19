@@ -3,7 +3,7 @@
 Split out of ``flying.py`` (the largest domain module) along the
 read-only reporting seam: these builders only aggregate the views
 ``flying`` already exposes -- cue loads, inspection and harness
-life, and the morning digest -- and mutate nothing. They are
+life, flight totals, and the morning digest -- and mutate nothing. They are
 re-exported from ``flying`` so the public API is unchanged.
 
 ``flying`` is imported inside each builder rather than at module
@@ -320,4 +320,40 @@ def digest(conn: sqlite3.Connection, *, as_of: str) -> dict[str, Any]:
         "plots_not_ready_count": len(not_ready),
         "approved_blocked_count": len(approved_blocked),
         "attention_count": attention,
+    }
+
+
+def flight_report(
+    conn: sqlite3.Connection, *, production_code: str | None = None
+) -> dict[str, Any]:
+    """Flight totals per plot and production, fees exact cents."""
+    from cuelight import flying
+
+    flights = flying.list_flights(conn, production_code=production_code)
+    per_plot: dict[str, dict[str, Any]] = {}
+    per_production: dict[str, dict[str, Any]] = {}
+    for flight in flights:
+        for bucket, key in (
+            (per_plot, str(flight["plot_code"])),
+            (per_production, str(flight["production_code"])),
+        ):
+            entry = bucket.setdefault(
+                key,
+                {
+                    "code": key,
+                    "performances": 0,
+                    "flights_count": 0,
+                    "operator_fee_cents": 0,
+                },
+            )
+            entry["performances"] += 1
+            entry["flights_count"] += int(flight["flights_count"])
+            entry["operator_fee_cents"] += int(flight["operator_fee_cents"])
+    return {
+        "production_code": production_code,
+        "plots": [per_plot[key] for key in sorted(per_plot)],
+        "productions": [per_production[key] for key in sorted(per_production)],
+        "performance_count": len(flights),
+        "total_flights": sum(int(flight["flights_count"]) for flight in flights),
+        "total_operator_fee_cents": sum(int(flight["operator_fee_cents"]) for flight in flights),
     }
