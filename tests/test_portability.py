@@ -270,8 +270,7 @@ def test_export_tables_cover_schema_once_in_fk_order(conn: sqlite3.Connection) -
     schema = {
         str(row[0])
         for row in conn.execute(
-            "SELECT name FROM sqlite_master"
-            " WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+            "SELECT name FROM sqlite_master" " WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
         )
     }
     assert set(exported) | set(excluded) == schema
@@ -282,6 +281,6 @@ def test_export_tables_cover_schema_once_in_fk_order(conn: sqlite3.Connection) -
             assert parent in position, f"{table} references unexported {parent}"
             # A self-reference cannot be ordered against itself; the
             # table's own position is the only constraint available.
-            assert parent == table or position[parent] < position[table], (
-                f"{parent} must precede its child {table}"
-            )
+            assert (
+                parent == table or position[parent] < position[table]
+            ), f"{parent} must precede its child {table}"
