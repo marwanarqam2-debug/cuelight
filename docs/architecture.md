@@ -11,6 +11,15 @@ network, no runtime dependencies.
   operations. They take a `sqlite3.Connection` plus plain values,
   return plain dicts, and raise typed errors. They never parse
   arguments or print.
+- **Report modules**: the largest technical departments split their
+  read-only report/digest builders into a sibling module --
+  `flying_reports.py`, `power_reports.py`, `waterfx_reports.py`,
+  `drones_reports.py`, plus `flying_readiness.py` for flying's
+  readiness gates. The builders aggregate the owning module's views
+  and mutate nothing; they are re-exported from the owning module
+  (`power.digest`, `flying.readiness`, ...) so the public API is the
+  domain module, and each builder imports its owner inside the
+  function to avoid a circular top-level import.
 - **Command modules** (`commands_<area>.py`) are the thin argparse
   layer: they declare flags, call one domain function, and render the
   result as text or `--json` through `cli_common.Result`.

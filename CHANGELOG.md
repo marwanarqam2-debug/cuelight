@@ -2,6 +2,29 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 1.2.0
+
+Quality round, no schema or CLI change. Export correctness:
+`EXPORT_TABLES` listed `makeup_ops_designs` and
+`makeup_ops_patch_tests` twice, so the wig-era `makeup_designs` and
+`makeup_patch_tests` were never exported, and `ticket_returns` was
+missing although `waitlist_offer_returns` references it -- those rows
+were silently dropped from exports. `drone_sorties` also preceded
+its parent `drone_batteries`. The three tables are restored in
+foreign-key-safe positions, `drone_batteries` moves before
+`drone_sorties`, the four deliberate exclusions are named as
+`portability.EXCLUDED_TABLES`, and a test asserts the two tuples
+cover the schema exactly once with every parent before its children.
+
+Module size: the report/digest builders of the three other large
+technical departments split into `power_reports.py`,
+`waterfx_reports.py` and `drones_reports.py` (power 3881 -> 3447
+lines, waterfx 3855 -> 3603, drones 3794 -> 3511), and flying's
+readiness gates into `flying_readiness.py` with its flight report
+joining `flying_reports.py` (flying 3984 -> 3473). Builders are
+re-exported from their owning module, so the public API, commands
+and behaviour are unchanged; see docs/architecture.md.
+
 ## 1.1.0
 
 Operator registry and quality round. New `operator` command group
