@@ -1,0 +1,831 @@
+"""Schema migrations 1-10 (append-only).
+
+Each entry is (version, SQL script). A shipped migration never
+changes; new schema arrives as the next numbered migration in
+the newest module. See ``cuelight.schema`` for the full list.
+"""
+
+from __future__ import annotations
+
+# Each entry: (version, SQL script). Append only; never edit a shipped entry.
+MIGRATIONS: list[tuple[int, str]] = [
+    (
+        1,
+        """
+        CREATE TABLE schema_meta (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );
+        CREATE TABLE audit_log (
+            id INTEGER PRIMARY KEY,
+            actor TEXT NOT NULL,
+            action TEXT NOT NULL,
+            entity TEXT NOT NULL,
+            entity_id INTEGER,
+            detail TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now'))
+        );
+        CREATE INDEX idx_audit_entity ON audit_log (entity, entity_id);
+        CREATE INDEX idx_audit_actor ON audit_log (actor, id);
+
+        CREATE TABLE venues (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            city TEXT NOT NULL DEFAULT '',
+            address TEXT NOT NULL DEFAULT '',
+            timezone TEXT NOT NULL DEFAULT 'UTC',
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'dark', 'closed')),
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now'))
+        );
+
+        CREATE TABLE stages (
+            id INTEGER PRIMARY KEY,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            code TEXT NOT NULL,
+            name TEXT NOT NULL,
+            stage_type TEXT NOT NULL DEFAULT 'proscenium'
+                CHECK (stage_type IN
+                    ('proscenium', 'thrust', 'in_the_round', 'black_box', 'outdoor')),
+            width_cm INTEGER NOT NULL DEFAULT 0 CHECK (width_cm >= 0),
+            depth_cm INTEGER NOT NULL DEFAULT 0 CHECK (depth_cm >= 0),
+            licensed_capacity INTEGER NOT NULL DEFAULT 0
+                CHECK (licensed_capacity >= 0),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'maintenance', 'retired')),
+            UNIQUE (venue_id, code)
+        );
+        CREATE INDEX idx_stages_venue ON stages (venue_id);
+
+        CREATE TABLE seating_sections (
+            id INTEGER PRIMARY KEY,
+            stage_id INTEGER NOT NULL REFERENCES stages (id),
+            code TEXT NOT NULL,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'stalls'
+                CHECK (kind IN ('stalls', 'circle', 'balcony', 'box', 'gallery',
+                                'standing')),
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            UNIQUE (stage_id, code)
+        );
+        CREATE INDEX idx_sections_stage ON seating_sections (stage_id);
+
+        CREATE TABLE seats (
+            id INTEGER PRIMARY KEY,
+            section_id INTEGER NOT NULL REFERENCES seating_sections (id),
+            row_label TEXT NOT NULL,
+            seat_number INTEGER NOT NULL CHECK (seat_number >= 1),
+            label TEXT NOT NULL,
+            accessible INTEGER NOT NULL DEFAULT 0 CHECK (accessible IN (0, 1)),
+            companion INTEGER NOT NULL DEFAULT 0 CHECK (companion IN (0, 1)),
+            restricted_view INTEGER NOT NULL DEFAULT 0
+                CHECK (restricted_view IN (0, 1)),
+            status TEXT NOT NULL DEFAULT 'available'
+                CHECK (status IN ('available', 'out_of_service', 'removed')),
+            UNIQUE (section_id, label)
+        );
+        CREATE INDEX idx_seats_section ON seats (section_id, status);
+        """,
+    ),
+    (
+        2,
+        """
+        CREATE TABLE seasons (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            starts_on TEXT NOT NULL,
+            ends_on TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'planning'
+                CHECK (status IN ('planning', 'announced', 'active', 'closed')),
+            CHECK (ends_on >= starts_on)
+        );
+
+        CREATE TABLE productions (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL,
+            season_id INTEGER REFERENCES seasons (id),
+            stage_id INTEGER REFERENCES stages (id),
+            genre TEXT NOT NULL DEFAULT '',
+            synopsis TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'proposed'
+                CHECK (status IN ('proposed', 'approved', 'casting', 'rehearsing',
+                                  'tech', 'previews', 'running', 'closed',
+                                  'cancelled')),
+            runtime_minutes INTEGER NOT NULL DEFAULT 0
+                CHECK (runtime_minutes >= 0),
+            intervals INTEGER NOT NULL DEFAULT 0 CHECK (intervals >= 0),
+            age_guidance TEXT NOT NULL DEFAULT '',
+            opens_on TEXT,
+            closes_on TEXT,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK (closes_on IS NULL OR opens_on IS NULL OR closes_on >= opens_on)
+        );
+        CREATE INDEX idx_productions_season ON productions (season_id);
+        CREATE INDEX idx_productions_stage ON productions (stage_id, status);
+
+        CREATE TABLE acts (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            act_number INTEGER NOT NULL CHECK (act_number >= 1),
+            title TEXT NOT NULL DEFAULT '',
+            UNIQUE (production_id, act_number)
+        );
+
+        CREATE TABLE scenes (
+            id INTEGER PRIMARY KEY,
+            act_id INTEGER NOT NULL REFERENCES acts (id),
+            scene_number INTEGER NOT NULL CHECK (scene_number >= 1),
+            title TEXT NOT NULL DEFAULT '',
+            location TEXT NOT NULL DEFAULT '',
+            synopsis TEXT NOT NULL DEFAULT '',
+            pages INTEGER NOT NULL DEFAULT 0 CHECK (pages >= 0),
+            est_minutes INTEGER NOT NULL DEFAULT 0 CHECK (est_minutes >= 0),
+            UNIQUE (act_id, scene_number)
+        );
+        CREATE INDEX idx_scenes_act ON scenes (act_id);
+
+        CREATE TABLE roles (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            code TEXT NOT NULL,
+            name TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            age_min INTEGER CHECK (age_min IS NULL OR age_min >= 0),
+            age_max INTEGER CHECK (age_max IS NULL OR age_max >= 0),
+            requires_singing INTEGER NOT NULL DEFAULT 0
+                CHECK (requires_singing IN (0, 1)),
+            requires_dancing INTEGER NOT NULL DEFAULT 0
+                CHECK (requires_dancing IN (0, 1)),
+            is_ensemble INTEGER NOT NULL DEFAULT 0 CHECK (is_ensemble IN (0, 1)),
+            understudy_required INTEGER NOT NULL DEFAULT 0
+                CHECK (understudy_required IN (0, 1)),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'cut')),
+            UNIQUE (production_id, code),
+            CHECK (age_max IS NULL OR age_min IS NULL OR age_max >= age_min)
+        );
+        CREATE INDEX idx_roles_production ON roles (production_id, status);
+        """,
+    ),
+    (
+        3,
+        """
+        CREATE TABLE people (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            email TEXT NOT NULL UNIQUE,
+            phone TEXT NOT NULL DEFAULT '',
+            disciplines TEXT NOT NULL DEFAULT '',
+            union_member INTEGER NOT NULL DEFAULT 0 CHECK (union_member IN (0, 1)),
+            agent_name TEXT NOT NULL DEFAULT '',
+            agent_email TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'inactive')),
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now'))
+        );
+
+        CREATE TABLE contracts (
+            id INTEGER PRIMARY KEY,
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            engagement TEXT NOT NULL
+                CHECK (engagement IN ('cast', 'crew', 'creative', 'musician',
+                                      'front_of_house')),
+            job_title TEXT NOT NULL DEFAULT '',
+            starts_on TEXT NOT NULL,
+            ends_on TEXT NOT NULL,
+            weekly_fee_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (weekly_fee_cents >= 0),
+            per_performance_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (per_performance_cents >= 0),
+            exclusive INTEGER NOT NULL DEFAULT 0 CHECK (exclusive IN (0, 1)),
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'offered', 'signed', 'active',
+                                  'completed', 'terminated', 'declined')),
+            CHECK (ends_on >= starts_on)
+        );
+        CREATE INDEX idx_contracts_person ON contracts (person_id, status);
+        CREATE INDEX idx_contracts_production ON contracts (production_id, status);
+
+        CREATE TABLE casting (
+            id INTEGER PRIMARY KEY,
+            role_id INTEGER NOT NULL REFERENCES roles (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            kind TEXT NOT NULL DEFAULT 'principal'
+                CHECK (kind IN ('principal', 'understudy', 'alternate', 'swing')),
+            status TEXT NOT NULL DEFAULT 'offered'
+                CHECK (status IN ('offered', 'confirmed', 'declined', 'withdrawn')),
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now'))
+        );
+        CREATE INDEX idx_casting_role ON casting (role_id, status);
+        CREATE INDEX idx_casting_person ON casting (person_id, status);
+
+        CREATE TABLE unavailability (
+            id INTEGER PRIMARY KEY,
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            starts_on TEXT NOT NULL,
+            ends_on TEXT NOT NULL,
+            reason TEXT NOT NULL DEFAULT '',
+            CHECK (ends_on >= starts_on)
+        );
+        CREATE INDEX idx_unavailability_person ON unavailability (person_id);
+        """,
+    ),
+    (
+        4,
+        """
+        CREATE TABLE rehearsal_rooms (
+            id INTEGER PRIMARY KEY,
+            venue_id INTEGER NOT NULL REFERENCES venues (id),
+            code TEXT NOT NULL,
+            name TEXT NOT NULL,
+            capacity INTEGER NOT NULL DEFAULT 0 CHECK (capacity >= 0),
+            has_piano INTEGER NOT NULL DEFAULT 0 CHECK (has_piano IN (0, 1)),
+            has_mirrors INTEGER NOT NULL DEFAULT 0 CHECK (has_mirrors IN (0, 1)),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'maintenance', 'retired')),
+            UNIQUE (venue_id, code)
+        );
+        CREATE INDEX idx_rooms_venue ON rehearsal_rooms (venue_id, status);
+
+        CREATE TABLE rehearsals (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            stage_id INTEGER REFERENCES stages (id),
+            room_id INTEGER REFERENCES rehearsal_rooms (id),
+            kind TEXT NOT NULL DEFAULT 'blocking'
+                CHECK (kind IN ('table_read', 'blocking', 'music', 'dance',
+                                'fight', 'tech', 'dress', 'understudy',
+                                'notes')),
+            title TEXT NOT NULL DEFAULT '',
+            starts_at TEXT NOT NULL,
+            ends_at TEXT NOT NULL,
+            call_minutes_before INTEGER NOT NULL DEFAULT 30
+                CHECK (call_minutes_before >= 0),
+            act_number INTEGER CHECK (act_number IS NULL OR act_number >= 1),
+            scene_number INTEGER
+                CHECK (scene_number IS NULL OR scene_number >= 1),
+            status TEXT NOT NULL DEFAULT 'scheduled'
+                CHECK (status IN ('scheduled', 'confirmed', 'completed',
+                                  'cancelled')),
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK (ends_at > starts_at),
+            CHECK (stage_id IS NOT NULL OR room_id IS NOT NULL),
+            CHECK (scene_number IS NULL OR act_number IS NOT NULL)
+        );
+        CREATE INDEX idx_rehearsals_production
+            ON rehearsals (production_id, starts_at);
+        CREATE INDEX idx_rehearsals_stage ON rehearsals (stage_id, starts_at);
+        CREATE INDEX idx_rehearsals_room ON rehearsals (room_id, starts_at);
+
+        CREATE TABLE rehearsal_calls (
+            id INTEGER PRIMARY KEY,
+            rehearsal_id INTEGER NOT NULL REFERENCES rehearsals (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            call_minutes_before INTEGER NOT NULL DEFAULT 30
+                CHECK (call_minutes_before >= 0),
+            call_at TEXT NOT NULL,
+            note TEXT NOT NULL DEFAULT '',
+            attendance TEXT NOT NULL DEFAULT 'called'
+                CHECK (attendance IN ('called', 'confirmed', 'declined',
+                                      'present', 'late', 'absent', 'excused')),
+            arrived_at TEXT,
+            UNIQUE (rehearsal_id, person_id)
+        );
+        CREATE INDEX idx_calls_person ON rehearsal_calls (person_id, call_at);
+        CREATE INDEX idx_calls_rehearsal
+            ON rehearsal_calls (rehearsal_id, attendance);
+        """,
+    ),
+    (
+        5,
+        """
+        CREATE TABLE performances (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            stage_id INTEGER NOT NULL REFERENCES stages (id),
+            starts_at TEXT NOT NULL,
+            doors_minutes_before INTEGER NOT NULL DEFAULT 45
+                CHECK (doors_minutes_before >= 0),
+            kind TEXT NOT NULL DEFAULT 'regular'
+                CHECK (kind IN ('preview', 'regular', 'matinee', 'opening',
+                                'press', 'charity', 'relaxed')),
+            capacity INTEGER NOT NULL DEFAULT 0 CHECK (capacity >= 0),
+            status TEXT NOT NULL DEFAULT 'scheduled'
+                CHECK (status IN ('scheduled', 'on_sale', 'performed',
+                                  'cancelled', 'postponed')),
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            UNIQUE (production_id, starts_at)
+        );
+        CREATE INDEX idx_performances_production
+            ON performances (production_id, starts_at);
+        CREATE INDEX idx_performances_stage
+            ON performances (stage_id, starts_at);
+
+        CREATE TABLE ticket_classes (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            code TEXT NOT NULL,
+            name TEXT NOT NULL,
+            price_cents INTEGER NOT NULL CHECK (price_cents >= 0),
+            section_id INTEGER REFERENCES seating_sections (id),
+            max_per_order INTEGER NOT NULL DEFAULT 0
+                CHECK (max_per_order >= 0),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'retired')),
+            UNIQUE (production_id, code)
+        );
+        CREATE INDEX idx_ticket_classes_production
+            ON ticket_classes (production_id, status);
+
+        CREATE TABLE orders (
+            id INTEGER PRIMARY KEY,
+            performance_id INTEGER NOT NULL REFERENCES performances (id),
+            buyer_name TEXT NOT NULL,
+            buyer_email TEXT NOT NULL DEFAULT '',
+            channel TEXT NOT NULL DEFAULT 'box_office'
+                CHECK (channel IN ('box_office', 'online', 'phone', 'group',
+                                   'comp')),
+            group_name TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'completed', 'partially_refunded',
+                                  'refunded', 'exchanged', 'cancelled')),
+            subtotal_cents INTEGER NOT NULL DEFAULT 0,
+            discount_cents INTEGER NOT NULL DEFAULT 0,
+            fee_cents INTEGER NOT NULL DEFAULT 0 CHECK (fee_cents >= 0),
+            total_cents INTEGER NOT NULL DEFAULT 0,
+            refunded_cents INTEGER NOT NULL DEFAULT 0,
+            exchanged_from_order_id INTEGER REFERENCES orders (id),
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now'))
+        );
+        CREATE INDEX idx_orders_performance ON orders (performance_id, status);
+
+        CREATE TABLE tickets (
+            id INTEGER PRIMARY KEY,
+            order_id INTEGER NOT NULL REFERENCES orders (id),
+            performance_id INTEGER NOT NULL REFERENCES performances (id),
+            seat_id INTEGER NOT NULL REFERENCES seats (id),
+            ticket_class_id INTEGER NOT NULL REFERENCES ticket_classes (id),
+            price_cents INTEGER NOT NULL CHECK (price_cents >= 0),
+            discount_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (discount_cents >= 0),
+            status TEXT NOT NULL DEFAULT 'sold'
+                CHECK (status IN ('held', 'sold', 'refunded', 'exchanged',
+                                  'expired', 'void')),
+            hold_expires_at TEXT,
+            holder_name TEXT NOT NULL DEFAULT '',
+            refunded_cents INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now'))
+        );
+        CREATE INDEX idx_tickets_performance
+            ON tickets (performance_id, status);
+        CREATE INDEX idx_tickets_order ON tickets (order_id, status);
+        CREATE UNIQUE INDEX idx_tickets_live_seat
+            ON tickets (performance_id, seat_id)
+            WHERE status IN ('held', 'sold');
+        """,
+    ),
+    (
+        6,
+        """
+        CREATE TABLE stock_items (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            kind TEXT NOT NULL CHECK (kind IN ('prop', 'costume')),
+            name TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            category TEXT NOT NULL DEFAULT '',
+            size_label TEXT NOT NULL DEFAULT '',
+            chest_cm INTEGER CHECK (chest_cm IS NULL OR chest_cm >= 0),
+            waist_cm INTEGER CHECK (waist_cm IS NULL OR waist_cm >= 0),
+            hip_cm INTEGER CHECK (hip_cm IS NULL OR hip_cm >= 0),
+            inseam_cm INTEGER CHECK (inseam_cm IS NULL OR inseam_cm >= 0),
+            condition TEXT NOT NULL DEFAULT 'good'
+                CHECK (condition IN ('excellent', 'good', 'fair', 'damaged')),
+            status TEXT NOT NULL DEFAULT 'available'
+                CHECK (status IN ('available', 'assigned', 'fitting',
+                                  'laundry', 'maintenance', 'checked_out',
+                                  'lost', 'retired')),
+            replacement_value_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (replacement_value_cents >= 0),
+            location TEXT NOT NULL DEFAULT '',
+            wears_since_laundry INTEGER NOT NULL DEFAULT 0
+                CHECK (wears_since_laundry >= 0),
+            laundry_after_wears INTEGER NOT NULL DEFAULT 3
+                CHECK (laundry_after_wears >= 1),
+            last_laundered_on TEXT,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now'))
+        );
+        CREATE INDEX idx_stock_kind_status ON stock_items (kind, status);
+
+        CREATE TABLE stock_assignments (
+            id INTEGER PRIMARY KEY,
+            item_id INTEGER NOT NULL REFERENCES stock_items (id),
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            role_id INTEGER REFERENCES roles (id),
+            person_id INTEGER REFERENCES people (id),
+            assigned_on TEXT NOT NULL,
+            due_back_on TEXT,
+            returned_on TEXT,
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'returned')),
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (due_back_on IS NULL OR due_back_on >= assigned_on),
+            CHECK (returned_on IS NULL OR returned_on >= assigned_on)
+        );
+        CREATE INDEX idx_assignments_item ON stock_assignments (item_id, status);
+        CREATE INDEX idx_assignments_production
+            ON stock_assignments (production_id, status);
+        CREATE UNIQUE INDEX idx_assignments_one_active
+            ON stock_assignments (item_id) WHERE status = 'active';
+
+        CREATE TABLE fittings (
+            id INTEGER PRIMARY KEY,
+            item_id INTEGER NOT NULL REFERENCES stock_items (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            production_id INTEGER REFERENCES productions (id),
+            scheduled_at TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'scheduled'
+                CHECK (status IN ('scheduled', 'completed', 'cancelled',
+                                  'no_show')),
+            chest_cm INTEGER CHECK (chest_cm IS NULL OR chest_cm >= 0),
+            waist_cm INTEGER CHECK (waist_cm IS NULL OR waist_cm >= 0),
+            hip_cm INTEGER CHECK (hip_cm IS NULL OR hip_cm >= 0),
+            fit_result TEXT
+                CHECK (fit_result IS NULL OR fit_result IN
+                    ('perfect', 'alteration_needed', 'too_small', 'too_large')),
+            alteration_notes TEXT NOT NULL DEFAULT '',
+            alteration_cost_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (alteration_cost_cents >= 0),
+            completed_at TEXT
+        );
+        CREATE INDEX idx_fittings_item ON fittings (item_id, status);
+        CREATE INDEX idx_fittings_person ON fittings (person_id, scheduled_at);
+
+        CREATE TABLE care_events (
+            id INTEGER PRIMARY KEY,
+            item_id INTEGER NOT NULL REFERENCES stock_items (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('laundry', 'repair', 'alteration', 'cleaning',
+                                'inspection')),
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'done', 'cancelled')),
+            started_on TEXT NOT NULL,
+            finished_on TEXT,
+            cost_cents INTEGER NOT NULL DEFAULT 0 CHECK (cost_cents >= 0),
+            condition_after TEXT
+                CHECK (condition_after IS NULL OR condition_after IN
+                    ('excellent', 'good', 'fair', 'damaged')),
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (finished_on IS NULL OR finished_on >= started_on)
+        );
+        CREATE INDEX idx_care_item ON care_events (item_id, status);
+
+        CREATE TABLE stock_checkouts (
+            id INTEGER PRIMARY KEY,
+            item_id INTEGER NOT NULL REFERENCES stock_items (id),
+            performance_id INTEGER NOT NULL REFERENCES performances (id),
+            person_id INTEGER REFERENCES people (id),
+            checked_out_at TEXT NOT NULL,
+            due_back_at TEXT NOT NULL,
+            returned_at TEXT,
+            condition_on_return TEXT
+                CHECK (condition_on_return IS NULL OR condition_on_return IN
+                    ('excellent', 'good', 'fair', 'damaged', 'lost')),
+            charge_cents INTEGER NOT NULL DEFAULT 0 CHECK (charge_cents >= 0),
+            status TEXT NOT NULL DEFAULT 'out'
+                CHECK (status IN ('out', 'returned', 'lost')),
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (due_back_at >= checked_out_at)
+        );
+        CREATE INDEX idx_checkouts_item ON stock_checkouts (item_id, status);
+        CREATE INDEX idx_checkouts_performance
+            ON stock_checkouts (performance_id, status);
+        CREATE UNIQUE INDEX idx_checkouts_one_out
+            ON stock_checkouts (item_id) WHERE status = 'out';
+        """,
+    ),
+    (
+        7,
+        """
+        CREATE TABLE cue_lists (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            department TEXT NOT NULL
+                CHECK (department IN ('lighting', 'sound', 'fly', 'stage',
+                                      'video', 'automation', 'pyro')),
+            name TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'locked', 'archived')),
+            revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            UNIQUE (production_id, department, name)
+        );
+        CREATE INDEX idx_cue_lists_production
+            ON cue_lists (production_id, department, status);
+
+        CREATE TABLE cues (
+            id INTEGER PRIMARY KEY,
+            cue_list_id INTEGER NOT NULL REFERENCES cue_lists (id),
+            number_tenths INTEGER NOT NULL CHECK (number_tenths >= 1),
+            label TEXT NOT NULL,
+            act_number INTEGER CHECK (act_number IS NULL OR act_number >= 1),
+            scene_number INTEGER
+                CHECK (scene_number IS NULL OR scene_number >= 1),
+            trigger_kind TEXT NOT NULL DEFAULT 'manual'
+                CHECK (trigger_kind IN ('manual', 'auto_follow', 'timecode')),
+            follow_seconds INTEGER NOT NULL DEFAULT 0
+                CHECK (follow_seconds >= 0),
+            timecode TEXT NOT NULL DEFAULT '',
+            fade_seconds INTEGER NOT NULL DEFAULT 0 CHECK (fade_seconds >= 0),
+            warn_seconds INTEGER NOT NULL DEFAULT 30 CHECK (warn_seconds >= 0),
+            standby_text TEXT NOT NULL DEFAULT '',
+            description TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'cut')),
+            CHECK (scene_number IS NULL OR act_number IS NOT NULL),
+            CHECK (trigger_kind != 'auto_follow' OR follow_seconds > 0),
+            CHECK (trigger_kind != 'timecode' OR timecode != '')
+        );
+        CREATE INDEX idx_cues_list ON cues (cue_list_id, status, number_tenths);
+        CREATE UNIQUE INDEX idx_cues_live_number
+            ON cues (cue_list_id, number_tenths) WHERE status = 'active';
+
+        CREATE TABLE cue_executions (
+            id INTEGER PRIMARY KEY,
+            performance_id INTEGER NOT NULL REFERENCES performances (id),
+            cue_id INTEGER NOT NULL REFERENCES cues (id),
+            executed_at TEXT NOT NULL,
+            result TEXT NOT NULL DEFAULT 'go'
+                CHECK (result IN ('go', 'late', 'missed', 'held')),
+            called_by TEXT NOT NULL DEFAULT '',
+            note TEXT NOT NULL DEFAULT '',
+            UNIQUE (performance_id, cue_id)
+        );
+        CREATE INDEX idx_cue_exec_performance
+            ON cue_executions (performance_id, result);
+        CREATE INDEX idx_cue_exec_cue ON cue_executions (cue_id);
+        """,
+    ),
+    (
+        8,
+        """
+        CREATE TABLE licensors (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'estate'
+                CHECK (kind IN ('author', 'estate', 'publisher', 'agency',
+                                'composer', 'choreographer', 'designer')),
+            email TEXT NOT NULL DEFAULT '',
+            agent_name TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'inactive')),
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now'))
+        );
+
+        CREATE TABLE licences (
+            id INTEGER PRIMARY KEY,
+            production_id INTEGER NOT NULL REFERENCES productions (id),
+            licensor_id INTEGER NOT NULL REFERENCES licensors (id),
+            kind TEXT NOT NULL
+                CHECK (kind IN ('play', 'musical_book', 'music', 'lyrics',
+                                'choreography', 'design', 'translation')),
+            territory TEXT NOT NULL DEFAULT '',
+            starts_on TEXT NOT NULL,
+            ends_on TEXT NOT NULL,
+            royalty_bp INTEGER NOT NULL DEFAULT 0
+                CHECK (royalty_bp BETWEEN 0 AND 10000),
+            minimum_per_performance_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (minimum_per_performance_cents >= 0),
+            advance_cents INTEGER NOT NULL DEFAULT 0 CHECK (advance_cents >= 0),
+            max_performances INTEGER
+                CHECK (max_performances IS NULL OR max_performances >= 1),
+            exclusive INTEGER NOT NULL DEFAULT 1 CHECK (exclusive IN (0, 1)),
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'active', 'expired', 'terminated')),
+            notes TEXT NOT NULL DEFAULT '',
+            CHECK (ends_on >= starts_on)
+        );
+        CREATE INDEX idx_licences_production
+            ON licences (production_id, kind, status);
+        CREATE INDEX idx_licences_licensor ON licences (licensor_id, status);
+
+        CREATE TABLE royalty_statements (
+            id INTEGER PRIMARY KEY,
+            licence_id INTEGER NOT NULL REFERENCES licences (id),
+            period_start TEXT NOT NULL,
+            period_end TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'issued', 'paid', 'void')),
+            performances_count INTEGER NOT NULL DEFAULT 0
+                CHECK (performances_count >= 0),
+            gross_cents INTEGER NOT NULL DEFAULT 0,
+            royalty_cents INTEGER NOT NULL DEFAULT 0,
+            minimum_applied_count INTEGER NOT NULL DEFAULT 0
+                CHECK (minimum_applied_count >= 0),
+            advance_recouped_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (advance_recouped_cents >= 0),
+            amount_due_cents INTEGER NOT NULL DEFAULT 0
+                CHECK (amount_due_cents >= 0),
+            issued_on TEXT,
+            due_on TEXT,
+            CHECK (period_end >= period_start)
+        );
+        CREATE INDEX idx_statements_licence
+            ON royalty_statements (licence_id, status, period_start);
+
+        CREATE TABLE royalty_statement_lines (
+            id INTEGER PRIMARY KEY,
+            statement_id INTEGER NOT NULL REFERENCES royalty_statements (id),
+            performance_id INTEGER NOT NULL REFERENCES performances (id),
+            gross_cents INTEGER NOT NULL DEFAULT 0,
+            royalty_cents INTEGER NOT NULL DEFAULT 0,
+            minimum_applied INTEGER NOT NULL DEFAULT 0
+                CHECK (minimum_applied IN (0, 1)),
+            UNIQUE (statement_id, performance_id)
+        );
+        CREATE INDEX idx_statement_lines_statement
+            ON royalty_statement_lines (statement_id);
+
+        CREATE TABLE royalty_payments (
+            id INTEGER PRIMARY KEY,
+            statement_id INTEGER NOT NULL REFERENCES royalty_statements (id),
+            amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+            paid_on TEXT NOT NULL,
+            method TEXT NOT NULL DEFAULT 'transfer'
+                CHECK (method IN ('transfer', 'cheque', 'cash', 'card')),
+            reference TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_royalty_payments_statement
+            ON royalty_payments (statement_id);
+        """,
+    ),
+    (
+        9,
+        """
+        CREATE TABLE subscription_plans (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL
+                CHECK (kind IN ('flex_pass', 'fixed_series', 'membership')),
+            season_id INTEGER REFERENCES seasons (id),
+            price_cents INTEGER NOT NULL CHECK (price_cents >= 0),
+            credits INTEGER NOT NULL DEFAULT 0 CHECK (credits >= 0),
+            discount_bp INTEGER NOT NULL DEFAULT 0
+                CHECK (discount_bp BETWEEN 0 AND 10000),
+            max_per_performance INTEGER NOT NULL DEFAULT 0
+                CHECK (max_per_performance >= 0),
+            valid_from TEXT NOT NULL,
+            valid_to TEXT NOT NULL,
+            transferable INTEGER NOT NULL DEFAULT 0
+                CHECK (transferable IN (0, 1)),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'retired')),
+            CHECK (valid_to >= valid_from),
+            CHECK (kind = 'membership' OR credits > 0)
+        );
+        CREATE INDEX idx_plans_season ON subscription_plans (season_id, status);
+
+        CREATE TABLE subscribers (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            plan_id INTEGER NOT NULL REFERENCES subscription_plans (id),
+            name TEXT NOT NULL,
+            email TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'suspended', 'expired', 'cancelled')),
+            starts_on TEXT NOT NULL,
+            ends_on TEXT NOT NULL,
+            credits_total INTEGER NOT NULL DEFAULT 0 CHECK (credits_total >= 0),
+            credits_used INTEGER NOT NULL DEFAULT 0 CHECK (credits_used >= 0),
+            paid_cents INTEGER NOT NULL DEFAULT 0 CHECK (paid_cents >= 0),
+            renewals INTEGER NOT NULL DEFAULT 0 CHECK (renewals >= 0),
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK (ends_on >= starts_on),
+            CHECK (credits_used <= credits_total)
+        );
+        CREATE INDEX idx_subscribers_plan ON subscribers (plan_id, status);
+        CREATE INDEX idx_subscribers_email ON subscribers (email, status);
+
+        CREATE TABLE credit_redemptions (
+            id INTEGER PRIMARY KEY,
+            subscriber_id INTEGER NOT NULL REFERENCES subscribers (id),
+            performance_id INTEGER NOT NULL REFERENCES performances (id),
+            order_id INTEGER REFERENCES orders (id),
+            seats INTEGER NOT NULL CHECK (seats >= 1),
+            redeemed_at TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'redeemed'
+                CHECK (status IN ('redeemed', 'cancelled', 'attended', 'no_show')),
+            note TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_redemptions_subscriber
+            ON credit_redemptions (subscriber_id, status);
+        CREATE INDEX idx_redemptions_performance
+            ON credit_redemptions (performance_id, status);
+
+        CREATE TABLE subscription_renewals (
+            id INTEGER PRIMARY KEY,
+            subscriber_id INTEGER NOT NULL REFERENCES subscribers (id),
+            renewed_on TEXT NOT NULL,
+            previous_ends_on TEXT NOT NULL,
+            new_ends_on TEXT NOT NULL,
+            credits_added INTEGER NOT NULL DEFAULT 0 CHECK (credits_added >= 0),
+            amount_cents INTEGER NOT NULL DEFAULT 0 CHECK (amount_cents >= 0)
+        );
+        CREATE INDEX idx_renewals_subscriber
+            ON subscription_renewals (subscriber_id);
+        """,
+    ),
+    (
+        10,
+        """
+        CREATE TABLE show_reports (
+            id INTEGER PRIMARY KEY,
+            performance_id INTEGER NOT NULL UNIQUE REFERENCES performances (id),
+            filed_by_person_id INTEGER REFERENCES people (id),
+            house_open_at TEXT,
+            curtain_up_at TEXT,
+            interval_start_at TEXT,
+            interval_end_at TEXT,
+            curtain_down_at TEXT,
+            audience_count INTEGER NOT NULL DEFAULT 0
+                CHECK (audience_count >= 0),
+            latecomers INTEGER NOT NULL DEFAULT 0 CHECK (latecomers >= 0),
+            walkouts INTEGER NOT NULL DEFAULT 0 CHECK (walkouts >= 0),
+            status TEXT NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft', 'filed')),
+            summary TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            filed_at TEXT,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+            CHECK ((interval_start_at IS NULL) = (interval_end_at IS NULL)),
+            CHECK (house_open_at IS NULL OR curtain_up_at IS NULL
+                   OR house_open_at <= curtain_up_at),
+            CHECK (curtain_up_at IS NULL OR interval_start_at IS NULL
+                   OR curtain_up_at <= interval_start_at),
+            CHECK (interval_start_at IS NULL OR interval_end_at IS NULL
+                   OR interval_start_at <= interval_end_at),
+            CHECK (interval_end_at IS NULL OR curtain_down_at IS NULL
+                   OR interval_end_at <= curtain_down_at),
+            CHECK (curtain_up_at IS NULL OR curtain_down_at IS NULL
+                   OR curtain_up_at <= curtain_down_at),
+            CHECK (status = 'draft' OR filed_at IS NOT NULL)
+        );
+        CREATE INDEX idx_show_reports_status ON show_reports (status);
+
+        CREATE TABLE show_incidents (
+            id INTEGER PRIMARY KEY,
+            report_id INTEGER NOT NULL REFERENCES show_reports (id),
+            occurred_at TEXT NOT NULL,
+            category TEXT NOT NULL
+                CHECK (category IN ('technical', 'medical', 'audience',
+                                    'safety', 'performance', 'other')),
+            severity TEXT NOT NULL DEFAULT 'minor'
+                CHECK (severity IN ('minor', 'major', 'critical')),
+            description TEXT NOT NULL,
+            action_taken TEXT NOT NULL DEFAULT '',
+            resolved_at TEXT,
+            follow_up_required INTEGER NOT NULL DEFAULT 0
+                CHECK (follow_up_required IN (0, 1)),
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'resolved')),
+            CHECK (resolved_at IS NULL OR resolved_at >= occurred_at),
+            CHECK ((status = 'resolved') = (resolved_at IS NOT NULL)),
+            CHECK (severity != 'critical' OR follow_up_required = 1)
+        );
+        CREATE INDEX idx_incidents_report
+            ON show_incidents (report_id, status, severity);
+
+        CREATE TABLE performance_calls (
+            id INTEGER PRIMARY KEY,
+            performance_id INTEGER NOT NULL REFERENCES performances (id),
+            person_id INTEGER NOT NULL REFERENCES people (id),
+            call_kind TEXT NOT NULL
+                CHECK (call_kind IN ('cast', 'crew', 'foh', 'musician')),
+            call_at TEXT NOT NULL,
+            sign_in_at TEXT,
+            sign_out_at TEXT,
+            status TEXT NOT NULL DEFAULT 'expected'
+                CHECK (status IN ('expected', 'signed_in', 'late',
+                                  'absent', 'excused')),
+            note TEXT NOT NULL DEFAULT '',
+            UNIQUE (performance_id, person_id, call_kind),
+            CHECK (sign_out_at IS NULL OR sign_in_at IS NOT NULL),
+            CHECK (sign_out_at IS NULL OR sign_out_at > sign_in_at),
+            CHECK (status NOT IN ('signed_in', 'late') OR sign_in_at IS NOT NULL)
+        );
+        CREATE INDEX idx_perf_calls_performance
+            ON performance_calls (performance_id, call_kind, status);
+        CREATE INDEX idx_perf_calls_person
+            ON performance_calls (person_id, status);
+        """,
+    ),
+]

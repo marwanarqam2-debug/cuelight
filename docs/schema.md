@@ -5,12 +5,11 @@ through numbered, append-only migrations; this page is the map.
 
 ## Layout
 
-- `src/cuelight/schema_001_030.py`, `schema_031_060.py`,
-  `schema_061_090.py`, `schema_091_120.py` — the migration
-  scripts, grouped by era so
-  no single file holds the whole history. Each entry is
-  `(version, SQL script)`.
-- `src/cuelight/schema.py` — joins the era modules into the one
+- `src/cuelight/schema_001_010.py` … `schema_081_090.py` (one
+  module per ten migrations) and `schema_091_120.py` — the
+  migration scripts, grouped by decade so no single file holds
+  the whole history. Each entry is `(version, SQL script)`.
+- `src/cuelight/schema.py` — joins the decade modules into the one
   ordered `MIGRATIONS` list and exposes `SCHEMA_VERSION`.
 - `src/cuelight/db.py` — connection handling and the migration
   runner (`migrate`), re-exporting `MIGRATIONS`/`SCHEMA_VERSION`.
@@ -18,8 +17,8 @@ through numbered, append-only migrations; this page is the map.
 ## Rules
 
 - A shipped migration never changes. New schema is the next
-  numbered entry appended to the newest era module (a new era
-  module starts when the current one reaches thirty entries).
+  numbered entry appended to the newest module (a new module
+  starts every ten entries).
 - Migrations run in order, each in its own transaction, when a
   database is opened; any older database upgrades in place
   through every step. A database newer than the build is refused
