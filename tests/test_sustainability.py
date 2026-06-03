@@ -262,6 +262,7 @@ def test_meter_readings_monotonic_rollover_and_estimates(house: sqlite3.Connecti
     )
     assert baseline["consumption_units"] is None
     assert baseline["grams_co2e"] is None
+    assert baseline["emissions_status"] == "no_consumption_period"
     september = sustainability.add_reading(
         house, ACTOR, meter_code="ELEC1", read_on="2026-10-01", reading_value=11_250
     )
@@ -269,6 +270,7 @@ def test_meter_readings_monotonic_rollover_and_estimates(house: sqlite3.Connecti
     assert september["period_days"] == 30
     assert september["grams_co2e"] == 1_250 * 207
     assert september["factor_code"] == "GRID26"
+    assert september["emissions_status"] == "computed"
     with pytest.raises(ConflictError):  # period overlap / same day
         sustainability.add_reading(
             house, ACTOR, meter_code="ELEC1", read_on="2026-10-01", reading_value=11_300
@@ -314,6 +316,7 @@ def test_meter_readings_monotonic_rollover_and_estimates(house: sqlite3.Connecti
     )
     assert wrapped["consumption_units"] == 50
     assert wrapped["grams_co2e"] is None  # no gas factor registered
+    assert wrapped["emissions_status"] == "no_factor_in_force"
     with pytest.raises(ValidationError):  # beyond the dial
         sustainability.add_reading(
             house, ACTOR, meter_code="GAS1", read_on="2026-11-01", reading_value=100_000

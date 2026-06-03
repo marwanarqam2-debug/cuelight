@@ -493,6 +493,14 @@ def _reading_view(conn: sqlite3.Connection, reading_id: int) -> dict[str, Any]:
     view["units_per_day_milliunits"] = (
         int(consumption) * 1000 // int(days) if consumption is not None and days else None
     )
+    # Why grams_co2e is (or is not) present, stated explicitly rather
+    # than leaving a silent NULL for the operator to guess at.
+    if consumption is None:
+        view["emissions_status"] = "no_consumption_period"
+    elif view["factor_id"] is None:
+        view["emissions_status"] = "no_factor_in_force"
+    else:
+        view["emissions_status"] = "computed"
     return view
 
 
@@ -563,6 +571,10 @@ def add_reading(
     factor_id: int | None = None
     grams: int | None = None
     if consumption is not None:
+        # A missing factor is a legitimate state (the reading still
+        # records consumption), but it is not silent: the returned
+        # view and the audit row both carry
+        # emissions_status="no_factor_in_force" (see _reading_view).
         try:
             factor = factor_in_force(
                 conn, UTILITY_SOURCES[str(meter["utility"])], str(meter["unit"]), read.isoformat()
@@ -596,7 +608,17 @@ def add_reading(
             "sustainability.reading_add",
             "sustainability_meter_reading",
             reading_id,
-            {"meter_code": meter["code"], "consumption_units": consumption},
+            {
+                "meter_code": meter["code"],
+                "consumption_units": consumption,
+                "emissions_status": (
+                    "no_consumption_period"
+                    if consumption is None
+                    else "no_factor_in_force"
+                    if factor_id is None
+                    else "computed"
+                ),
+            },
         )
     return _reading_view(conn, reading_id)
 
