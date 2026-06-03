@@ -306,8 +306,19 @@ def _apply_all(ctx: Context, args: argparse.Namespace) -> Result:
     text = (
         f"{report['policy_code']}: applied {report['applied_count']} price(s)"
         f" across {report['performances']} performance(s),"
-        f" skipped {report['skipped']}"
+        f" skipped {report['skipped']},"
+        f" excluded {len(report['excluded_performances'])} performance(s)"
     )
+    for excluded in report["excluded_performances"]:
+        text += (
+            f"\nexcluded performance {excluded['performance_id']}:"
+            f" {excluded['reason_code']} ({excluded['reason']})"
+        )
+    for skipped in report["skipped_details"]:
+        text += (
+            f"\nskipped {skipped['ticket_class_code']}"
+            f" at performance {skipped['performance_id']}: {skipped['reason_code']}"
+        )
     if report["applied"]:
         text += "\n" + _adjustment_table(report["applied"])
     return Result(report, text)

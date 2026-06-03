@@ -812,7 +812,9 @@ def apply_policy(
     """Reprice every open performance (or one) under an active policy.
 
     Classes whose occupancy matches no rule, or whose price would not
-    change, are skipped and counted rather than failing the run.
+    change, are skipped rather than failing the run; every skip and
+    every excluded performance is reported with its reason code and
+    message in the result, so nothing is silently dropped.
     """
     policy = get_policy(conn, policy_code)
     if policy["status"] != "active":
@@ -821,6 +823,7 @@ def apply_policy(
             code="policy_not_active",
         )
     moment = _moment(now)
+    excluded: list[dict[str, Any]] = []
     if performance_id is not None:
         performances = [_performance(conn, performance_id)]
         _check_applicable(policy, performances[0], moment)
@@ -838,7 +841,15 @@ def apply_policy(
             performance = require_not_none(performance, "performance")
             try:
                 _check_applicable(policy, performance, moment)
-            except (StateError, ValidationError):
+            except (StateError, ValidationError) as exc:
+                excluded.append(
+                    {
+                        "performance_id": int(performance["id"]),
+                        "production_code": performance.get("production_code"),
+                        "reason_code": exc.code,
+                        "reason": str(exc),
+                    }
+                )
                 continue
             performances.append(performance)
     classes = rows_list(
@@ -849,7 +860,7 @@ def apply_policy(
         ).fetchall()
     )
     applied: list[dict[str, Any]] = []
-    skipped = 0
+    skipped_details: list[dict[str, Any]] = []
     with mutate(conn):
         for performance in performances:
             for ticket_class in classes:
@@ -867,13 +878,22 @@ def apply_policy(
                 except StateError as exc:
                     if exc.code not in ("no_matching_rule", "no_change"):
                         raise
-                    skipped += 1
+                    skipped_details.append(
+                        {
+                            "performance_id": int(performance["id"]),
+                            "ticket_class_code": str(ticket_class["code"]),
+                            "reason_code": exc.code,
+                            "reason": str(exc),
+                        }
+                    )
     return {
         "policy_code": policy["code"],
         "performances": len(performances),
+        "excluded_performances": excluded,
         "applied": applied,
         "applied_count": len(applied),
-        "skipped": skipped,
+        "skipped": len(skipped_details),
+        "skipped_details": skipped_details,
     }
 
 

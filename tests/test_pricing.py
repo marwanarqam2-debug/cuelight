@@ -383,6 +383,9 @@ def test_apply_all_and_yield_report(house: tuple[sqlite3.Connection, int]) -> No
     again = pricing.apply_policy(conn, ACTOR, "YIELD-OCT", now=NOW)
     assert again["applied_count"] == 0
     assert again["skipped"] == 2  # unchanged prices skipped
+    assert [d["reason_code"] for d in again["skipped_details"]] == ["no_change", "no_change"]
+    assert {d["ticket_class_code"] for d in again["skipped_details"]} == {"STANDARD"}
+    assert again["excluded_performances"] == []
     report = pricing.yield_report(conn, "HAMLET", now=NOW)
     assert report["active_policies"] == ["YIELD-OCT"]
     assert report["open_performances"] == 2
@@ -391,6 +394,14 @@ def test_apply_all_and_yield_report(house: tuple[sqlite3.Connection, int]) -> No
     assert report["remaining_uplift_cents"] == -10_000
     one = pricing.apply_policy(conn, ACTOR, "YIELD-OCT", performance_id=performance_id, now=NOW)
     assert one["performances"] == 1
+    november = add_performance(conn, "2026-11-05T19:30")
+    boxoffice.set_performance_status(conn, ACTOR, november, "on_sale")
+    whole = pricing.apply_policy(conn, ACTOR, "YIELD-OCT", now=NOW)
+    assert whole["performances"] == 2  # november excluded, with its reason stated
+    assert len(whole["excluded_performances"]) == 1
+    assert whole["excluded_performances"][0]["performance_id"] == november
+    assert whole["excluded_performances"][0]["reason_code"]
+    assert whole["excluded_performances"][0]["reason"]
     adjustments = pricing.list_adjustments(conn, policy_code="YIELD-OCT", status="applied")
     assert len(adjustments) == 2
     assert len(pricing.list_adjustments(conn, performance_id=second)) == 1
