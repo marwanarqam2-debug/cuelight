@@ -2,6 +2,26 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 1.3.0
+
+Quality round from the 1.2.0 grade findings (81.7), no schema
+change. Nothing is silently dropped any more: `pricing apply-all`
+reports every excluded performance and every skipped ticket class
+with its reason code and message (text and `--json`), and a meter
+reading states `emissions_status` (`computed`,
+`no_factor_in_force`, or `no_consumption_period`) in its view and
+audit row instead of leaving `grams_co2e` a silent NULL.
+
+Observability: new read-only `metrics` command reporting schema
+version, database size, per-table row counts, audit volume by
+action family, entity and actor, and the most recent mutation,
+for monitoring scripts to scrape as JSON.
+
+Module size: the three 30-migration schema modules (2624, 4492
+and 5750 lines) split into one module per ten migrations
+(`schema_001_010` … `schema_081_090`); the assembled migration
+list is byte-identical, verified against the pre-split list.
+
 ## 1.2.0
 
 Quality round, no schema or CLI change. Export correctness:
