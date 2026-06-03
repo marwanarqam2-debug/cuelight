@@ -151,6 +151,7 @@ file itself (see [docs/operations.md](docs/operations.md)).
 | `audit` | the append-only audit trail |
 | `init` | create/migrate the database and report its state |
 | `doctor` | database integrity, schema version and size check |
+| `metrics` | aggregate operational counts (audit volume, table rows, last mutation) |
 
 ## Documentation
 

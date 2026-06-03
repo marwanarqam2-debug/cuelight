@@ -113,7 +113,7 @@ from cuelight import (
 from cuelight.cli_common import Context, Result, add_command
 from cuelight.db import SCHEMA_VERSION, connect, default_db_path
 from cuelight.errors import CuelightError
-from cuelight.observability import configure_logging, health, log_invocation
+from cuelight.observability import configure_logging, health, log_invocation, metrics
 from cuelight.render import table
 
 
@@ -136,6 +136,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     add_command(subparsers, "init", "Create/migrate the database and report its state", _init)
     add_command(subparsers, "doctor", "Report database integrity and schema state", _health)
+    add_command(subparsers, "metrics", "Report aggregate operational counts", _metrics)
     audit_cmd = add_command(subparsers, "audit", "Show the audit trail", _audit)
     audit_cmd.add_argument("--entity")
     audit_cmd.add_argument("--entity-id", type=int)
@@ -254,6 +255,22 @@ def _health(ctx: Context, _args: argparse.Namespace) -> Result:
         f"{data['audit_rows']} audit rows, {data['database_bytes']} bytes"
     )
     return Result(data, text, exit_code=0 if data["ok"] else 1)
+
+
+def _metrics(ctx: Context, _args: argparse.Namespace) -> Result:
+    data = metrics(ctx.conn)
+    last = data["last_mutation"]
+    last_text = (
+        f"last mutation {last['action']} by {last['actor']} at {last['created_at']}"
+        if last is not None
+        else "no mutations yet"
+    )
+    text = (
+        f"metrics: schema {data['schema_version']}, {data['tables']} tables, "
+        f"{data['total_rows']} rows, {data['audit_rows']} audit rows, "
+        f"{data['database_bytes']} bytes; {last_text}"
+    )
+    return Result(data, text)
 
 
 def _audit(ctx: Context, args: argparse.Namespace) -> Result:

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sqlite3
 import sys
 import time
@@ -103,4 +104,69 @@ def health(conn: sqlite3.Connection) -> dict[str, Any]:
         "tables": tables,
         "audit_rows": audit_rows,
         "database_bytes": page_count * page_size,
+    }
+
+
+_TABLE_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
+
+
+def _counts(conn: sqlite3.Connection, sql: str) -> dict[str, int]:
+    return {str(row[0]): int(row[1]) for row in conn.execute(sql)}
+
+
+def metrics(conn: sqlite3.Connection) -> dict[str, Any]:
+    """Aggregate operational counts for scraping or a status page.
+
+    Read-only. Table names come from ``sqlite_master`` and are
+    checked against a strict identifier pattern before use, since
+    they cannot be bound as parameters.
+    """
+    table_rows: dict[str, int] = {}
+    names = [
+        str(row[0])
+        for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+            " AND name NOT LIKE 'sqlite_%' ORDER BY name"
+        )
+    ]
+    for name in names:
+        if not _TABLE_NAME.match(name):
+            continue
+        table_rows[name] = int(conn.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0])
+    last = conn.execute(
+        "SELECT actor, action, entity, entity_id, created_at FROM audit_log"
+        " ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    page_count = int(conn.execute("PRAGMA page_count").fetchone()[0])
+    page_size = int(conn.execute("PRAGMA page_size").fetchone()[0])
+    return {
+        "version": __version__,
+        "schema_version": current_version(conn),
+        "database_bytes": page_count * page_size,
+        "tables": len(names),
+        "total_rows": sum(table_rows.values()),
+        "table_rows": table_rows,
+        "audit_rows": table_rows.get("audit_log", 0),
+        "audit_by_action_family": _counts(
+            conn,
+            "SELECT substr(action, 1, instr(action || '.', '.') - 1), COUNT(*)"
+            " FROM audit_log GROUP BY 1 ORDER BY 1",
+        ),
+        "audit_by_entity": _counts(
+            conn, "SELECT entity, COUNT(*) FROM audit_log GROUP BY entity ORDER BY entity"
+        ),
+        "audit_by_actor": _counts(
+            conn, "SELECT actor, COUNT(*) FROM audit_log GROUP BY actor ORDER BY actor"
+        ),
+        "last_mutation": (
+            {
+                "actor": str(last[0]),
+                "action": str(last[1]),
+                "entity": str(last[2]),
+                "entity_id": last[3],
+                "created_at": str(last[4]),
+            }
+            if last is not None
+            else None
+        ),
     }

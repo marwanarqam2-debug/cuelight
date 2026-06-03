@@ -20,6 +20,17 @@ not, so a cron job or monitoring wrapper can alert on it:
 cuelight --db house.db doctor || echo "house database needs attention"
 ```
 
+## Metrics
+
+```bash
+cuelight --db house.db --json metrics
+```
+
+`metrics` reports aggregate operational counts for a monitoring
+script or status page: schema version, database size, per-table
+row counts, audit volume by action family, entity and actor, and
+the most recent mutation. It is read-only.
+
 ## Structured logs
 
 Add `--verbose` before the command to emit one JSON object per

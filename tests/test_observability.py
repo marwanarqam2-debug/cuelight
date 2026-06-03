@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from cuelight.db import SCHEMA_VERSION
-from cuelight.observability import health
+from cuelight.observability import health, metrics
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -68,3 +68,28 @@ def test_dockerfile_runs_the_cli_as_non_root() -> None:
     assert "USER cuelight" in dockerfile
     assert "CUELIGHT_DB=/data/cuelight.db" in dockerfile
     assert (ROOT / ".dockerignore").exists()
+
+
+def test_metrics_aggregate_audit_and_tables(conn: sqlite3.Connection) -> None:
+    from cuelight import venues
+
+    venues.add_venue(conn, "Sam Stage", code="grand", name="Grand")
+    data = metrics(conn)
+    assert data["schema_version"] == SCHEMA_VERSION
+    assert data["tables"] > 50
+    assert data["table_rows"]["venues"] == 1
+    assert data["total_rows"] == sum(data["table_rows"].values())
+    assert data["audit_rows"] >= 1
+    assert data["audit_by_actor"]["Sam Stage"] >= 1
+    assert sum(data["audit_by_entity"].values()) == data["audit_rows"]
+    assert data["last_mutation"]["actor"] == "Sam Stage"
+    assert data["database_bytes"] > 0
+
+
+def test_metrics_command_text_and_json(run, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run("metrics") == 0
+    assert "metrics: schema" in capsys.readouterr().out
+    assert run("--json", "metrics") == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["tables"] > 50
+    assert "audit_by_action_family" in data
