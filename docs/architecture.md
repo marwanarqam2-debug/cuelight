@@ -11,10 +11,13 @@ network, no runtime dependencies.
   operations. They take a `sqlite3.Connection` plus plain values,
   return plain dicts, and raise typed errors. They never parse
   arguments or print.
-- **Report modules**: the largest technical departments split their
+- **Report modules**: the largest departments split their
   read-only report/digest builders into a sibling module --
   `flying_reports.py`, `power_reports.py`, `waterfx_reports.py`,
-  `drones_reports.py`, plus `flying_readiness.py` for flying's
+  `drones_reports.py`, `grants_reports.py`, `volunteers_reports.py`,
+  `lasers_reports.py`, `animals_reports.py`, `puppetry_reports.py`,
+  `privacy_reports.py`, `sponsorship_reports.py` and
+  `festival_reports.py`, plus `flying_readiness.py` for flying's
   readiness gates. The builders aggregate the owning module's views
   and mutate nothing; they are re-exported from the owning module
   (`power.digest`, `flying.readiness`, ...) so the public API is the
@@ -25,7 +28,7 @@ network, no runtime dependencies.
   result as text or `--json` through `cli_common.Result`.
 - **Shared plumbing**: `db.py` (connection, the `mutate()`
   transaction wrapper; the append-only migrations themselves live
-  in per-era `schema_*.py` modules joined by `schema.py`), `validation.py` (boundary
+  in per-decade `schema_*.py` modules joined by `schema.py`), `validation.py` (boundary
   normalisation: codes, text, dates, money, choices), `errors.py`
   (typed errors with stable codes), `render.py` (tables and
   key/value output), `audit.py` (the append-only audit trail) and
