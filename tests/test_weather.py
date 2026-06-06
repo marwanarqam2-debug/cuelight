@@ -859,6 +859,16 @@ def test_postpone_proposals_and_accept(house: sqlite3.Connection) -> None:
         "2026-08-16T19:30",
         "2026-08-17T14:00",
     ]
+    # Rejected candidates are recorded with reasons, not silently dropped.
+    import json as _json
+
+    detail = house.execute(
+        "SELECT detail FROM audit_log WHERE action = 'weather.proposals_generate'"
+        " ORDER BY id DESC LIMIT 1"
+    ).fetchone()[0]
+    rejected_candidates = _json.loads(detail)["rejected_candidates"]
+    assert rejected_candidates
+    assert all(r["reason_code"] and r["reason"] for r in rejected_candidates)
     # Rejecting one keeps the rest open.
     rejected = weather.reject_proposal(
         house,

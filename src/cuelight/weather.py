@@ -2193,6 +2193,7 @@ def generate_proposals(
                 candidates.append(candidate)
     candidates.sort()
     chosen: list[datetime] = []
+    rejected: list[dict[str, str]] = []
     for candidate in candidates:
         if len(chosen) >= max_results:
             break
@@ -2201,6 +2202,13 @@ def generate_proposals(
             (performance["production_id"], format_datetime(candidate), performance_id),
         ).fetchone()
         if duplicate is not None:
+            rejected.append(
+                {
+                    "starts_at": format_datetime(candidate),
+                    "reason_code": "duplicate_performance",
+                    "reason": "the production already has a performance at this time",
+                }
+            )
             continue
         try:
             _check_stage_window(
@@ -2211,7 +2219,20 @@ def generate_proposals(
                 start=candidate,
                 end=candidate + duration,
             )
-        except ConflictError:
+        except ConflictError as exc:
+            # Only a genuine stage clash rejects a candidate; any
+            # other conflict is a bug and must surface, not be
+            # absorbed into the skipped list. Rejections are kept
+            # with their reasons in the audit row below.
+            if exc.code not in ("stage_double_booked", "diary_hold"):
+                raise
+            rejected.append(
+                {
+                    "starts_at": format_datetime(candidate),
+                    "reason_code": exc.code,
+                    "reason": str(exc),
+                }
+            )
             continue
         chosen.append(candidate)
     with mutate(conn):
@@ -2241,7 +2262,7 @@ def generate_proposals(
             "weather.proposals_generate",
             "performance",
             performance_id,
-            {"proposals": len(proposal_ids)},
+            {"proposals": len(proposal_ids), "rejected_candidates": rejected},
         )
     return [_proposal_view(conn, proposal_id) for proposal_id in proposal_ids]
 
