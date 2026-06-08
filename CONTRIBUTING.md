@@ -34,7 +34,10 @@ differs by version (for example coverage and filelock cap lower
 on 3.10, and exceptiongroup/tomli only appear there); a single
 3.12 lock cannot be installed with hashes on the older legs.
 `--no-emit-package pip` matches pip-compile, which never emits
-pip itself.
+pip itself. CI runs `python scripts/check_lockfiles.py`, which
+fails if any lockfile no longer pins the tools at the versions
+`requirements-dev.txt` names, so a forgotten regeneration is
+caught instead of passing silently.
 
 ## Quality gates
 
@@ -44,7 +47,8 @@ Every change must pass the same gates CI runs:
 ruff check src tests
 ruff format src tests
 mypy src
-python -m pytest -q --cov=src/cuelight --cov-fail-under=90
+python scripts/check_lockfiles.py
+python -m pytest -q --cov=src/cuelight --cov-branch --cov-fail-under=90
 pip-audit
 ```
 
