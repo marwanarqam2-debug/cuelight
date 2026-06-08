@@ -2,6 +2,27 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 1.4.0
+
+Quality round from the 1.3.0 grade findings (81.7), no schema or
+CLI change. Module size: the read-only report/digest builders of
+grants, volunteers, lasers, animals, puppetry, privacy,
+sponsorship and festival split into sibling ``*_reports.py``
+modules, re-exported from their owning module so the public API
+is unchanged (the same seam flying/power/waterfx/drones use).
+
+Nothing silently dropped: weather reschedule proposals now record
+every rejected candidate with its reason code and message in the
+audit row, and only a genuine stage clash rejects a candidate --
+any other conflict surfaces instead of being absorbed.
+
+CI/release hardening: the coverage gate now measures branch
+coverage as well as line coverage; CI runs
+``scripts/check_lockfiles.py`` so a dev-tool pin bumped without
+regenerating the hashed lockfiles fails loudly; the release
+workflow writes ``SHA256SUMS`` and a build-provenance attestation
+for the distributions it uploads.
+
 ## 1.3.0
 
 Quality round from the 1.2.0 grade findings (81.7), no schema
