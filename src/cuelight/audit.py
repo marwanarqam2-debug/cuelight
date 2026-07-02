@@ -16,6 +16,10 @@ from cuelight import records
 from cuelight.db import require_registered_actor, rows_list
 from cuelight.validation import parse_date, parse_datetime
 
+# Every operator _bound can return; the interpolation below is
+# allowlist-checked against this set before any SQL is built.
+_OPERATORS = frozenset({"<", "<=", ">="})
+
 
 def record(
     conn: sqlite3.Connection,
@@ -94,12 +98,12 @@ def list_audit(
         params.append(escaped + "%")
     if since is not None:
         operator, stamp = _bound(since, "since", upper=False)
-        records.require_identifier(operator, frozenset({"<", ">="}), "operator")
+        records.require_identifier(operator, _OPERATORS, "operator")
         clauses.append(f"created_at {operator} ?")
         params.append(stamp)
     if until is not None:
         operator, stamp = _bound(until, "until", upper=True)
-        records.require_identifier(operator, frozenset({"<", ">="}), "operator")
+        records.require_identifier(operator, _OPERATORS, "operator")
         clauses.append(f"created_at {operator} ?")
         params.append(stamp)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""

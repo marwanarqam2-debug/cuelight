@@ -133,6 +133,11 @@ def test_audit_filters_by_action_actor_and_date(conn: sqlite3.Connection) -> Non
     assert audit.list_audit(conn, since=today, until=today)
     assert audit.list_audit(conn, since="2999-01-01") == []
     assert audit.list_audit(conn, until="2000-01-01") == []
+    # Datetime bounds are inclusive at minute precision (regression:
+    # the operator allowlist once refused the "<=" upper bound).
+    assert audit.list_audit(conn, since="2000-01-01T00:00", until="2999-01-01T23:59")
+    assert audit.list_audit(conn, until="2000-01-01T00:00") == []
+    assert audit.list_audit(conn, since="2999-01-01T00:00") == []
     with pytest.raises(ValidationError):
         audit.list_audit(conn, since="not-a-date")
 
@@ -206,6 +211,7 @@ def test_data_cli_round_trip(
     assert run("data", "digest", "--as-of", "2026-10-01", "--days", "14") == 0
     assert run("audit", "--action", "data.", "--limit", "5") == 0
     assert run("audit", "--since", "2000-01-01", "--until", "2999-01-01") == 0
+    assert run("audit", "--since", "2000-01-01T00:00", "--until", "2999-01-01T23:59") == 0
     out = capsys.readouterr().out
     assert "Digest from 2022-10-01" in out
     assert run("data", "import", str(tmp_path / "nope.json")) == 2
