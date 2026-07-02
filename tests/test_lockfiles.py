@@ -30,3 +30,22 @@ def test_stale_lockfile_is_reported(tmp_path: Path) -> None:
     found = _checker().problems(tmp_path)
     assert len(found) == 3
     assert all("pytest" in problem for problem in found)
+
+
+def test_coverage_floor_flags_neglected_file(tmp_path: Path) -> None:
+    spec = importlib.util.spec_from_file_location(
+        "check_coverage_floors", ROOT / "scripts" / "check_coverage_floors.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    xml = tmp_path / "coverage.xml"
+    xml.write_text(
+        "<coverage><packages><package><classes>"
+        '<class filename="cuelight/good.py" line-rate="0.95"/>'
+        '<class filename="cuelight/neglected.py" line-rate="0.40"/>'
+        '<class filename="cuelight/__main__.py" line-rate="0.0"/>'
+        "</classes></package></packages></coverage>"
+    )
+    found = module.problems(xml)
+    assert len(found) == 1 and "neglected.py" in found[0]
