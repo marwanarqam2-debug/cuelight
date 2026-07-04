@@ -5,8 +5,9 @@ through numbered, append-only migrations; this page is the map.
 
 ## Layout
 
-- `src/cuelight/schema_001_010.py` … `schema_081_090.py` (one
-  module per ten migrations) and `schema_091_120.py` — the
+- `src/cuelight/schema_001_010.py` … `schema_086_090.py` (one
+  module per ten migrations, five where a decade grew large) and
+  `schema_091_120.py` — the
   migration scripts, grouped by decade so no single file holds
   the whole history. Each entry is `(version, SQL script)`.
 - `src/cuelight/schema.py` — joins the decade modules into the one

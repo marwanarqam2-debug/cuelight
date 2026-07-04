@@ -16,10 +16,12 @@ from cuelight import (
     schema_021_030,
     schema_031_040,
     schema_041_050,
-    schema_051_060,
+    schema_051_055,
+    schema_056_060,
     schema_061_070,
     schema_071_080,
-    schema_081_090,
+    schema_081_085,
+    schema_086_090,
     schema_091_120,
 )
 
@@ -29,10 +31,12 @@ MIGRATIONS: list[tuple[int, str]] = (
     + schema_021_030.MIGRATIONS
     + schema_031_040.MIGRATIONS
     + schema_041_050.MIGRATIONS
-    + schema_051_060.MIGRATIONS
+    + schema_051_055.MIGRATIONS
+    + schema_056_060.MIGRATIONS
     + schema_061_070.MIGRATIONS
     + schema_071_080.MIGRATIONS
-    + schema_081_090.MIGRATIONS
+    + schema_081_085.MIGRATIONS
+    + schema_086_090.MIGRATIONS
     + schema_091_120.MIGRATIONS
 )
 
