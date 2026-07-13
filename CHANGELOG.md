@@ -2,6 +2,23 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 1.5.0
+
+Quality round from the 1.4.0 grade findings (81.8), no schema
+change. Fixed a shipped bug the grade caught by reading the code:
+``audit --until`` with a datetime bound raised ``bad_identifier``
+because the operator allowlist omitted the ``<=`` that the bound
+normaliser returns; datetime bounds now work as documented, with
+regression tests at both the domain and CLI level.
+
+CI: a per-file coverage floor (``scripts/check_coverage_floors.py``,
+70% line coverage for every source file) now runs alongside the
+global 90% line+branch gate, so a neglected module cannot hide
+behind well-covered neighbours. The two largest schema decade
+modules split in half (``schema_051_055``/``056_060`` and
+``schema_081_085``/``086_090``); the assembled migration list is
+verified identical.
+
 ## 1.4.0
 
 Quality round from the 1.3.0 grade findings (81.7), no schema or
