@@ -128,10 +128,13 @@ def set_venue_status(
     retire the stages first, so performances are never stranded silently.
     """
     _choice(status, VENUE_STATUSES, "status")
-    venue = get_venue(conn, code)
-    if venue["status"] == status:
-        raise StateError(f"venue {venue['code']} is already {status}", code="no_change")
     with mutate(conn):
+        # Guard reads happen inside the write transaction, so a
+        # concurrent writer cannot change the venue between the
+        # check and the update (BEGIN IMMEDIATE serialises writers).
+        venue = get_venue(conn, code)
+        if venue["status"] == status:
+            raise StateError(f"venue {venue['code']} is already {status}", code="no_change")
         if status == "closed":
             active = conn.execute(
                 "SELECT COUNT(*) AS n FROM stages WHERE venue_id = ? AND status = 'active'",
@@ -230,15 +233,15 @@ def set_stage_status(
 ) -> dict[str, Any]:
     """Move a stage between active / maintenance / retired."""
     _choice(status, STAGE_STATUSES, "status")
-    stage = get_stage(conn, venue_code, stage_code)
-    if stage["status"] == status:
-        raise StateError(f"stage {stage['code']} is already {status}", code="no_change")
-    if stage["status"] == "retired" and status != "maintenance":
-        raise StateError(
-            "a retired stage must pass through maintenance before returning to active",
-            code="stage_retired",
-        )
     with mutate(conn):
+        stage = get_stage(conn, venue_code, stage_code)
+        if stage["status"] == status:
+            raise StateError(f"stage {stage['code']} is already {status}", code="no_change")
+        if stage["status"] == "retired" and status != "maintenance":
+            raise StateError(
+                "a retired stage must pass through maintenance before returning to active",
+                code="stage_retired",
+            )
         conn.execute("UPDATE stages SET status = ? WHERE id = ?", (status, stage["id"]))
         audit.record(
             conn,

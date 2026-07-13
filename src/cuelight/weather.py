@@ -1740,8 +1740,14 @@ def _check_stage_window(
         " pr.runtime_minutes, pr.intervals FROM performances pf"
         " JOIN productions pr ON pr.id = pf.production_id"
         " WHERE pf.stage_id = ? AND pf.id != ?"
-        " AND pf.status NOT IN ('cancelled', 'postponed') AND pf.starts_at < ?",
-        (stage_id, performance["id"], format_datetime(end)),
+        " AND pf.status NOT IN ('cancelled', 'postponed') AND pf.starts_at < ?"
+        " AND pf.starts_at > ?",
+        (
+            stage_id,
+            performance["id"],
+            format_datetime(end),
+            format_datetime(start - timedelta(days=2)),
+        ),
     ).fetchall()
     for other in rows:
         other_start = parse_datetime(str(other["starts_at"]))

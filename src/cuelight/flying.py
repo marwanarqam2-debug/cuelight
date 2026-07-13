@@ -587,14 +587,23 @@ def _plots_touching(
     if not clauses:
         return []
     where = " OR ".join(clauses)
+    # One query returning the full plot record (the _plot_record
+    # shape), not a code list re-fetched row by row.
     rows = conn.execute(
-        "SELECT DISTINCT w.code FROM flying_plots w"
-        " JOIN flying_cues c ON c.plot_id = w.id"
+        "SELECT w.*, pr.code AS production_code, pr.status AS production_status,"
+        " op.code AS operator_code, op.name AS operator_name,"
+        " rg.code AS rigger_code, rg.name AS rigger_name"
+        " FROM flying_plots w"
+        " JOIN productions pr ON pr.id = w.production_id"
+        " LEFT JOIN people op ON op.id = w.operator_person_id"
+        " LEFT JOIN people rg ON rg.id = w.rigger_person_id"
+        " WHERE w.status = 'approved' AND EXISTS ("
+        " SELECT 1 FROM flying_cues c"
         " JOIN flying_performers f ON f.id = c.performer_id"
-        f" WHERE w.status = 'approved' AND ({where}) ORDER BY w.code",
+        f" WHERE c.plot_id = w.id AND ({where})) ORDER BY w.code",
         params,
     ).fetchall()
-    return [_plot_record(conn, str(row["code"])) for row in rows]
+    return [dict(row) for row in rows]
 
 
 def _drop_plots_touching(

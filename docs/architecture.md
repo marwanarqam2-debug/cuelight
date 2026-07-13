@@ -71,7 +71,10 @@ copied into each domain or command module:
 
 - Every mutation runs in one `BEGIN IMMEDIATE` transaction together
   with its audit row, so the trail can never describe a change that
-  did not happen. The `--actor` is an accountability label, not
+  did not happen. Guard reads that a mutation depends on (status
+  checks, capacity snapshots, overlap windows) happen inside that
+  same transaction, so the state checked is the state committed
+  against; pure input validation stays outside. The `--actor` is an accountability label, not
   authentication; see `SECURITY.md` for the trust model.
 - Money is integer USD cents; percentages are basis points; rounding
   is explicit (half up) at the point of calculation.

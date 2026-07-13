@@ -143,14 +143,19 @@ def _check_stage_window(
     end: datetime,
     exclude_performance: int | None = None,
 ) -> None:
+    # A performance window is at most 24h runtime + 5 intervals
+    # (bounded at production creation), so nothing starting more
+    # than two days before the window can overlap it; the lower
+    # bound keeps this an indexed range scan, not a stage history
+    # scan filtered in Python.
     query = (
         "SELECT pf.id, pf.starts_at, pr.code AS production_code, pr.runtime_minutes,"
         " pr.intervals FROM performances pf"
         " JOIN productions pr ON pr.id = pf.production_id"
         " WHERE pf.stage_id = ? AND pf.status NOT IN ('cancelled', 'postponed')"
-        " AND pf.starts_at < ?"
+        " AND pf.starts_at < ? AND pf.starts_at > ?"
     )
-    params: list[Any] = [stage_id, format_datetime(end)]
+    params: list[Any] = [stage_id, format_datetime(end), format_datetime(start - timedelta(days=2))]
     if exclude_performance is not None:
         query += " AND pf.id != ?"
         params.append(exclude_performance)
@@ -202,32 +207,36 @@ def add_performance(
     _choice(kind, PERFORMANCE_KINDS, "kind")
     bounded_int(doors_minutes_before, "doors_minutes_before", minimum=0, maximum=24 * 60)
     start = parse_datetime(starts_at, "starts_at")
-    production = productions.get_production(conn, production_code)
-    if production["status"] in productions.FROZEN:
-        raise StateError(
-            f"production {production['code']} is {production['status']}",
-            code="production_frozen",
-        )
-    if production["status"] == "proposed":
-        raise StateError(
-            f"production {production['code']} is still proposed; approve it first",
-            code="production_not_approved",
-        )
-    if kind == "preview" and production["status"] not in ("tech", "previews", "running"):
-        raise StateError(
-            "a preview needs the production in tech, previews or running"
-            f" (it is {production['status']})",
-            code="production_not_in_tech",
-        )
-    venue = venues.get_venue(conn, venue_code)
-    if venue["status"] == "closed":
-        raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
-    stage = venues.get_stage(conn, venue_code, stage_code)
-    if stage["status"] != "active":
-        raise StateError(f"stage {stage['code']} is {stage['status']}", code="stage_not_active")
-    capacity = venues.stage_seat_count(conn, int(stage["id"]))
-    end = start + timedelta(minutes=performance_minutes(production))
     with mutate(conn):
+        # Guard reads and the capacity snapshot happen inside the
+        # write transaction (BEGIN IMMEDIATE serialises writers),
+        # so the state checked is the state the insert commits
+        # against -- no TOCTOU window between check and insert.
+        production = productions.get_production(conn, production_code)
+        if production["status"] in productions.FROZEN:
+            raise StateError(
+                f"production {production['code']} is {production['status']}",
+                code="production_frozen",
+            )
+        if production["status"] == "proposed":
+            raise StateError(
+                f"production {production['code']} is still proposed; approve it first",
+                code="production_not_approved",
+            )
+        if kind == "preview" and production["status"] not in ("tech", "previews", "running"):
+            raise StateError(
+                "a preview needs the production in tech, previews or running"
+                f" (it is {production['status']})",
+                code="production_not_in_tech",
+            )
+        venue = venues.get_venue(conn, venue_code)
+        if venue["status"] == "closed":
+            raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
+        stage = venues.get_stage(conn, venue_code, stage_code)
+        if stage["status"] != "active":
+            raise StateError(f"stage {stage['code']} is {stage['status']}", code="stage_not_active")
+        capacity = venues.stage_seat_count(conn, int(stage["id"]))
+        end = start + timedelta(minutes=performance_minutes(production))
         duplicate = conn.execute(
             "SELECT id FROM performances WHERE production_id = ? AND starts_at = ?",
             (production["id"], format_datetime(start)),
