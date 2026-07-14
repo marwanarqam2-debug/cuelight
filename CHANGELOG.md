@@ -2,6 +2,22 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 1.6.0
+
+Quality round from the 1.5.0 grade findings, no schema or CLI
+change. TOCTOU windows closed: venue/stage status changes and
+performance scheduling now read the state they guard (status,
+capacity snapshot, production/venue/stage checks) inside the
+``BEGIN IMMEDIATE`` write transaction instead of before it, and
+docs/architecture.md states the invariant. Stage-window overlap
+checks (box office and weather) bound their scan to the two days
+before the window -- a performance window is at most 24h runtime
+plus five intervals, both bounded at production creation -- so
+they are indexed range scans rather than stage-history scans
+filtered in Python. Flying's approved-plots-touching lookup
+returns full plot records from one query instead of re-fetching
+each plot by code.
+
 ## 1.5.0
 
 Quality round from the 1.4.0 grade findings (81.8), no schema
