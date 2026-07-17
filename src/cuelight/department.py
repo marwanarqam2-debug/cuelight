@@ -2,7 +2,8 @@
 
 The safety departments (flying, drones, lasers, power, water
 effects, puppetry, makeup, intimacy) each grew the same helpers:
-fetch a person and refuse them when inactive, refuse a duplicate
+fetch a joined record by code, fetch a person and refuse them
+when inactive, refuse a duplicate
 record code, mint an auto incident/damage code from a hire or
 transport code, fetch a performance, total completed maintenance
 spend per kind, classify
@@ -121,6 +122,34 @@ def performance_record(
             f"performance #{performance_id} not found", code="performance_not_found"
         )
     return dict(row)
+
+
+def fetch_record(
+    conn: sqlite3.Connection,
+    sql: str,
+    key: str | int,
+    *,
+    label: str,
+    error_code: str,
+    transform: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Fetch one joined record by code (or id), or a typed refusal.
+
+    Every technical department carried a dozen near-identical
+    ``_x_record`` fetchers differing only in their SELECT, label and
+    error code. The SELECT stays in the owning module as a literal
+    (its joins are department facts); the execute / not-found /
+    dict shape lives here once. A string ``key`` is normalised as a
+    code under ``label``; an integer key is bound as an id.
+    ``transform`` post-processes the row (asset/equipment naming).
+    """
+    bound: str | int = clean_code(key, f"{label} code") if isinstance(key, str) else key
+    row = conn.execute(sql, (bound,)).fetchone()
+    if row is None:
+        shown = key if isinstance(key, str) else f"#{key}"
+        raise NotFoundError(f"{label} {shown} not found", code=error_code)
+    view = dict(row)
+    return transform(view) if transform is not None else view
 
 
 def asset_column(columns: Mapping[str, str], asset_kind: str) -> str:

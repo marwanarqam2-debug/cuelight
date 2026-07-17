@@ -112,6 +112,7 @@ from cuelight.department import (
     auto_code,
     book_maintenance,
     certification_state,
+    fetch_record,
     maintenance_totals,
     performance_record,
     release_asset_if_idle,
@@ -240,25 +241,25 @@ def nohd_m_x10(max_power_mw: int) -> int:
 
 
 def _unit_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT * FROM laser_units WHERE code = ?",
-        (clean_code(code, "unit code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"laser unit {code} not found", code="laser_unit_not_found")
-    return dict(row)
+        code,
+        label="laser unit",
+        error_code="laser_unit_not_found",
+    )
 
 
 def _operator_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT o.*, pe.code AS person_code, pe.name AS person_name,"
         " pe.status AS person_status FROM laser_operators o"
         " JOIN people pe ON pe.id = o.person_id WHERE o.code = ?",
-        (clean_code(code, "operator code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"laser operator {code} not found", code="laser_operator_not_found")
-    return dict(row)
+        code,
+        label="laser operator",
+        error_code="laser_operator_not_found",
+    )
 
 
 def _show_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
@@ -277,97 +278,96 @@ def _show_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
 
 
 def _cue_record(conn: sqlite3.Connection, cue_id: int) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT c.*, s.code AS show_code, u.code AS unit_code,"
         " u.max_power_mw AS unit_max_power_mw, u.scan_capable AS unit_scan_capable,"
         " u.status AS unit_status FROM laser_cues c"
         " JOIN laser_shows s ON s.id = c.show_id"
         " JOIN laser_units u ON u.id = c.unit_id WHERE c.id = ?",
-        (cue_id,),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"laser cue #{cue_id} not found", code="laser_cue_not_found")
-    return _cue_view(dict(row))
+        cue_id,
+        label="laser cue",
+        error_code="laser_cue_not_found",
+        transform=_cue_view,
+    )
 
 
 def _zone_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT z.*, s.code AS show_code FROM laser_zones z"
         " JOIN laser_shows s ON s.id = z.show_id WHERE z.code = ?",
-        (clean_code(code, "zone code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"laser zone {code} not found", code="laser_zone_not_found")
-    return _zone_view(dict(row))
+        code,
+        label="laser zone",
+        error_code="laser_zone_not_found",
+        transform=_zone_view,
+    )
 
 
 def _measurement_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT m.*, s.code AS show_code, c.sequence AS cue_sequence,"
         " z.code AS zone_code, z.kind AS zone_kind FROM laser_measurements m"
         " JOIN laser_shows s ON s.id = m.show_id"
         " LEFT JOIN laser_cues c ON c.id = m.cue_id"
         " LEFT JOIN laser_zones z ON z.id = m.zone_id WHERE m.code = ?",
-        (clean_code(code, "measurement code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(
-            f"laser measurement {code} not found", code="laser_measurement_not_found"
-        )
-    return _measurement_view(dict(row))
+        code,
+        label="laser measurement",
+        error_code="laser_measurement_not_found",
+        transform=_measurement_view,
+    )
 
 
 def _check_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT k.*, s.code AS show_code, pf.starts_at AS performance_starts_at,"
         " pr.code AS production_code FROM laser_checks k"
         " JOIN laser_shows s ON s.id = k.show_id"
         " LEFT JOIN performances pf ON pf.id = k.performance_id"
         " LEFT JOIN productions pr ON pr.id = pf.production_id WHERE k.code = ?",
-        (clean_code(code, "check code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"laser check {code} not found", code="laser_check_not_found")
-    return dict(row)
+        code,
+        label="laser check",
+        error_code="laser_check_not_found",
+    )
 
 
 def _incident_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT i.*, s.code AS show_code, u.code AS unit_code"
         " FROM laser_incidents i"
         " LEFT JOIN laser_shows s ON s.id = i.show_id"
         " LEFT JOIN laser_units u ON u.id = i.unit_id WHERE i.code = ?",
-        (clean_code(code, "incident code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"laser incident {code} not found", code="laser_incident_not_found")
-    return dict(row)
+        code,
+        label="laser incident",
+        error_code="laser_incident_not_found",
+    )
 
 
 def _maintenance_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT m.*, u.code AS unit_code, u.status AS unit_status"
         " FROM laser_maintenance m JOIN laser_units u ON u.id = m.unit_id"
         " WHERE m.code = ?",
-        (clean_code(code, "maintenance code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(
-            f"laser maintenance {code} not found", code="laser_maintenance_not_found"
-        )
-    return dict(row)
+        code,
+        label="laser maintenance",
+        error_code="laser_maintenance_not_found",
+    )
 
 
 def _hire_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT h.*, u.code AS unit_code, u.status AS unit_status"
         " FROM laser_hires h JOIN laser_units u ON u.id = h.unit_id"
         " WHERE h.code = ?",
-        (clean_code(code, "hire code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"laser hire {code} not found", code="laser_hire_not_found")
-    return dict(row)
+        code,
+        label="laser hire",
+        error_code="laser_hire_not_found",
+    )
 
 
 def _refuse_retired_show(show: dict[str, Any], what: str) -> None:

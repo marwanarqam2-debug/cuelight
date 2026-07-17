@@ -137,6 +137,7 @@ from cuelight.department import (
     auto_code,
     book_maintenance,
     certification_state,
+    fetch_record,
     maintenance_totals,
     performance_record,
     release_asset_if_idle,
@@ -375,55 +376,56 @@ def _peak_simultaneous_flow(cues: list[dict[str, Any]]) -> int:
 
 
 def _tank_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT * FROM water_tanks WHERE code = ?",
-        (clean_code(code, "tank code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"water tank {code} not found", code="water_tank_not_found")
-    return dict(row)
+        code,
+        label="water tank",
+        error_code="water_tank_not_found",
+    )
 
 
 def _pump_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT p.*, t.code AS tank_code, t.status AS tank_status"
         " FROM water_pumps p JOIN water_tanks t ON t.id = p.tank_id"
         " WHERE p.code = ?",
-        (clean_code(code, "pump code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"water pump {code} not found", code="water_pump_not_found")
-    return dict(row)
+        code,
+        label="water pump",
+        error_code="water_pump_not_found",
+    )
 
 
 def _operator_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT o.*, pe.code AS person_code, pe.name AS person_name,"
         " pe.status AS person_status FROM water_operators o"
         " JOIN people pe ON pe.id = o.person_id WHERE o.code = ?",
-        (clean_code(code, "operator code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"water operator {code} not found", code="water_operator_not_found")
-    return dict(row)
+        code,
+        label="water operator",
+        error_code="water_operator_not_found",
+    )
 
 
 def _plan_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT w.*, pr.code AS production_code, pr.status AS production_status,"
         " op.code AS operator_code, op.name AS operator_name"
         " FROM water_plans w"
         " JOIN productions pr ON pr.id = w.production_id"
         " LEFT JOIN people op ON op.id = w.operator_person_id WHERE w.code = ?",
-        (clean_code(code, "plan code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"water plan {code} not found", code="water_plan_not_found")
-    return dict(row)
+        code,
+        label="water plan",
+        error_code="water_plan_not_found",
+    )
 
 
 def _rig_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT r.*, w.code AS plan_code, w.status AS plan_status,"
         " p.code AS pump_code, p.status AS pump_status,"
         " p.flow_l_min AS pump_flow_l_min,"
@@ -432,68 +434,69 @@ def _rig_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
         " JOIN water_plans w ON w.id = r.plan_id"
         " JOIN water_pumps p ON p.id = r.pump_id"
         " JOIN water_tanks t ON t.id = r.tank_id WHERE r.code = ?",
-        (clean_code(code, "rig code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"water rig {code} not found", code="water_rig_not_found")
-    return dict(row)
+        code,
+        label="water rig",
+        error_code="water_rig_not_found",
+    )
 
 
 def _cue_record(conn: sqlite3.Connection, cue_id: int) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT c.*, w.code AS plan_code, r.code AS rig_code,"
         " r.kind AS rig_kind, r.max_flow_l_min AS rig_max_flow_l_min,"
         " r.status AS rig_status, r.pump_id AS pump_id, r.tank_id AS tank_id"
         " FROM water_cues c"
         " JOIN water_plans w ON w.id = c.plan_id"
         " JOIN water_rigs r ON r.id = c.rig_id WHERE c.id = ?",
-        (cue_id,),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"water cue #{cue_id} not found", code="water_cue_not_found")
-    return _cue_view(dict(row))
+        cue_id,
+        label="water cue",
+        error_code="water_cue_not_found",
+        transform=_cue_view,
+    )
 
 
 def _quality_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT q.*, t.code AS tank_code FROM water_quality_tests q"
         " JOIN water_tanks t ON t.id = q.tank_id WHERE q.code = ?",
-        (clean_code(code, "quality test code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(
-            f"water quality test {code} not found", code="water_quality_test_not_found"
-        )
-    return _quality_view(dict(row))
+        code,
+        label="water quality test",
+        error_code="water_quality_test_not_found",
+        transform=_quality_view,
+    )
 
 
 def _dosing_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT d.*, t.code AS tank_code FROM water_dosing d"
         " JOIN water_tanks t ON t.id = d.tank_id WHERE d.code = ?",
-        (clean_code(code, "dosing code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"water dosing {code} not found", code="water_dosing_not_found")
-    return _dosing_view(dict(row))
+        code,
+        label="water dosing",
+        error_code="water_dosing_not_found",
+        transform=_dosing_view,
+    )
 
 
 def _check_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT k.*, w.code AS plan_code, pf.starts_at AS performance_starts_at,"
         " pr.code AS production_code FROM water_checks k"
         " JOIN water_plans w ON w.id = k.plan_id"
         " LEFT JOIN performances pf ON pf.id = k.performance_id"
         " LEFT JOIN productions pr ON pr.id = pf.production_id WHERE k.code = ?",
-        (clean_code(code, "check code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"water check {code} not found", code="water_check_not_found")
-    return dict(row)
+        code,
+        label="water check",
+        error_code="water_check_not_found",
+    )
 
 
 def _usage_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT u.*, w.code AS plan_code, t.code AS tank_code,"
         " pf.starts_at AS performance_starts_at, pr.code AS production_code"
         " FROM water_usage u"
@@ -501,11 +504,10 @@ def _usage_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
         " JOIN water_tanks t ON t.id = u.tank_id"
         " JOIN performances pf ON pf.id = u.performance_id"
         " JOIN productions pr ON pr.id = pf.production_id WHERE u.code = ?",
-        (clean_code(code, "usage code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"water usage {code} not found", code="water_usage_not_found")
-    return dict(row)
+        code,
+        label="water usage",
+        error_code="water_usage_not_found",
+    )
 
 
 def _asset_fields(row: dict[str, Any]) -> dict[str, Any]:

@@ -138,6 +138,7 @@ from cuelight.department import (
     asset_column,
     auto_code,
     book_maintenance,
+    fetch_record,
     maintenance_totals,
     performance_record,
     release_asset_if_idle,
@@ -364,15 +365,15 @@ def _generator_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
 
 
 def _board_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT b.*, g.code AS generator_code, g.status AS generator_status"
         " FROM power_boards b LEFT JOIN power_generators g"
         " ON g.id = b.generator_id WHERE b.code = ?",
-        (clean_code(code, "board code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"board {code} not found", code="power_board_not_found")
-    return dict(row)
+        code,
+        label="board",
+        error_code="power_board_not_found",
+    )
 
 
 def _cable_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
@@ -380,33 +381,34 @@ def _cable_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
 
 
 def _circuit_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT c.*, b.code AS board_code, b.generator_id AS generator_id,"
         " g.code AS generator_code, cb.code AS cable_code"
         " FROM power_circuits c JOIN power_boards b ON b.id = c.board_id"
         " LEFT JOIN power_generators g ON g.id = b.generator_id"
         " LEFT JOIN power_cables cb ON cb.id = c.cable_id WHERE c.code = ?",
-        (clean_code(code, "circuit code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"circuit {code} not found", code="power_circuit_not_found")
-    return dict(row)
+        code,
+        label="circuit",
+        error_code="power_circuit_not_found",
+    )
 
 
 def _plan_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT p.*, pr.code AS production_code, pr.status AS production_status"
         " FROM power_plans p JOIN productions pr ON pr.id = p.production_id"
         " WHERE p.code = ?",
-        (clean_code(code, "plan code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"power plan {code} not found", code="power_plan_not_found")
-    return dict(row)
+        code,
+        label="power plan",
+        error_code="power_plan_not_found",
+    )
 
 
 def _load_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT l.*, p.code AS plan_code, c.code AS circuit_code,"
         " c.phase AS phase, c.board_id AS board_id, b.code AS board_code,"
         " b.generator_id AS generator_id, g.code AS generator_code,"
@@ -417,11 +419,11 @@ def _load_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
         " LEFT JOIN power_generators g ON g.id = b.generator_id"
         " LEFT JOIN performances pf ON pf.id = l.performance_id"
         " WHERE l.code = ?",
-        (clean_code(code, "load code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"power load {code} not found", code="power_load_not_found")
-    return _load_view(dict(row))
+        code,
+        label="power load",
+        error_code="power_load_not_found",
+        transform=_load_view,
+    )
 
 
 def _load_view(view: dict[str, Any]) -> dict[str, Any]:
@@ -435,28 +437,30 @@ def _load_view(view: dict[str, Any]) -> dict[str, Any]:
 
 
 def _inspection_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT i.*, g.code AS generator_code, b.code AS board_code,"
         " cb.code AS cable_code FROM power_inspections i"
         " LEFT JOIN power_generators g ON g.id = i.generator_id"
         " LEFT JOIN power_boards b ON b.id = i.board_id"
         " LEFT JOIN power_cables cb ON cb.id = i.cable_id WHERE i.code = ?",
-        (clean_code(code, "inspection code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"inspection {code} not found", code="power_inspection_not_found")
-    return _equipment_view(dict(row))
+        code,
+        label="inspection",
+        error_code="power_inspection_not_found",
+        transform=_equipment_view,
+    )
 
 
 def _test_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT t.*, b.code AS board_code FROM power_tests t"
         " JOIN power_boards b ON b.id = t.board_id WHERE t.code = ?",
-        (clean_code(code, "test code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"power test {code} not found", code="power_test_not_found")
-    return _test_view(dict(row))
+        code,
+        label="power test",
+        error_code="power_test_not_found",
+        transform=_test_view,
+    )
 
 
 def _test_view(view: dict[str, Any]) -> dict[str, Any]:
@@ -489,21 +493,22 @@ def _fuel_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
 
 
 def _check_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT k.*, p.code AS plan_code, pf.starts_at AS performance_starts_at,"
         " pr.code AS production_code FROM power_checks k"
         " JOIN power_plans p ON p.id = k.plan_id"
         " LEFT JOIN performances pf ON pf.id = k.performance_id"
         " LEFT JOIN productions pr ON pr.id = pf.production_id WHERE k.code = ?",
-        (clean_code(code, "check code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"power check {code} not found", code="power_check_not_found")
-    return dict(row)
+        code,
+        label="power check",
+        error_code="power_check_not_found",
+    )
 
 
 def _incident_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT i.*, p.code AS plan_code, g.code AS generator_code,"
         " b.code AS board_code, cb.code AS cable_code"
         " FROM power_incidents i"
@@ -511,15 +516,15 @@ def _incident_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
         " LEFT JOIN power_generators g ON g.id = i.generator_id"
         " LEFT JOIN power_boards b ON b.id = i.board_id"
         " LEFT JOIN power_cables cb ON cb.id = i.cable_id WHERE i.code = ?",
-        (clean_code(code, "incident code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"power incident {code} not found", code="power_incident_not_found")
-    return dict(row)
+        code,
+        label="power incident",
+        error_code="power_incident_not_found",
+    )
 
 
 def _maintenance_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT m.*, g.code AS generator_code, g.status AS generator_status,"
         " b.code AS board_code, b.status AS board_status,"
         " cb.code AS cable_code, cb.status AS cable_status"
@@ -527,17 +532,16 @@ def _maintenance_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
         " LEFT JOIN power_generators g ON g.id = m.generator_id"
         " LEFT JOIN power_boards b ON b.id = m.board_id"
         " LEFT JOIN power_cables cb ON cb.id = m.cable_id WHERE m.code = ?",
-        (clean_code(code, "maintenance code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(
-            f"power maintenance {code} not found", code="power_maintenance_not_found"
-        )
-    return _equipment_view(dict(row))
+        code,
+        label="power maintenance",
+        error_code="power_maintenance_not_found",
+        transform=_equipment_view,
+    )
 
 
 def _hire_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT h.*, g.code AS generator_code, g.status AS generator_status,"
         " b.code AS board_code, b.status AS board_status,"
         " cb.code AS cable_code, cb.status AS cable_status"
@@ -545,11 +549,11 @@ def _hire_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
         " LEFT JOIN power_generators g ON g.id = h.generator_id"
         " LEFT JOIN power_boards b ON b.id = h.board_id"
         " LEFT JOIN power_cables cb ON cb.id = h.cable_id WHERE h.code = ?",
-        (clean_code(code, "hire code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"power hire {code} not found", code="power_hire_not_found")
-    return _equipment_view(dict(row))
+        code,
+        label="power hire",
+        error_code="power_hire_not_found",
+        transform=_equipment_view,
+    )
 
 
 def _equipment_view(view: dict[str, Any]) -> dict[str, Any]:

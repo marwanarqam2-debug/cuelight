@@ -147,6 +147,7 @@ from cuelight.department import (
     active_person,
     auto_code,
     book_maintenance,
+    fetch_record,
     maintenance_totals,
     performance_record,
     release_asset_if_idle,
@@ -293,25 +294,26 @@ def flight_hours_x10(flight_minutes: int) -> int:
 
 
 def _unit_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT * FROM drone_units WHERE code = ?",
-        (clean_code(code, "unit code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"drone unit {code} not found", code="drone_unit_not_found")
-    return dict(row)
+        code,
+        label="drone unit",
+        error_code="drone_unit_not_found",
+    )
 
 
 def _pilot_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT p.*, pe.code AS person_code, pe.name AS person_name,"
         " pe.status AS person_status FROM drone_pilots p"
         " JOIN people pe ON pe.id = p.person_id WHERE p.code = ?",
-        (clean_code(code, "pilot code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"drone pilot {code} not found", code="drone_pilot_not_found")
-    return _pilot_view(dict(row))
+        code,
+        label="drone pilot",
+        error_code="drone_pilot_not_found",
+        transform=_pilot_view,
+    )
 
 
 def _pilot_for_person(conn: sqlite3.Connection, person_id: int) -> dict[str, Any] | None:
@@ -325,41 +327,43 @@ def _pilot_for_person(conn: sqlite3.Connection, person_id: int) -> dict[str, Any
 
 
 def _show_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT s.*, pr.code AS production_code, pr.status AS production_status,"
         " pic.code AS pic_code, pic.name AS pic_name FROM drone_shows s"
         " JOIN productions pr ON pr.id = s.production_id"
         " LEFT JOIN people pic ON pic.id = s.pic_person_id WHERE s.code = ?",
-        (clean_code(code, "show code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"drone show {code} not found", code="drone_show_not_found")
-    return dict(row)
+        code,
+        label="drone show",
+        error_code="drone_show_not_found",
+    )
 
 
 def _zone_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT z.*, s.code AS show_code FROM drone_zones z"
         " JOIN drone_shows s ON s.id = z.show_id WHERE z.code = ?",
-        (clean_code(code, "zone code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"drone zone {code} not found", code="drone_zone_not_found")
-    return dict(row)
+        code,
+        label="drone zone",
+        error_code="drone_zone_not_found",
+    )
 
 
 def _battery_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT * FROM drone_batteries WHERE code = ?",
-        (clean_code(code, "battery code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"drone battery {code} not found", code="drone_battery_not_found")
-    return _battery_view(conn, dict(row))
+        code,
+        label="drone battery",
+        error_code="drone_battery_not_found",
+        transform=lambda view: _battery_view(conn, view),
+    )
 
 
 def _sortie_record(conn: sqlite3.Connection, sortie_id: int) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT t.*, s.code AS show_code, u.code AS unit_code,"
         " u.aircraft_class AS unit_class, u.max_speed_kmh AS unit_max_speed_kmh,"
         " u.max_altitude_m AS unit_max_altitude_m, u.status AS unit_status,"
@@ -371,78 +375,76 @@ def _sortie_record(conn: sqlite3.Connection, sortie_id: int) -> dict[str, Any]:
         " JOIN drone_units u ON u.id = t.unit_id"
         " JOIN drone_batteries b ON b.id = t.battery_id"
         " JOIN drone_zones z ON z.id = t.zone_id WHERE t.id = ?",
-        (sortie_id,),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"drone sortie #{sortie_id} not found", code="drone_sortie_not_found")
-    return _sortie_view(dict(row))
+        sortie_id,
+        label="drone sortie",
+        error_code="drone_sortie_not_found",
+        transform=_sortie_view,
+    )
 
 
 def _weather_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT w.*, s.code AS show_code, pf.starts_at AS performance_starts_at,"
         " pr.code AS production_code FROM drone_weather w"
         " JOIN drone_shows s ON s.id = w.show_id"
         " LEFT JOIN performances pf ON pf.id = w.performance_id"
         " LEFT JOIN productions pr ON pr.id = pf.production_id WHERE w.code = ?",
-        (clean_code(code, "weather code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"drone weather {code} not found", code="drone_weather_not_found")
-    return dict(row)
+        code,
+        label="drone weather",
+        error_code="drone_weather_not_found",
+    )
 
 
 def _check_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT k.*, s.code AS show_code, pf.starts_at AS performance_starts_at,"
         " pr.code AS production_code FROM drone_checks k"
         " JOIN drone_shows s ON s.id = k.show_id"
         " LEFT JOIN performances pf ON pf.id = k.performance_id"
         " LEFT JOIN productions pr ON pr.id = pf.production_id WHERE k.code = ?",
-        (clean_code(code, "check code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"drone check {code} not found", code="drone_check_not_found")
-    return dict(row)
+        code,
+        label="drone check",
+        error_code="drone_check_not_found",
+    )
 
 
 def _incident_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT i.*, s.code AS show_code, u.code AS unit_code"
         " FROM drone_incidents i"
         " LEFT JOIN drone_shows s ON s.id = i.show_id"
         " LEFT JOIN drone_units u ON u.id = i.unit_id WHERE i.code = ?",
-        (clean_code(code, "incident code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"drone incident {code} not found", code="drone_incident_not_found")
-    return dict(row)
+        code,
+        label="drone incident",
+        error_code="drone_incident_not_found",
+    )
 
 
 def _maintenance_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT m.*, u.code AS unit_code, u.status AS unit_status"
         " FROM drone_maintenance m JOIN drone_units u ON u.id = m.unit_id"
         " WHERE m.code = ?",
-        (clean_code(code, "maintenance code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(
-            f"drone maintenance {code} not found", code="drone_maintenance_not_found"
-        )
-    return dict(row)
+        code,
+        label="drone maintenance",
+        error_code="drone_maintenance_not_found",
+    )
 
 
 def _hire_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT h.*, u.code AS unit_code, u.status AS unit_status"
         " FROM drone_hires h JOIN drone_units u ON u.id = h.unit_id"
         " WHERE h.code = ?",
-        (clean_code(code, "hire code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"drone hire {code} not found", code="drone_hire_not_found")
-    return dict(row)
+        code,
+        label="drone hire",
+        error_code="drone_hire_not_found",
+    )
 
 
 def _refuse_retired_show(show: dict[str, Any], what: str) -> None:

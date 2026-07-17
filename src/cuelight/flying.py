@@ -168,6 +168,7 @@ from cuelight.department import (
     auto_code,
     book_maintenance,
     certification_state,
+    fetch_record,
     maintenance_totals,
     performance_record,
     release_asset_if_idle,
@@ -344,39 +345,40 @@ def life_used_bp(used: int, limit: int) -> int:
 
 
 def _system_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT * FROM flying_systems WHERE code = ?",
-        (clean_code(code, "system code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"flying system {code} not found", code="flying_system_not_found")
-    return dict(row)
+        code,
+        label="flying system",
+        error_code="flying_system_not_found",
+    )
 
 
 def _hardware_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT * FROM flying_hardware WHERE code = ?",
-        (clean_code(code, "hardware code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"flying hardware {code} not found", code="flying_hardware_not_found")
-    return dict(row)
+        code,
+        label="flying hardware",
+        error_code="flying_hardware_not_found",
+    )
 
 
 def _operator_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT o.*, pe.code AS person_code, pe.name AS person_name,"
         " pe.status AS person_status FROM flying_operators o"
         " JOIN people pe ON pe.id = o.person_id WHERE o.code = ?",
-        (clean_code(code, "operator code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"flying operator {code} not found", code="flying_operator_not_found")
-    return dict(row)
+        code,
+        label="flying operator",
+        error_code="flying_operator_not_found",
+    )
 
 
 def _plot_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT w.*, pr.code AS production_code, pr.status AS production_status,"
         " op.code AS operator_code, op.name AS operator_name,"
         " rg.code AS rigger_code, rg.name AS rigger_name"
@@ -384,15 +386,15 @@ def _plot_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
         " JOIN productions pr ON pr.id = w.production_id"
         " LEFT JOIN people op ON op.id = w.operator_person_id"
         " LEFT JOIN people rg ON rg.id = w.rigger_person_id WHERE w.code = ?",
-        (clean_code(code, "plot code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"flying plot {code} not found", code="flying_plot_not_found")
-    return dict(row)
+        code,
+        label="flying plot",
+        error_code="flying_plot_not_found",
+    )
 
 
 def _performer_record(conn: sqlite3.Connection, performer_id: int) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT f.*, w.code AS plot_code, w.status AS plot_status,"
         " pe.code AS person_code, pe.name AS person_name, pe.status AS person_status,"
         " h.code AS harness_code, h.status AS harness_status,"
@@ -402,17 +404,15 @@ def _performer_record(conn: sqlite3.Connection, performer_id: int) -> dict[str, 
         " JOIN flying_plots w ON w.id = f.plot_id"
         " JOIN people pe ON pe.id = f.person_id"
         " JOIN flying_hardware h ON h.id = f.harness_id WHERE f.id = ?",
-        (performer_id,),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(
-            f"flying performer #{performer_id} not found", code="flying_performer_not_found"
-        )
-    return dict(row)
+        performer_id,
+        label="flying performer",
+        error_code="flying_performer_not_found",
+    )
 
 
 def _cue_record(conn: sqlite3.Connection, cue_id: int) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT c.*, w.code AS plot_code, w.safety_factor_x10,"
         " s.code AS system_code, s.kind AS system_kind, s.status AS system_status,"
         " s.rated_capacity_kg_x10 AS system_rated_capacity_kg_x10,"
@@ -425,49 +425,48 @@ def _cue_record(conn: sqlite3.Connection, cue_id: int) -> dict[str, Any]:
         " JOIN flying_systems s ON s.id = c.system_id"
         " JOIN flying_performers f ON f.id = c.performer_id"
         " JOIN people pe ON pe.id = f.person_id WHERE c.id = ?",
-        (cue_id,),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"flying cue #{cue_id} not found", code="flying_cue_not_found")
-    return dict(row)
+        cue_id,
+        label="flying cue",
+        error_code="flying_cue_not_found",
+    )
 
 
 def _check_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT k.*, w.code AS plot_code FROM flying_checks k"
         " JOIN flying_plots w ON w.id = k.plot_id WHERE k.code = ?",
-        (clean_code(code, "check code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"flying check {code} not found", code="flying_check_not_found")
-    return dict(row)
+        code,
+        label="flying check",
+        error_code="flying_check_not_found",
+    )
 
 
 def _signoff_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT g.*, w.code AS plot_code, pe.code AS performer_code,"
         " pe.name AS performer_name FROM flying_signoffs g"
         " JOIN flying_plots w ON w.id = g.plot_id"
         " JOIN flying_performers f ON f.id = g.performer_id"
         " JOIN people pe ON pe.id = f.person_id WHERE g.code = ?",
-        (clean_code(code, "signoff code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"flying sign-off {code} not found", code="flying_signoff_not_found")
-    return dict(row)
+        code,
+        label="flying sign-off",
+        error_code="flying_signoff_not_found",
+    )
 
 
 def _flight_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT u.*, w.code AS plot_code, pr.code AS production_code"
         " FROM flying_flights u"
         " JOIN flying_plots w ON w.id = u.plot_id"
         " JOIN productions pr ON pr.id = w.production_id WHERE u.code = ?",
-        (clean_code(code, "flight code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"flying flight {code} not found", code="flying_flight_not_found")
-    return dict(row)
+        code,
+        label="flying flight",
+        error_code="flying_flight_not_found",
+    )
 
 
 def _asset_fields(row: dict[str, Any]) -> dict[str, Any]:
@@ -479,45 +478,46 @@ def _asset_fields(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def _incident_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT i.*, w.code AS plot_code, s.code AS system_code,"
         " h.code AS hardware_code FROM flying_incidents i"
         " LEFT JOIN flying_plots w ON w.id = i.plot_id"
         " LEFT JOIN flying_systems s ON s.id = i.system_id"
         " LEFT JOIN flying_hardware h ON h.id = i.hardware_id WHERE i.code = ?",
-        (clean_code(code, "incident code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"flying incident {code} not found", code="flying_incident_not_found")
-    return _asset_fields(dict(row))
+        code,
+        label="flying incident",
+        error_code="flying_incident_not_found",
+        transform=_asset_fields,
+    )
 
 
 def _maintenance_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT m.*, s.code AS system_code, h.code AS hardware_code"
         " FROM flying_maintenance m"
         " LEFT JOIN flying_systems s ON s.id = m.system_id"
         " LEFT JOIN flying_hardware h ON h.id = m.hardware_id WHERE m.code = ?",
-        (clean_code(code, "maintenance code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(
-            f"flying maintenance {code} not found", code="flying_maintenance_not_found"
-        )
-    return _asset_fields(dict(row))
+        code,
+        label="flying maintenance",
+        error_code="flying_maintenance_not_found",
+        transform=_asset_fields,
+    )
 
 
 def _hire_record(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
-    row = conn.execute(
+    return fetch_record(
+        conn,
         "SELECT y.*, s.code AS system_code, h.code AS hardware_code"
         " FROM flying_hires y"
         " LEFT JOIN flying_systems s ON s.id = y.system_id"
         " LEFT JOIN flying_hardware h ON h.id = y.hardware_id WHERE y.code = ?",
-        (clean_code(code, "hire code"),),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"flying hire {code} not found", code="flying_hire_not_found")
-    return _asset_fields(dict(row))
+        code,
+        label="flying hire",
+        error_code="flying_hire_not_found",
+        transform=_asset_fields,
+    )
 
 
 def _asset_record(conn: sqlite3.Connection, asset_kind: str, code: str) -> dict[str, Any]:
