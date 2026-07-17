@@ -2,6 +2,17 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 1.7.0
+
+Quality round, no schema or CLI change. The technical
+departments' near-identical ``_x_record`` fetchers (52 of them
+across flying, power, waterfx, drones and lasers) now share
+``department.fetch_record``: each module keeps its SELECT literal,
+label and error code as department facts, and the execute /
+code-normalisation / not-found / row-shape logic lives once.
+Behaviour, error codes and row shapes are unchanged; the
+department test suites cover the refactor.
+
 ## 1.6.0
 
 Quality round from the 1.5.0 grade findings, no schema or CLI
