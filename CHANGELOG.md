@@ -2,6 +2,18 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 1.8.0
+
+Hardening: concurrency and upgrade tests against a real database
+file. Two connections racing one status change or one duplicate
+code commit exactly once, with the loser refused by the guard
+reads inside the write transaction and no audit row written for
+the refused attempt; a second writer blocks on the write lock and
+commits cleanly after. An old-schema database carrying venue and
+audit rows upgrades in place through every later migration with
+its data intact and remains fully usable, and upgrades from the
+earliest schema eras are covered too.
+
 ## 1.7.0
 
 Quality round, no schema or CLI change. The technical
