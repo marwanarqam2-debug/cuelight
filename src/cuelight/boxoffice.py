@@ -300,17 +300,18 @@ def set_performance_status(
     curtain time to have passed.
     """
     _choice(status, PERFORMANCE_STATUSES, "status")
-    performance = _performance_view(conn, performance_id)
-    allowed = PERFORMANCE_TRANSITIONS[str(performance["status"])]
-    if status not in allowed:
-        raise StateError(
-            f"performance #{performance_id} cannot move from {performance['status']}"
-            f" to {status}" + (f" (allowed: {', '.join(allowed)})" if allowed else " (terminal)"),
-            code="bad_transition",
-        )
-    moment = _moment(now)
-    refunded_total = 0
     with mutate(conn):
+        performance = _performance_view(conn, performance_id)
+        allowed = PERFORMANCE_TRANSITIONS[str(performance["status"])]
+        if status not in allowed:
+            raise StateError(
+                f"performance #{performance_id} cannot move from {performance['status']}"
+                f" to {status}"
+                + (f" (allowed: {', '.join(allowed)})" if allowed else " (terminal)"),
+                code="bad_transition",
+            )
+        moment = _moment(now)
+        refunded_total = 0
         if status == "on_sale":
             classes = conn.execute(
                 "SELECT COUNT(*) AS n FROM ticket_classes WHERE production_id = ?"
@@ -409,18 +410,21 @@ def reschedule_performance(
     Tickets and holds travel with it. A postponed performance returns
     to on sale if it has sold tickets, otherwise to scheduled.
     """
-    performance = _performance_view(conn, performance_id)
-    if performance["status"] not in ("scheduled", "on_sale", "postponed"):
-        raise StateError(
-            f"performance #{performance_id} is {performance['status']} and cannot move",
-            code="performance_final",
-        )
-    start = parse_datetime(starts_at, "starts_at")
-    if format_datetime(start) == performance["starts_at"] and performance["status"] != "postponed":
-        raise StateError(f"performance #{performance_id} already starts then", code="no_change")
-    end = start + timedelta(minutes=performance_minutes(performance))
-    new_status = str(performance["status"])
     with mutate(conn):
+        performance = _performance_view(conn, performance_id)
+        if performance["status"] not in ("scheduled", "on_sale", "postponed"):
+            raise StateError(
+                f"performance #{performance_id} is {performance['status']} and cannot move",
+                code="performance_final",
+            )
+        start = parse_datetime(starts_at, "starts_at")
+        if (
+            format_datetime(start) == performance["starts_at"]
+            and performance["status"] != "postponed"
+        ):
+            raise StateError(f"performance #{performance_id} already starts then", code="no_change")
+        end = start + timedelta(minutes=performance_minutes(performance))
+        new_status = str(performance["status"])
         duplicate = conn.execute(
             "SELECT id FROM performances WHERE production_id = ? AND starts_at = ? AND id != ?",
             (performance["production_id"], format_datetime(start), performance_id),
@@ -524,22 +528,22 @@ def add_ticket_class(
     """Price one ticket class for a production, optionally per section."""
     bounded_int(price_cents, "price", minimum=0, maximum=100_000_000)
     bounded_int(max_per_order, "max_per_order", minimum=0, maximum=10_000)
-    production = productions.get_production(conn, production_code)
-    if production["status"] in productions.FROZEN:
-        raise StateError(
-            f"production {production['code']} is {production['status']}",
-            code="production_frozen",
-        )
-    class_code = clean_code(code, "ticket class code")
-    section_id: int | None = None
-    if section_code is not None:
-        if not venue_code or not stage_code:
-            raise ValidationError(
-                "a section restriction needs the venue and stage too",
-                code="section_scope",
-            )
-        section_id = int(venues.get_section(conn, venue_code, stage_code, section_code)["id"])
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        if production["status"] in productions.FROZEN:
+            raise StateError(
+                f"production {production['code']} is {production['status']}",
+                code="production_frozen",
+            )
+        class_code = clean_code(code, "ticket class code")
+        section_id: int | None = None
+        if section_code is not None:
+            if not venue_code or not stage_code:
+                raise ValidationError(
+                    "a section restriction needs the venue and stage too",
+                    code="section_scope",
+                )
+            section_id = int(venues.get_section(conn, venue_code, stage_code, section_code)["id"])
         existing = conn.execute(
             "SELECT id FROM ticket_classes WHERE production_id = ? AND code = ?",
             (production["id"], class_code),
@@ -598,12 +602,12 @@ def set_ticket_class_status(
 ) -> dict[str, Any]:
     """Retire or reactivate a ticket class; sold tickets keep their price."""
     _choice(status, ("active", "retired"), "status")
-    ticket_class = get_ticket_class(conn, production_code, code)
-    if ticket_class["status"] == status:
-        raise StateError(
-            f"ticket class {ticket_class['code']} is already {status}", code="no_change"
-        )
     with mutate(conn):
+        ticket_class = get_ticket_class(conn, production_code, code)
+        if ticket_class["status"] == status:
+            raise StateError(
+                f"ticket class {ticket_class['code']} is already {status}", code="no_change"
+            )
         conn.execute(
             "UPDATE ticket_classes SET status = ? WHERE id = ?", (status, ticket_class["id"])
         )
@@ -623,12 +627,12 @@ def set_ticket_class_price(
 ) -> dict[str, Any]:
     """Reprice a class; tickets already sold keep their snapshot price."""
     bounded_int(price_cents, "price", minimum=0, maximum=100_000_000)
-    ticket_class = get_ticket_class(conn, production_code, code)
-    if int(ticket_class["price_cents"]) == price_cents:
-        raise StateError(
-            f"ticket class {ticket_class['code']} already costs that", code="no_change"
-        )
     with mutate(conn):
+        ticket_class = get_ticket_class(conn, production_code, code)
+        if int(ticket_class["price_cents"]) == price_cents:
+            raise StateError(
+                f"ticket class {ticket_class['code']} already costs that", code="no_change"
+            )
         conn.execute(
             "UPDATE ticket_classes SET price_cents = ? WHERE id = ?",
             (price_cents, ticket_class["id"]),
@@ -918,77 +922,87 @@ def _create_order(
 ) -> dict[str, Any]:
     _choice(channel, ORDER_CHANNELS, "channel")
     bounded_int(fee_cents, "fee", minimum=0, maximum=100_000_000)
-    performance = _performance_view(conn, performance_id)
-    if performance["status"] != "on_sale":
-        raise StateError(
-            f"performance #{performance_id} is {performance['status']}, not on sale",
-            code="not_on_sale",
-        )
-    moment = _moment(now)
-    if moment >= parse_datetime(str(performance["starts_at"])):
-        raise StateError(
-            f"performance #{performance_id} has already started", code="already_started"
-        )
-    ticket_class = get_ticket_class(conn, str(performance["production_code"]), ticket_class_code)
-    if ticket_class["status"] != "active":
-        raise StateError(
-            f"ticket class {ticket_class['code']} is retired", code="ticket_class_retired"
-        )
-    if channel == "group":
-        if not group_name.strip():
-            raise ValidationError("a group order needs a group name", code="group_name_required")
-        if len(seat_refs) < 10:
-            raise ValidationError("a group order needs at least 10 seats", code="group_too_small")
-    priced = pricing.effective_price(conn, performance_id, int(ticket_class["id"]))
-    if channel == "comp" and priced["effective_price_cents"] != 0:
-        raise ValidationError(
-            "comp orders need a zero-price ticket class", code="comp_needs_free_class"
-        )
-    max_per_order = int(ticket_class["max_per_order"])
-    if max_per_order and len(seat_refs) > max_per_order:
-        raise ValidationError(
-            f"ticket class {ticket_class['code']} allows at most {max_per_order} per order",
-            code="over_max_per_order",
-        )
-    seats = _resolve_seats(conn, performance, seat_refs)
-    if ticket_class["section_id"] is not None:
-        wrong = [s for s in seats if int(s["section_id"]) != int(ticket_class["section_id"])]
-        if wrong:
-            raise ValidationError(
-                f"ticket class {ticket_class['code']} is restricted to section"
-                f" {ticket_class['section_code']}",
-                code="wrong_section",
-            )
-    if any(s["accessible"] for s in seats) and not accessible_confirmed:
-        raise ValidationError(
-            "accessible seats need confirmation the buyer requires one",
-            code="accessible_unconfirmed",
-        )
-    if any(s["companion"] for s in seats) and not any(s["accessible"] for s in seats):
-        raise ValidationError(
-            "a companion seat needs an accessible seat in the same order",
-            code="companion_without_accessible",
-        )
-    if any(s["restricted_view"] for s in seats) and not restricted_ack:
-        raise ValidationError(
-            "restricted-view seats need explicit acknowledgement",
-            code="restricted_unacknowledged",
-        )
-    email = clean_email(buyer_email, "buyer_email") if buyer_email else ""
-    discount_bp = group_discount_bp(len(seats)) if channel == "group" else 0
-    # Dynamic pricing: an applied policy snapshot prices the sale;
-    # otherwise the ticket-class price stands.
-    price = int(priced["effective_price_cents"])
-    per_ticket_discount = apply_bp(price, discount_bp)
-    subtotal = price * len(seats)
-    discount = per_ticket_discount * len(seats)
-    total = subtotal - discount + fee_cents
-    expires = (
-        format_datetime(moment + timedelta(minutes=hold_minutes))
-        if hold_minutes is not None
-        else None
-    )
     with mutate(conn):
+        # Every guard read (performance, ticket class, pricing,
+        # seats) happens inside the write transaction, so the
+        # state checked is the state the order commits against;
+        # only pure input validation above stays outside.
+        performance = _performance_view(conn, performance_id)
+        if performance["status"] != "on_sale":
+            raise StateError(
+                f"performance #{performance_id} is {performance['status']}, not on sale",
+                code="not_on_sale",
+            )
+        moment = _moment(now)
+        if moment >= parse_datetime(str(performance["starts_at"])):
+            raise StateError(
+                f"performance #{performance_id} has already started", code="already_started"
+            )
+        ticket_class = get_ticket_class(
+            conn, str(performance["production_code"]), ticket_class_code
+        )
+        if ticket_class["status"] != "active":
+            raise StateError(
+                f"ticket class {ticket_class['code']} is retired", code="ticket_class_retired"
+            )
+        if channel == "group":
+            if not group_name.strip():
+                raise ValidationError(
+                    "a group order needs a group name", code="group_name_required"
+                )
+            if len(seat_refs) < 10:
+                raise ValidationError(
+                    "a group order needs at least 10 seats", code="group_too_small"
+                )
+        priced = pricing.effective_price(conn, performance_id, int(ticket_class["id"]))
+        if channel == "comp" and priced["effective_price_cents"] != 0:
+            raise ValidationError(
+                "comp orders need a zero-price ticket class", code="comp_needs_free_class"
+            )
+        max_per_order = int(ticket_class["max_per_order"])
+        if max_per_order and len(seat_refs) > max_per_order:
+            raise ValidationError(
+                f"ticket class {ticket_class['code']} allows at most {max_per_order} per order",
+                code="over_max_per_order",
+            )
+        seats = _resolve_seats(conn, performance, seat_refs)
+        if ticket_class["section_id"] is not None:
+            wrong = [s for s in seats if int(s["section_id"]) != int(ticket_class["section_id"])]
+            if wrong:
+                raise ValidationError(
+                    f"ticket class {ticket_class['code']} is restricted to section"
+                    f" {ticket_class['section_code']}",
+                    code="wrong_section",
+                )
+        if any(s["accessible"] for s in seats) and not accessible_confirmed:
+            raise ValidationError(
+                "accessible seats need confirmation the buyer requires one",
+                code="accessible_unconfirmed",
+            )
+        if any(s["companion"] for s in seats) and not any(s["accessible"] for s in seats):
+            raise ValidationError(
+                "a companion seat needs an accessible seat in the same order",
+                code="companion_without_accessible",
+            )
+        if any(s["restricted_view"] for s in seats) and not restricted_ack:
+            raise ValidationError(
+                "restricted-view seats need explicit acknowledgement",
+                code="restricted_unacknowledged",
+            )
+        email = clean_email(buyer_email, "buyer_email") if buyer_email else ""
+        discount_bp = group_discount_bp(len(seats)) if channel == "group" else 0
+        # Dynamic pricing: an applied policy snapshot prices the sale;
+        # otherwise the ticket-class price stands.
+        price = int(priced["effective_price_cents"])
+        per_ticket_discount = apply_bp(price, discount_bp)
+        subtotal = price * len(seats)
+        discount = per_ticket_discount * len(seats)
+        total = subtotal - discount + fee_cents
+        expires = (
+            format_datetime(moment + timedelta(minutes=hold_minutes))
+            if hold_minutes is not None
+            else None
+        )
         _expire_holds(conn, moment, performance_id)
         for seat in seats:
             taken = conn.execute(
@@ -1131,13 +1145,13 @@ def confirm_hold(
     conn: sqlite3.Connection, actor: str, order_id: int, *, now: str | None = None
 ) -> dict[str, Any]:
     """Convert an open hold order into a completed sale."""
-    order = _order_view(conn, order_id)
-    if order["status"] != "open":
-        raise StateError(
-            f"order #{order_id} is {order['status']}, not an open hold", code="not_open"
-        )
-    moment = _moment(now)
     with mutate(conn):
+        order = _order_view(conn, order_id)
+        if order["status"] != "open":
+            raise StateError(
+                f"order #{order_id} is {order['status']}, not an open hold", code="not_open"
+            )
+        moment = _moment(now)
         _expire_holds(conn, moment, int(order["performance_id"]))
         held = conn.execute(
             "SELECT COUNT(*) AS n FROM tickets WHERE order_id = ? AND status = 'held'",
@@ -1166,12 +1180,12 @@ def confirm_hold(
 
 def release_hold(conn: sqlite3.Connection, actor: str, order_id: int) -> dict[str, Any]:
     """Release an open hold, freeing its seats immediately."""
-    order = _order_view(conn, order_id)
-    if order["status"] != "open":
-        raise StateError(
-            f"order #{order_id} is {order['status']}, not an open hold", code="not_open"
-        )
     with mutate(conn):
+        order = _order_view(conn, order_id)
+        if order["status"] != "open":
+            raise StateError(
+                f"order #{order_id} is {order['status']}, not an open hold", code="not_open"
+            )
         conn.execute(
             "UPDATE tickets SET status = 'void' WHERE order_id = ? AND status = 'held'",
             (order_id,),
@@ -1206,37 +1220,37 @@ def refund(
     """
     if override_bp is not None:
         bounded_int(override_bp, "override_bp", minimum=0, maximum=10_000)
-    order = _order_view(conn, order_id)
-    if order["status"] not in ("completed", "partially_refunded"):
-        raise StateError(
-            f"order #{order_id} is {order['status']}; nothing to refund", code="not_refundable"
-        )
-    performance = _performance_view(conn, int(order["performance_id"]))
-    moment = _moment(now)
-    curtain = parse_datetime(str(performance["starts_at"]))
-    hours = (curtain - moment).total_seconds() / 3600
-    bp = override_bp if override_bp is not None else refund_policy_bp(hours)
-    if bp == 0:
-        raise StateError(
-            "inside 24 hours of curtain the policy refunds nothing;"
-            " pass an override rate for a manager decision",
-            code="refund_window_closed",
-        )
-    sold = [t for t in order["tickets"] if t["status"] == "sold"]
-    if ticket_ids:
-        wanted = set(ticket_ids)
-        chosen = [t for t in sold if int(t["id"]) in wanted]
-        if len(chosen) != len(wanted):
-            raise NotFoundError(
-                "some ticket ids are not sold tickets of this order",
-                code="ticket_not_found",
-            )
-    else:
-        chosen = sold
-    if not chosen:
-        raise StateError(f"order #{order_id} has no sold tickets left", code="not_refundable")
-    refunded = 0
     with mutate(conn):
+        order = _order_view(conn, order_id)
+        if order["status"] not in ("completed", "partially_refunded"):
+            raise StateError(
+                f"order #{order_id} is {order['status']}; nothing to refund", code="not_refundable"
+            )
+        performance = _performance_view(conn, int(order["performance_id"]))
+        moment = _moment(now)
+        curtain = parse_datetime(str(performance["starts_at"]))
+        hours = (curtain - moment).total_seconds() / 3600
+        bp = override_bp if override_bp is not None else refund_policy_bp(hours)
+        if bp == 0:
+            raise StateError(
+                "inside 24 hours of curtain the policy refunds nothing;"
+                " pass an override rate for a manager decision",
+                code="refund_window_closed",
+            )
+        sold = [t for t in order["tickets"] if t["status"] == "sold"]
+        if ticket_ids:
+            wanted = set(ticket_ids)
+            chosen = [t for t in sold if int(t["id"]) in wanted]
+            if len(chosen) != len(wanted):
+                raise NotFoundError(
+                    "some ticket ids are not sold tickets of this order",
+                    code="ticket_not_found",
+                )
+        else:
+            chosen = sold
+        if not chosen:
+            raise StateError(f"order #{order_id} has no sold tickets left", code="not_refundable")
+        refunded = 0
         for ticket in chosen:
             paid = int(ticket["price_cents"]) - int(ticket["discount_cents"])
             amount = apply_bp(paid, bp)
@@ -1284,59 +1298,59 @@ def exchange(
     discount re-applied; ``balance_cents`` is positive when the buyer
     owes the difference and negative when a refund is due.
     """
-    order = _order_view(conn, order_id)
-    if order["status"] not in ("completed", "partially_refunded"):
-        raise StateError(
-            f"order #{order_id} is {order['status']}; only sold orders exchange",
-            code="not_exchangeable",
-        )
-    sold = [t for t in order["tickets"] if t["status"] == "sold"]
-    if not sold:
-        raise StateError(f"order #{order_id} has no sold tickets left", code="not_exchangeable")
-    source = _performance_view(conn, int(order["performance_id"]))
-    target = _performance_view(conn, to_performance_id)
-    if target["production_id"] != source["production_id"]:
-        raise ValidationError(
-            "exchanges stay within the same production", code="exchange_other_production"
-        )
-    if to_performance_id == int(order["performance_id"]):
-        raise ValidationError("the target is the same performance", code="exchange_same")
-    if target["status"] != "on_sale":
-        raise StateError(
-            f"performance #{to_performance_id} is {target['status']}, not on sale",
-            code="not_on_sale",
-        )
-    moment = _moment(now)
-    if moment >= parse_datetime(str(source["starts_at"])):
-        raise StateError("the original performance has already started", code="already_started")
-    if moment >= parse_datetime(str(target["starts_at"])):
-        raise StateError("the target performance has already started", code="already_started")
-    refs = seat_refs or tuple(f"{t['section_code']}:{t['seat_label']}" for t in sold)
-    if len(refs) != len(sold):
-        raise ValidationError(
-            f"exchange needs {len(sold)} seats, got {len(refs)}", code="exchange_seat_count"
-        )
-    seats = _resolve_seats(conn, target, refs)
-    class_ids = {int(t["ticket_class_id"]) for t in sold}
-    if len(class_ids) != 1:
-        raise StateError("mixed-class orders cannot exchange as one", code="mixed_classes")
-    ticket_class = get_ticket_class(
-        conn, str(target["production_code"]), str(sold[0]["ticket_class_code"])
-    )
-    # The target performance's effective (possibly dynamic) price.
-    price = int(
-        pricing.effective_price(conn, to_performance_id, int(ticket_class["id"]))[
-            "effective_price_cents"
-        ]
-    )
-    discount_bp = group_discount_bp(len(seats)) if order["channel"] == "group" else 0
-    per_ticket_discount = apply_bp(price, discount_bp)
-    subtotal = price * len(seats)
-    discount = per_ticket_discount * len(seats)
-    new_total = subtotal - discount + int(order["fee_cents"])
-    paid_before = int(order["total_cents"]) - int(order["refunded_cents"])
-    balance = new_total - paid_before
     with mutate(conn):
+        order = _order_view(conn, order_id)
+        if order["status"] not in ("completed", "partially_refunded"):
+            raise StateError(
+                f"order #{order_id} is {order['status']}; only sold orders exchange",
+                code="not_exchangeable",
+            )
+        sold = [t for t in order["tickets"] if t["status"] == "sold"]
+        if not sold:
+            raise StateError(f"order #{order_id} has no sold tickets left", code="not_exchangeable")
+        source = _performance_view(conn, int(order["performance_id"]))
+        target = _performance_view(conn, to_performance_id)
+        if target["production_id"] != source["production_id"]:
+            raise ValidationError(
+                "exchanges stay within the same production", code="exchange_other_production"
+            )
+        if to_performance_id == int(order["performance_id"]):
+            raise ValidationError("the target is the same performance", code="exchange_same")
+        if target["status"] != "on_sale":
+            raise StateError(
+                f"performance #{to_performance_id} is {target['status']}, not on sale",
+                code="not_on_sale",
+            )
+        moment = _moment(now)
+        if moment >= parse_datetime(str(source["starts_at"])):
+            raise StateError("the original performance has already started", code="already_started")
+        if moment >= parse_datetime(str(target["starts_at"])):
+            raise StateError("the target performance has already started", code="already_started")
+        refs = seat_refs or tuple(f"{t['section_code']}:{t['seat_label']}" for t in sold)
+        if len(refs) != len(sold):
+            raise ValidationError(
+                f"exchange needs {len(sold)} seats, got {len(refs)}", code="exchange_seat_count"
+            )
+        seats = _resolve_seats(conn, target, refs)
+        class_ids = {int(t["ticket_class_id"]) for t in sold}
+        if len(class_ids) != 1:
+            raise StateError("mixed-class orders cannot exchange as one", code="mixed_classes")
+        ticket_class = get_ticket_class(
+            conn, str(target["production_code"]), str(sold[0]["ticket_class_code"])
+        )
+        # The target performance's effective (possibly dynamic) price.
+        price = int(
+            pricing.effective_price(conn, to_performance_id, int(ticket_class["id"]))[
+                "effective_price_cents"
+            ]
+        )
+        discount_bp = group_discount_bp(len(seats)) if order["channel"] == "group" else 0
+        per_ticket_discount = apply_bp(price, discount_bp)
+        subtotal = price * len(seats)
+        discount = per_ticket_discount * len(seats)
+        new_total = subtotal - discount + int(order["fee_cents"])
+        paid_before = int(order["total_cents"]) - int(order["refunded_cents"])
+        balance = new_total - paid_before
         _expire_holds(conn, moment, to_performance_id)
         for seat in seats:
             taken = conn.execute(

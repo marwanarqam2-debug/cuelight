@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from cuelight import venues
+from cuelight import boxoffice, productions, venues
 from cuelight.db import MIGRATIONS, SCHEMA_VERSION, connect, current_version, mutate
 from cuelight.errors import ConflictError, StateError
 from tests.conftest import ACTOR
@@ -166,3 +166,102 @@ def test_upgrade_from_any_era(tmp_path: Path, version: int) -> None:
     assert current_version(conn) == SCHEMA_VERSION
     assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     conn.close()
+
+
+def _audit_count(conn: sqlite3.Connection, action: str) -> int:
+    return int(
+        conn.execute("SELECT COUNT(*) FROM audit_log WHERE action = ?", (action,)).fetchone()[0]
+    )
+
+
+def test_add_stage_refuses_venue_closed_by_other_connection(tmp_path: Path) -> None:
+    """The closed check reads inside the transaction, not before it."""
+    db = tmp_path / "house.db"
+    first = connect(db)
+    venues.add_venue(first, ACTOR, code="grand", name="Grand Theatre")
+    assert venues.get_venue(first, "GRAND")["status"] == "open"
+    other = connect(db)
+    venues.set_venue_status(other, ACTOR, "GRAND", "closed")
+    other.close()
+    with pytest.raises(StateError) as exc:
+        venues.add_stage(first, ACTOR, venue_code="GRAND", code="main", name="Main House")
+    assert exc.value.code == "venue_closed"
+    assert _audit_count(first, "stage.add") == 0
+    first.close()
+
+
+def test_add_seat_row_refuses_stage_retired_by_other_connection(tmp_path: Path) -> None:
+    db = tmp_path / "house.db"
+    _house(db)
+    first = connect(db)
+    venues.add_section(
+        first, ACTOR, venue_code="GRAND", stage_code="MAIN", code="stalls", name="Stalls"
+    )
+    assert venues.get_stage(first, "GRAND", "MAIN")["status"] == "active"
+    other = connect(db)
+    venues.set_stage_status(other, ACTOR, "GRAND", "MAIN", "retired")
+    other.close()
+    with pytest.raises(StateError) as exc:
+        venues.add_seat_row(
+            first,
+            ACTOR,
+            venue_code="GRAND",
+            stage_code="MAIN",
+            section_code="STALLS",
+            row_label="A",
+            seats=10,
+        )
+    assert exc.value.code == "stage_retired"
+    assert _audit_count(first, "seats.add_row") == 0
+    first.close()
+
+
+def test_sell_refuses_performance_taken_off_sale_by_other_connection(tmp_path: Path) -> None:
+    db = tmp_path / "house.db"
+    first = connect(db)
+    venues.add_venue(first, ACTOR, code="grand", name="Grand Theatre")
+    venues.add_stage(first, ACTOR, venue_code="GRAND", code="main", name="Main House")
+    venues.add_section(
+        first, ACTOR, venue_code="GRAND", stage_code="MAIN", code="stalls", name="Stalls"
+    )
+    venues.add_seat_row(
+        first,
+        ACTOR,
+        venue_code="GRAND",
+        stage_code="MAIN",
+        section_code="STALLS",
+        row_label="A",
+        seats=10,
+    )
+    productions.add_production(first, ACTOR, code="hamlet", title="Hamlet", runtime_minutes=120)
+    productions.set_production_status(first, ACTOR, "HAMLET", "approved")
+    boxoffice.add_ticket_class(
+        first, ACTOR, production_code="HAMLET", code="standard", name="Standard", price_cents=5_000
+    )
+    performance = boxoffice.add_performance(
+        first,
+        ACTOR,
+        production_code="HAMLET",
+        venue_code="GRAND",
+        stage_code="MAIN",
+        starts_at="2026-10-01T19:30",
+    )
+    performance_id = int(performance["id"])
+    boxoffice.set_performance_status(first, ACTOR, performance_id, "on_sale")
+    assert boxoffice.get_performance(first, performance_id)["status"] == "on_sale"
+    other = connect(db)
+    boxoffice.set_performance_status(other, ACTOR, performance_id, "postponed")
+    other.close()
+    with pytest.raises(StateError) as exc:
+        boxoffice.sell(
+            first,
+            ACTOR,
+            performance_id=performance_id,
+            ticket_class_code="STANDARD",
+            seat_refs=("STALLS:A1",),
+            buyer_name="Ada",
+            now="2026-09-01T10:00",
+        )
+    assert exc.value.code == "not_on_sale"
+    assert _audit_count(first, "order.sell") == 0
+    first.close()

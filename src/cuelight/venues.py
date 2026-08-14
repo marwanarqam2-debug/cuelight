@@ -191,11 +191,13 @@ def add_stage(
     bounded_int(width_cm, "width_cm", minimum=0, maximum=10_000)
     bounded_int(depth_cm, "depth_cm", minimum=0, maximum=10_000)
     bounded_int(licensed_capacity, "licensed_capacity", minimum=0, maximum=100_000)
-    venue = get_venue(conn, venue_code)
-    if venue["status"] == "closed":
-        raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
-    stage_code = clean_code(code, "stage code")
     with mutate(conn):
+        # Guard read inside the write transaction: a venue closed by
+        # a concurrent writer after any earlier read is still seen.
+        venue = get_venue(conn, venue_code)
+        if venue["status"] == "closed":
+            raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
+        stage_code = clean_code(code, "stage code")
         existing = conn.execute(
             "SELECT id FROM stages WHERE venue_id = ? AND code = ?",
             (venue["id"], stage_code),
@@ -287,11 +289,11 @@ def add_section(
     """Add a seating section to a stage."""
     _choice(kind, SECTION_KINDS, "section kind")
     bounded_int(sort_order, "sort_order", minimum=-1000, maximum=1000)
-    stage = get_stage(conn, venue_code, stage_code)
-    if stage["status"] == "retired":
-        raise StateError(f"stage {stage['code']} is retired", code="stage_retired")
-    section_code = clean_code(code, "section code")
     with mutate(conn):
+        stage = get_stage(conn, venue_code, stage_code)
+        if stage["status"] == "retired":
+            raise StateError(f"stage {stage['code']} is retired", code="stage_retired")
+        section_code = clean_code(code, "section code")
         existing = conn.execute(
             "SELECT id FROM seating_sections WHERE stage_id = ? AND code = ?",
             (stage["id"], section_code),
@@ -390,11 +392,13 @@ def add_seat_row(
             f"seats {sorted(overlap)} cannot be both accessible and companion",
             code="seat_flag_overlap",
         )
-    stage = get_stage(conn, venue_code, stage_code)
-    if stage["status"] == "retired":
-        raise StateError(f"stage {stage['code']} is retired", code="stage_retired")
-    section = get_section(conn, venue_code, stage_code, section_code)
     with mutate(conn):
+        # Stage/section reads (incl. the licensed capacity checked
+        # below) are the in-transaction snapshot.
+        stage = get_stage(conn, venue_code, stage_code)
+        if stage["status"] == "retired":
+            raise StateError(f"stage {stage['code']} is retired", code="stage_retired")
+        section = get_section(conn, venue_code, stage_code, section_code)
         existing = conn.execute(
             "SELECT COUNT(*) AS n FROM seats WHERE section_id = ? AND row_label = ?",
             (section["id"], label),
