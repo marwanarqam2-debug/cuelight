@@ -2379,3 +2379,119 @@ def test_cli_incident_hire_and_cancel_paths(
     assert run("--json", "flying", "systems") == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload[0]["status"] == "retired"
+
+
+def test_list_systems_batched_matches_single_views(conn: sqlite3.Connection) -> None:
+    """list_systems aggregates in bulk; views equal get_system's."""
+    house(conn)
+    fleet(conn)
+    flying.add_system(
+        conn,
+        ACTOR,
+        code="drum1",
+        name="Revolve Drum",
+        kind="drum",
+        drum_diameter_mm=400,
+        rated_capacity_kg_x10=6000,
+        max_speed_m_s_x100=150,
+        inspection_due_on="2026-09-01",
+    )
+    ids = {
+        str(row[0]): int(row[1])
+        for row in conn.execute("SELECT code, id FROM flying_systems").fetchall()
+    }
+    production_id = conn.execute("SELECT id FROM productions WHERE code = 'HAMLET'").fetchone()[0]
+    person_id = conn.execute("SELECT id FROM people WHERE code = 'PETE'").fetchone()[0]
+    harness_id = conn.execute("SELECT id FROM flying_hardware WHERE code = 'HARN1'").fetchone()[0]
+    # Maintenance: several kinds done, plus scheduled work that the
+    # totals must ignore, spread unevenly across the systems.
+    for code, system, kind, status, cost in (
+        ("M1", "TRACK1", "inspection", "done", 10_000),
+        ("M2", "TRACK1", "repair", "done", 25_000),
+        ("M3", "TRACK1", "repair", "done", 5_000),
+        ("M4", "TRACK1", "track_service", "scheduled", 99_000),
+        ("M5", "WINCH1", "winch_service", "done", 7_500),
+    ):
+        conn.execute(
+            "INSERT INTO flying_maintenance (code, system_id, kind, status,"
+            " scheduled_on, completed_on, cost_cents) VALUES (?, ?, ?, ?,"
+            " '2026-02-01', ?, ?)",
+            (code, ids[system], kind, status, "2026-02-02" if status == "done" else None, cost),
+        )
+    # Incidents: open and under review count, resolved do not.
+    for code, system, status in (
+        ("I1", "TRACK1", "open"),
+        ("I2", "TRACK1", "under_review"),
+        ("I3", "TRACK1", "resolved"),
+        ("I4", "DRUM1", "open"),
+    ):
+        conn.execute(
+            "INSERT INTO flying_incidents (code, system_id, reported_by, severity,"
+            " description, status, resolution, resolved_by)"
+            " VALUES (?, ?, 'Ada', 'low', 'noted', ?, ?, ?)",
+            (
+                code,
+                ids[system],
+                status,
+                "fixed" if status == "resolved" else "",
+                "Ben" if status == "resolved" else "",
+            ),
+        )
+    # Cues across two plots, unevenly spread; DRUM1 gets none.
+    plot_ids = []
+    for code in ("PLOT1", "PLOT2"):
+        cursor = conn.execute(
+            "INSERT INTO flying_plots (code, production_id, title) VALUES (?, ?, ?)",
+            (code, production_id, code.title()),
+        )
+        plot_ids.append(int(cursor.lastrowid or 0))
+    performer_ids = []
+    for plot_id in plot_ids:
+        cursor = conn.execute(
+            "INSERT INTO flying_performers (plot_id, person_id, harness_id,"
+            " weight_kg_x10, fit_checked_on, fit_checked_by)"
+            " VALUES (?, ?, ?, 700, '2026-02-01', 'Ada')",
+            (plot_id, person_id, harness_id),
+        )
+        performer_ids.append(int(cursor.lastrowid or 0))
+    for plot_id, performer_id, system, sequence in (
+        (plot_ids[0], performer_ids[0], "TRACK1", 1),
+        (plot_ids[0], performer_ids[0], "TRACK1", 2),
+        (plot_ids[1], performer_ids[1], "TRACK1", 1),
+        (plot_ids[1], performer_ids[1], "WINCH1", 2),
+    ):
+        conn.execute(
+            "INSERT INTO flying_cues (plot_id, performer_id, system_id, sequence,"
+            " description, height_m_x10, peak_speed_m_s_x100, duration_seconds)"
+            " VALUES (?, ?, ?, ?, 'flight', 30, 100, 10)",
+            (plot_id, performer_id, ids[system], sequence),
+        )
+
+    listed = flying.list_systems(conn)
+    assert listed == [flying.get_system(conn, str(view["code"])) for view in listed]
+    assert flying.list_systems(conn, kind="track") == [flying.get_system(conn, "TRACK1")]
+
+    # Query count stays bounded as the fleet grows (no N+1).
+    def counted_selects() -> int:
+        statements: list[str] = []
+        conn.set_trace_callback(statements.append)
+        try:
+            flying.list_systems(conn)
+        finally:
+            conn.set_trace_callback(None)
+        return sum(1 for sql in statements if sql.lstrip().upper().startswith("SELECT"))
+
+    before = counted_selects()
+    for number in range(5):
+        flying.add_system(
+            conn,
+            ACTOR,
+            code=f"spare{number}",
+            name=f"Spare {number}",
+            kind="manual_winch",
+            drum_diameter_mm=200,
+            rated_capacity_kg_x10=4000,
+            max_speed_m_s_x100=100,
+            inspection_due_on="2026-12-01",
+        )
+    assert counted_selects() == before <= 4

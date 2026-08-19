@@ -801,8 +801,59 @@ def list_systems(
         clauses.append("status = ?")
         params.append(status)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-    rows = conn.execute(f"SELECT code FROM flying_systems {where} ORDER BY code", params).fetchall()
-    return [get_system(conn, str(row["code"])) for row in rows]
+    systems = [
+        dict(row)
+        for row in conn.execute(
+            f"SELECT * FROM flying_systems {where} ORDER BY code", params
+        ).fetchall()
+    ]
+    if not systems:
+        return []
+    # Batched aggregates keyed by system id: a fixed handful of
+    # GROUP BY queries however many systems match, instead of the
+    # per-system view queries get_system runs for a single read.
+    # The assembled views are identical to _system_view's.
+    ids = [int(system["id"]) for system in systems]
+    marks = ", ".join("?" for _ in ids)
+    by_kind: dict[int, dict[str, int]] = {
+        system_id: {maintenance_kind: 0 for maintenance_kind in MAINTENANCE_KINDS}
+        for system_id in ids
+    }
+    for row in conn.execute(
+        "SELECT system_id, kind, COALESCE(SUM(cost_cents), 0) AS total"
+        f" FROM flying_maintenance WHERE system_id IN ({marks}) AND status = 'done'"
+        " GROUP BY system_id, kind",
+        ids,
+    ).fetchall():
+        by_kind[int(row["system_id"])][str(row["kind"])] = int(row["total"])
+    open_incidents = {system_id: 0 for system_id in ids}
+    for row in conn.execute(
+        "SELECT system_id, COUNT(*) AS n FROM flying_incidents"
+        f" WHERE system_id IN ({marks}) AND status IN ('open', 'under_review')"
+        " GROUP BY system_id",
+        ids,
+    ).fetchall():
+        open_incidents[int(row["system_id"])] = int(row["n"])
+    cue_usage = {system_id: (0, 0) for system_id in ids}
+    for row in conn.execute(
+        "SELECT system_id, COUNT(DISTINCT plot_id) AS plots, COUNT(*) AS cues"
+        f" FROM flying_cues WHERE system_id IN ({marks}) GROUP BY system_id",
+        ids,
+    ).fetchall():
+        cue_usage[int(row["system_id"])] = (int(row["plots"]), int(row["cues"]))
+    views: list[dict[str, Any]] = []
+    for system in systems:
+        system_id = int(system["id"])
+        view = dict(system)
+        view["allowable_at_default_factor_kg_x10"] = allowable_load_kg_x10(
+            int(view["rated_capacity_kg_x10"]), DEFAULT_SAFETY_FACTOR_X10
+        )
+        view["maintenance_cost_cents"] = sum(by_kind[system_id].values())
+        view["maintenance_by_kind_cents"] = by_kind[system_id]
+        view["open_incident_count"] = open_incidents[system_id]
+        view["plot_count"], view["cue_count"] = cue_usage[system_id]
+        views.append(view)
+    return views
 
 
 def _retire_asset(
