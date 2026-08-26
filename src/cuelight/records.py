@@ -117,12 +117,20 @@ def list_views(
     allowed_orders: frozenset[str],
     id_column: str = "id",
     allowed_id_columns: frozenset[str] = frozenset({"id"}),
+    batch_view: Callable[[list[int]], list[dict[str, Any]]] | None = None,
 ) -> list[dict[str, Any]]:
     """List rows through ``view``, identifiers allowlisted first.
 
     ``from_sql`` and ``order`` are checked against the caller's
     allowlists; ``clauses`` are internal fragments whose values are
     always bound through ``params``.
+
+    ``batch_view`` is the N+1 escape hatch: when supplied it is
+    called once with every matching id (in list order, possibly
+    empty) and its result returned as-is, so a caller can build
+    all views with a fixed number of aggregate queries instead of
+    one ``view`` call per row. Without it, behaviour is exactly
+    the per-row ``view`` mapping.
     """
     require_identifier(from_sql, allowed_from, "table")
     require_identifier(order, allowed_orders, "ordering")
@@ -132,7 +140,10 @@ def list_views(
         f"SELECT {id_column} AS id FROM {from_sql} {where} ORDER BY {order}",
         params,
     )
-    return [view(int(row["id"])) for row in rows.fetchall()]
+    ids = [int(row["id"]) for row in rows.fetchall()]
+    if batch_view is not None:
+        return batch_view(ids)
+    return [view(row_id) for row_id in ids]
 
 
 @dataclass(frozen=True)
@@ -192,6 +203,7 @@ class RecordSet:
         order: str,
         view: Callable[[int], dict[str, Any]],
         id_column: str = "id",
+        batch_view: Callable[[list[int]], list[dict[str, Any]]] | None = None,
     ) -> list[dict[str, Any]]:
         """List through ``view``; identifiers allowlisted by this set."""
         return list_views(
@@ -205,4 +217,5 @@ class RecordSet:
             allowed_orders=self.list_orders,
             id_column=id_column,
             allowed_id_columns=self.list_id_columns,
+            batch_view=batch_view,
         )

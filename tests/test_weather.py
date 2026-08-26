@@ -1348,3 +1348,12 @@ def test_migration_from_schema_59(tmp_path: Path) -> None:
         assert conn.execute("SELECT code FROM venues").fetchone()["code"] == "GRAND"
     finally:
         conn.close()
+
+
+def test_list_sources_batched_matches_single_views(house: sqlite3.Connection) -> None:
+    forecast(house)
+    forecast(house, issued_at="2026-08-14T12:00")
+    observation(house)
+    listed = weather.list_sources(house)
+    assert listed == [weather.get_source(house, str(view["code"])) for view in listed]
+    assert weather.list_sources(house, status="retired") == []

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from typing import Any
 
 import pytest
 
@@ -163,6 +164,70 @@ def test_list_views_allowlist(conn: sqlite3.Connection) -> None:
             allowed_orders=frozenset({"code"}),
             id_column="name",
         )
+
+
+def test_list_views_batch_view_called_once(conn: sqlite3.Connection) -> None:
+    conn.execute("INSERT INTO venues (code, name) VALUES ('B', 'B Theatre')")
+    conn.execute("INSERT INTO venues (code, name) VALUES ('A', 'A Theatre')")
+    calls: list[list[int]] = []
+
+    def batch(ids: list[int]) -> list[dict[str, Any]]:
+        calls.append(ids)
+        return [{"id": venue_id, "batched": True} for venue_id in ids]
+
+    def view(venue_id: int) -> dict[str, Any]:
+        raise AssertionError("per-row view must not run when batch_view is given")
+
+    views = records.list_views(
+        conn,
+        "venues",
+        [],
+        [],
+        "code",
+        view,
+        allowed_from=frozenset({"venues"}),
+        allowed_orders=frozenset({"code"}),
+        batch_view=batch,
+    )
+    assert len(calls) == 1
+    assert [entry["id"] for entry in views] == calls[0]
+    assert all(entry["batched"] for entry in views)
+    # Empty result: still exactly one call, with no ids.
+    calls.clear()
+    assert (
+        records.list_views(
+            conn,
+            "venues",
+            ["code = ?"],
+            ["NOPE"],
+            "code",
+            view,
+            allowed_from=frozenset({"venues"}),
+            allowed_orders=frozenset({"code"}),
+            batch_view=batch,
+        )
+        == []
+    )
+    assert calls == [[]]
+    # The RecordSet passthrough forwards batch_view too.
+    record_set = records.RecordSet(list_from=frozenset({"venues"}), list_orders=frozenset({"code"}))
+    calls.clear()
+    listed = record_set.list_views(conn, "venues", [], [], "code", view, batch_view=batch)
+    assert len(calls) == 1 and len(listed) == 2
+    # Without batch_view the per-row path is unchanged, empty included.
+    assert (
+        records.list_views(
+            conn,
+            "venues",
+            ["code = ?"],
+            ["NOPE"],
+            "code",
+            lambda venue_id: {"id": venue_id},
+            allowed_from=frozenset({"venues"}),
+            allowed_orders=frozenset({"code"}),
+        )
+        == []
+    )
 
 
 def test_module_allowlists_refuse_foreign_tables(conn: sqlite3.Connection) -> None:

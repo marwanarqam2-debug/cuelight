@@ -317,6 +317,37 @@ def _source_view(conn: sqlite3.Connection, source_id: int) -> dict[str, Any]:
     return view
 
 
+def _source_views(conn: sqlite3.Connection, source_ids: list[int]) -> list[dict[str, Any]]:
+    """Batch form of :func:`_source_view`, same views in id order.
+
+    One query with grouped forecast/observation aggregates instead
+    of two queries per source; ids come from the listing query, so
+    every id resolves (a missing row is simply absent, which the
+    per-row view would have raised on -- unreachable from
+    ``list_sources``).
+    """
+    if not source_ids:
+        return []
+    marks = ", ".join("?" for _ in source_ids)
+    rows = conn.execute(
+        "SELECT s.*, v.code AS venue_code,"
+        " COALESCE(f.forecasts, 0) AS forecasts,"
+        " COALESCE(o.observations, 0) AS observations,"
+        " f.latest_forecast_at, o.latest_observation_at"
+        " FROM weather_sources s JOIN venues v ON v.id = s.venue_id"
+        " LEFT JOIN (SELECT source_id, COUNT(*) AS forecasts,"
+        "   MAX(issued_at) AS latest_forecast_at FROM weather_forecasts"
+        f"   WHERE source_id IN ({marks}) GROUP BY source_id) f ON f.source_id = s.id"
+        " LEFT JOIN (SELECT source_id, COUNT(*) AS observations,"
+        "   MAX(observed_at) AS latest_observation_at FROM weather_observations"
+        f"   WHERE source_id IN ({marks}) GROUP BY source_id) o ON o.source_id = s.id"
+        f" WHERE s.id IN ({marks})",
+        (*source_ids, *source_ids, *source_ids),
+    ).fetchall()
+    by_id = {int(row["id"]): dict(row) for row in rows}
+    return [by_id[source_id] for source_id in source_ids if source_id in by_id]
+
+
 def get_source(conn: sqlite3.Connection, code: str) -> dict[str, Any]:
     """Fetch one weather source by code."""
     return _source_view(conn, int(_by_code(conn, "weather_sources", code, "source")["id"]))
@@ -379,7 +410,15 @@ def list_sources(
     if status is not None:
         clauses.append("status = ?")
         params.append(_choice(status, SOURCE_STATUSES, "status"))
-    return _list(conn, "weather_sources", clauses, params, "code", lambda i: _source_view(conn, i))
+    return _list(
+        conn,
+        "weather_sources",
+        clauses,
+        params,
+        "code",
+        lambda i: _source_view(conn, i),
+        batch_view=lambda ids: _source_views(conn, ids),
+    )
 
 
 def set_source_status(
