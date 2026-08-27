@@ -40,12 +40,17 @@ def test_coverage_floor_flags_neglected_file(tmp_path: Path) -> None:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     xml = tmp_path / "coverage.xml"
+    assert module.FLOOR == 0.75
     xml.write_text(
         "<coverage><packages><package><classes>"
         '<class filename="cuelight/good.py" line-rate="0.95"/>'
+        '<class filename="cuelight/borderline.py" line-rate="0.76"/>'
+        '<class filename="cuelight/slipping.py" line-rate="0.72"/>'
         '<class filename="cuelight/neglected.py" line-rate="0.40"/>'
         '<class filename="cuelight/__main__.py" line-rate="0.0"/>'
         "</classes></package></packages></coverage>"
     )
     found = module.problems(xml)
-    assert len(found) == 1 and "neglected.py" in found[0]
+    assert len(found) == 2
+    assert any("slipping.py" in problem and "75%" in problem for problem in found)
+    assert any("neglected.py" in problem for problem in found)

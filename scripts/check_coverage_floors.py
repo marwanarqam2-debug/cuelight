@@ -13,7 +13,7 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-FLOOR = 0.70
+FLOOR = 0.75
 EXEMPT = {"__main__.py"}
 
 
