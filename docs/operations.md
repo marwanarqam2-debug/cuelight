@@ -40,7 +40,7 @@ invocation to stderr (stdout and exit codes are unchanged):
 cuelight --db house.db --actor "Sam Stage" --verbose venue list
 # {"actor": "Sam Stage", "command": "venue", "duration_ms": 12.4,
 #  "event": "cli.invocation", "exit_code": 0, "level": "info",
-#  "ts": "2026-12-25T23:00:00+0200", "version": "0.95.0"}
+#  "ts": "2026-12-25T23:00:00+0200", "version": "<installed version>"}
 ```
 
 Failures carry the stable `error_code` as well. Pipe stderr to a

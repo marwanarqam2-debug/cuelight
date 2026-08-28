@@ -71,10 +71,13 @@ copied into each domain or command module:
 
 - Every mutation runs in one `BEGIN IMMEDIATE` transaction together
   with its audit row, so the trail can never describe a change that
-  did not happen. Guard reads that a mutation depends on (status
-  checks, capacity snapshots, overlap windows) happen inside that
+  did not happen. In the venues and box-office modules, the guard
+  reads a mutation depends on (status checks, capacity snapshots,
+  overlap windows, pricing and seat resolution) happen inside that
   same transaction, so the state checked is the state committed
-  against; pure input validation stays outside. The `--actor` is an accountability label, not
+  against; pure input validation stays outside. Other department
+  modules are being brought to the same standard round by round,
+  so do not assume it of them yet. The `--actor` is an accountability label, not
   authentication; see `SECURITY.md` for the trust model.
 - Money is integer USD cents; percentages are basis points; rounding
   is explicit (half up) at the point of calculation.

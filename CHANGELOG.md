@@ -2,6 +2,33 @@
 
 All notable changes to Cuelight are documented here, newest first.
 
+## 1.9.0
+
+Quality round from the 1.8.0 grade findings, no schema or CLI
+change. TOCTOU windows closed in venues and the box office:
+`add_stage`/`add_section`/`add_seat_row` and every box-office
+mutation (performance status and reschedule, ticket-class
+add/status/price, order creation including pricing and seat
+resolution, hold confirm/release, refund, exchange) now read the
+state they guard inside the `BEGIN IMMEDIATE` write transaction
+instead of before it; pure input validation stays outside and
+error precedence is unchanged. Concurrency tests cover a venue
+closed, a stage retired and a performance taken off sale by
+another connection. `docs/architecture.md` now scopes that
+invariant to the modules that hold it.
+
+N+1s removed: `flying.list_systems` aggregates maintenance by
+kind, open incidents and plot/cue counts with grouped queries
+instead of running the per-system view for every row (views
+proven identical, query count proven bounded), and
+`records.list_views` gains an optional `batch_view` called once
+with all matching ids; `weather.list_sources` is the first caller
+migrated to it, the rest keep the per-row path for now.
+
+CI: the per-file coverage floor rises from 70% to 75% line
+coverage for every source file. The structured-log sample in
+`docs/operations.md` no longer pins a stale version number.
+
 ## 1.8.0
 
 Hardening: concurrency and upgrade tests against a real database
