@@ -386,14 +386,14 @@ def set_company_status(
     """
     actor = require_actor(actor)
     choice(status, COMPANY_STATUSES, "status")
-    company = _company_record(conn, code)
-    if status not in COMPANY_TRANSITIONS[str(company["status"])]:
-        raise StateError(
-            f"contractor company {company['code']} is {company['status']}"
-            f" and cannot become {status}",
-            code="bad_contractor_transition",
-        )
     with mutate(conn):
+        company = _company_record(conn, code)
+        if status not in COMPANY_TRANSITIONS[str(company["status"])]:
+            raise StateError(
+                f"contractor company {company['code']} is {company['status']}"
+                f" and cannot become {status}",
+                code="bad_contractor_transition",
+            )
         if status == "removed":
             live = conn.execute(
                 "SELECT code FROM contractor_permits WHERE company_id = ?"
@@ -459,14 +459,14 @@ def add_document(
         raise ValidationError(
             "valid_to_on must not precede valid_from_on", code="bad_document_dates"
         )
-    company = _company_record(conn, company_code)
-    if company["status"] == "removed":
-        raise StateError(
-            f"company {company['code']} is removed; no new documents",
-            code="contractor_removed",
-        )
-    superseded_code: str | None = None
     with mutate(conn):
+        company = _company_record(conn, company_code)
+        if company["status"] == "removed":
+            raise StateError(
+                f"company {company['code']} is removed; no new documents",
+                code="contractor_removed",
+            )
+        superseded_code: str | None = None
         if conn.execute(
             "SELECT id FROM contractor_documents WHERE code = ?", (document_code,)
         ).fetchone():
@@ -602,12 +602,12 @@ def add_worker(
     if induction_on is not None:
         start, expiry = _induction_window(induction_on, induction_months)
         induction = (start.isoformat(), expiry.isoformat())
-    company = _company_record(conn, company_code)
-    if company["status"] == "removed":
-        raise StateError(
-            f"company {company['code']} is removed; no new workers", code="contractor_removed"
-        )
     with mutate(conn):
+        company = _company_record(conn, company_code)
+        if company["status"] == "removed":
+            raise StateError(
+                f"company {company['code']} is removed; no new workers", code="contractor_removed"
+            )
         if conn.execute(
             "SELECT id FROM contractor_workers WHERE code = ?", (worker_code,)
         ).fetchone():
@@ -693,13 +693,13 @@ def set_worker_status(
     """Suspend, reinstate or record a worker as having left."""
     actor = require_actor(actor)
     choice(status, WORKER_STATUSES, "status")
-    worker = _worker_record(conn, code)
-    if status not in WORKER_TRANSITIONS[str(worker["status"])]:
-        raise StateError(
-            f"worker {worker['code']} is {worker['status']} and cannot become {status}",
-            code="bad_contractor_worker_transition",
-        )
     with mutate(conn):
+        worker = _worker_record(conn, code)
+        if status not in WORKER_TRANSITIONS[str(worker["status"])]:
+            raise StateError(
+                f"worker {worker['code']} is {worker['status']} and cannot become {status}",
+                code="bad_contractor_worker_transition",
+            )
         if status != "active":
             on_site = conn.execute(
                 "SELECT p.code FROM contractor_permit_workers pw"
@@ -738,10 +738,10 @@ def record_induction(
     """Record (or renew) a worker's site induction."""
     actor = require_actor(actor)
     start, expiry = _induction_window(induction_on, induction_months)
-    worker = _worker_record(conn, code)
-    if worker["status"] == "left":
-        raise StateError(f"worker {worker['code']} has left", code="contractor_worker_left")
     with mutate(conn):
+        worker = _worker_record(conn, code)
+        if worker["status"] == "left":
+            raise StateError(f"worker {worker['code']} has left", code="contractor_worker_left")
         conn.execute(
             "UPDATE contractor_workers SET induction_on = ?, induction_expires_on = ?"
             " WHERE id = ?",
@@ -770,10 +770,10 @@ def set_worker_card(
     actor = require_actor(actor)
     clean_card = clean_text(card_number, "card_number", max_length=64)
     expiry = parse_date(card_expires_on, "card_expires_on")
-    worker = _worker_record(conn, code)
-    if worker["status"] == "left":
-        raise StateError(f"worker {worker['code']} has left", code="contractor_worker_left")
     with mutate(conn):
+        worker = _worker_record(conn, code)
+        if worker["status"] == "left":
+            raise StateError(f"worker {worker['code']} has left", code="contractor_worker_left")
         clash = conn.execute(
             "SELECT code FROM contractor_workers WHERE card_number = ? AND id <> ?"
             " AND status <> 'left'",
@@ -936,13 +936,13 @@ def add_permit(
         raise ValidationError(
             f"{kind} permits must state their precautions", code="precautions_required"
         )
-    company = _company_record(conn, company_code)
-    if company["status"] != "approved":
-        raise StateError(
-            f"company {company['code']} is {company['status']}; no new permits",
-            code="contractor_not_approved",
-        )
     with mutate(conn):
+        company = _company_record(conn, company_code)
+        if company["status"] != "approved":
+            raise StateError(
+                f"company {company['code']} is {company['status']}; no new permits",
+                code="contractor_not_approved",
+            )
         if conn.execute(
             "SELECT id FROM contractor_permits WHERE code = ?", (permit_code,)
         ).fetchone():
@@ -1050,18 +1050,18 @@ def add_permit_worker(
 ) -> dict[str, Any]:
     """Name one of the company's workers on a draft permit."""
     actor = require_actor(actor)
-    permit = _draft_permit(conn, permit_code, "named")
-    worker = _worker_record(conn, worker_code)
-    if int(worker["company_id"]) != int(permit["company_id"]):
-        raise ConflictError(
-            f"worker {worker['code']} belongs to {worker['company_code']},"
-            f" not {permit['company_code']}",
-            code="contractor_worker_company_mismatch",
-        )
-    starts = parse_datetime(str(permit["starts_at"]), "starts_at")
-    ends = parse_datetime(str(permit["ends_at"]), "ends_at")
-    _check_worker_eligible(worker, str(permit["kind"]), starts, ends)
     with mutate(conn):
+        permit = _draft_permit(conn, permit_code, "named")
+        worker = _worker_record(conn, worker_code)
+        if int(worker["company_id"]) != int(permit["company_id"]):
+            raise ConflictError(
+                f"worker {worker['code']} belongs to {worker['company_code']},"
+                f" not {permit['company_code']}",
+                code="contractor_worker_company_mismatch",
+            )
+        starts = parse_datetime(str(permit["starts_at"]), "starts_at")
+        ends = parse_datetime(str(permit["ends_at"]), "ends_at")
+        _check_worker_eligible(worker, str(permit["kind"]), starts, ends)
         clash = conn.execute(
             "SELECT id FROM contractor_permit_workers WHERE permit_id = ? AND worker_id = ?",
             (permit["id"], worker["id"]),
@@ -1091,9 +1091,9 @@ def remove_permit_worker(
 ) -> dict[str, Any]:
     """Strike a named worker from a draft permit."""
     actor = require_actor(actor)
-    permit = _draft_permit(conn, permit_code, "struck")
-    worker = _worker_record(conn, worker_code)
     with mutate(conn):
+        permit = _draft_permit(conn, permit_code, "struck")
+        worker = _worker_record(conn, worker_code)
         cursor = conn.execute(
             "DELETE FROM contractor_permit_workers WHERE permit_id = ? AND worker_id = ?",
             (permit["id"], worker["id"]),
@@ -1118,31 +1118,31 @@ def issue_permit(conn: sqlite3.Connection, actor: str, code: str, *, at: str) ->
     """Issue a draft permit, judging every compliance rule now."""
     actor = require_actor(actor)
     moment = parse_datetime(at, "at")
-    permit = _permit_record(conn, code)
-    if permit["status"] != "draft":
-        raise StateError(
-            f"permit {permit['code']} is {permit['status']} and cannot be issued",
-            code="bad_contractor_permit_transition",
-        )
-    starts = parse_datetime(str(permit["starts_at"]), "starts_at")
-    ends = parse_datetime(str(permit["ends_at"]), "ends_at")
-    if moment >= ends:
-        raise ValidationError(
-            "a permit cannot issue once its window has ended", code="bad_issue_time"
-        )
-    company = _company_record(conn, str(permit["company_code"]))
-    if company["status"] != "approved":
-        raise StateError(
-            f"company {company['code']} is {company['status']}; the permit cannot issue",
-            code="contractor_not_approved",
-        )
-    named = _permit_workers(conn, int(permit["id"]))
-    if not named:
-        raise StateError(
-            f"permit {permit['code']} names no workers; name at least one before issue",
-            code="contractor_permit_no_workers",
-        )
     with mutate(conn):
+        permit = _permit_record(conn, code)
+        if permit["status"] != "draft":
+            raise StateError(
+                f"permit {permit['code']} is {permit['status']} and cannot be issued",
+                code="bad_contractor_permit_transition",
+            )
+        starts = parse_datetime(str(permit["starts_at"]), "starts_at")
+        ends = parse_datetime(str(permit["ends_at"]), "ends_at")
+        if moment >= ends:
+            raise ValidationError(
+                "a permit cannot issue once its window has ended", code="bad_issue_time"
+            )
+        company = _company_record(conn, str(permit["company_code"]))
+        if company["status"] != "approved":
+            raise StateError(
+                f"company {company['code']} is {company['status']}; the permit cannot issue",
+                code="contractor_not_approved",
+            )
+        named = _permit_workers(conn, int(permit["id"]))
+        if not named:
+            raise StateError(
+                f"permit {permit['code']} names no workers; name at least one before issue",
+                code="contractor_permit_no_workers",
+            )
         _check_documents_cover(conn, company, str(permit["kind"]), starts, ends)
         for entry in named:
             worker = _worker_record(conn, str(entry["worker_code"]))
@@ -1209,40 +1209,40 @@ def sign_in(
     """Sign a named worker in; the first sign-in activates the permit."""
     actor = require_actor(actor)
     moment = parse_datetime(at, "at")
-    permit = _permit_record(conn, permit_code)
-    if permit["status"] not in LIVE_PERMIT_STATUSES:
-        raise StateError(
-            f"permit {permit['code']} is {permit['status']}; nobody signs in under it",
-            code="bad_contractor_permit_transition",
-        )
-    if permit["company_status"] != "approved":
-        raise StateError(
-            f"company {permit['company_code']} is {permit['company_status']};"
-            " its workers may not sign in",
-            code="contractor_not_approved",
-        )
-    entry = _attendance_row(conn, permit, worker_code)
-    if entry["attendance"] != "named":
-        raise StateError(
-            f"worker {entry['worker_code']} is {entry['attendance']} on"
-            f" permit {permit['code']}",
-            code="bad_contractor_attendance",
-        )
-    worker = _worker_record(conn, worker_code)
-    if worker["status"] != "active":
-        raise StateError(
-            f"worker {worker['code']} is {worker['status']}",
-            code="contractor_worker_not_active",
-        )
-    starts = parse_datetime(str(permit["starts_at"]), "starts_at")
-    ends = parse_datetime(str(permit["ends_at"]), "ends_at")
-    if moment < starts - timedelta(minutes=SIGN_IN_EARLY_MINUTES) or moment >= ends:
-        raise ValidationError(
-            f"sign-in must fall inside the permit window {permit['starts_at']}"
-            f" to {permit['ends_at']} (up to {SIGN_IN_EARLY_MINUTES} minutes early)",
-            code="bad_sign_in_time",
-        )
     with mutate(conn):
+        permit = _permit_record(conn, permit_code)
+        if permit["status"] not in LIVE_PERMIT_STATUSES:
+            raise StateError(
+                f"permit {permit['code']} is {permit['status']}; nobody signs in under it",
+                code="bad_contractor_permit_transition",
+            )
+        if permit["company_status"] != "approved":
+            raise StateError(
+                f"company {permit['company_code']} is {permit['company_status']};"
+                " its workers may not sign in",
+                code="contractor_not_approved",
+            )
+        entry = _attendance_row(conn, permit, worker_code)
+        if entry["attendance"] != "named":
+            raise StateError(
+                f"worker {entry['worker_code']} is {entry['attendance']} on"
+                f" permit {permit['code']}",
+                code="bad_contractor_attendance",
+            )
+        worker = _worker_record(conn, worker_code)
+        if worker["status"] != "active":
+            raise StateError(
+                f"worker {worker['code']} is {worker['status']}",
+                code="contractor_worker_not_active",
+            )
+        starts = parse_datetime(str(permit["starts_at"]), "starts_at")
+        ends = parse_datetime(str(permit["ends_at"]), "ends_at")
+        if moment < starts - timedelta(minutes=SIGN_IN_EARLY_MINUTES) or moment >= ends:
+            raise ValidationError(
+                f"sign-in must fall inside the permit window {permit['starts_at']}"
+                f" to {permit['ends_at']} (up to {SIGN_IN_EARLY_MINUTES} minutes early)",
+                code="bad_sign_in_time",
+            )
         conn.execute(
             "UPDATE contractor_permit_workers SET attendance = 'signed_in',"
             " signed_in_at = ? WHERE id = ?",
@@ -1269,22 +1269,22 @@ def sign_out(
     """Sign a worker out; running past the window end is recorded."""
     actor = require_actor(actor)
     moment = parse_datetime(at, "at")
-    permit = _permit_record(conn, permit_code)
-    if permit["status"] != "active":
-        raise StateError(
-            f"permit {permit['code']} is {permit['status']}; nobody is signed in under it",
-            code="bad_contractor_permit_transition",
-        )
-    entry = _attendance_row(conn, permit, worker_code)
-    if entry["attendance"] != "signed_in":
-        raise StateError(
-            f"worker {entry['worker_code']} is {entry['attendance']} on"
-            f" permit {permit['code']}, not signed in",
-            code="bad_contractor_attendance",
-        )
-    if moment <= parse_datetime(str(entry["signed_in_at"]), "signed_in_at"):
-        raise ValidationError("sign-out must follow sign-in", code="bad_sign_out_time")
     with mutate(conn):
+        permit = _permit_record(conn, permit_code)
+        if permit["status"] != "active":
+            raise StateError(
+                f"permit {permit['code']} is {permit['status']}; nobody is signed in under it",
+                code="bad_contractor_permit_transition",
+            )
+        entry = _attendance_row(conn, permit, worker_code)
+        if entry["attendance"] != "signed_in":
+            raise StateError(
+                f"worker {entry['worker_code']} is {entry['attendance']} on"
+                f" permit {permit['code']}, not signed in",
+                code="bad_contractor_attendance",
+            )
+        if moment <= parse_datetime(str(entry["signed_in_at"]), "signed_in_at"):
+            raise ValidationError("sign-out must follow sign-in", code="bad_sign_out_time")
         conn.execute(
             "UPDATE contractor_permit_workers SET attendance = 'signed_out',"
             " signed_out_at = ? WHERE id = ?",
@@ -1307,24 +1307,24 @@ def mark_no_show(
     """Record that a named worker never arrived for the permit."""
     actor = require_actor(actor)
     moment = parse_datetime(at, "at")
-    permit = _permit_record(conn, permit_code)
-    if permit["status"] not in LIVE_PERMIT_STATUSES:
-        raise StateError(
-            f"permit {permit['code']} is {permit['status']}; no-shows belong to live permits",
-            code="bad_contractor_permit_transition",
-        )
-    entry = _attendance_row(conn, permit, worker_code)
-    if entry["attendance"] != "named":
-        raise StateError(
-            f"worker {entry['worker_code']} is {entry['attendance']} on"
-            f" permit {permit['code']}, not awaiting arrival",
-            code="bad_contractor_attendance",
-        )
-    if moment < parse_datetime(str(permit["starts_at"]), "starts_at"):
-        raise ValidationError(
-            "a no-show is marked once the permit window has started", code="bad_no_show_time"
-        )
     with mutate(conn):
+        permit = _permit_record(conn, permit_code)
+        if permit["status"] not in LIVE_PERMIT_STATUSES:
+            raise StateError(
+                f"permit {permit['code']} is {permit['status']}; no-shows belong to live permits",
+                code="bad_contractor_permit_transition",
+            )
+        entry = _attendance_row(conn, permit, worker_code)
+        if entry["attendance"] != "named":
+            raise StateError(
+                f"worker {entry['worker_code']} is {entry['attendance']} on"
+                f" permit {permit['code']}, not awaiting arrival",
+                code="bad_contractor_attendance",
+            )
+        if moment < parse_datetime(str(permit["starts_at"]), "starts_at"):
+            raise ValidationError(
+                "a no-show is marked once the permit window has started", code="bad_no_show_time"
+            )
         conn.execute(
             "UPDATE contractor_permit_workers SET attendance = 'no_show' WHERE id = ?",
             (entry["id"],),
@@ -1351,38 +1351,40 @@ def complete_permit(conn: sqlite3.Connection, actor: str, code: str, *, at: str)
     """
     actor = require_actor(actor)
     moment = parse_datetime(at, "at")
-    permit = _permit_record(conn, code)
-    if permit["status"] not in LIVE_PERMIT_STATUSES:
-        raise StateError(
-            f"permit {permit['code']} is {permit['status']} and cannot complete",
-            code="bad_contractor_permit_transition",
-        )
-    workers = _permit_workers(conn, int(permit["id"]))
-    outstanding = [item for item in workers if item["attendance"] in ("named", "signed_in")]
-    if outstanding:
-        names = ", ".join(f"{item['worker_code']} ({item['attendance']})" for item in outstanding)
-        raise StateError(
-            f"permit {permit['code']} cannot complete; still unaccounted: {names}",
-            code="contractor_permit_workers_outstanding",
-        )
-    sign_outs = [str(item["signed_out_at"]) for item in workers if item["signed_out_at"]]
-    actual_end = max(sign_outs) if sign_outs else format_datetime(moment)
-    if format_datetime(moment) < actual_end:
-        raise ValidationError(
-            "completion cannot precede the last sign-out", code="bad_completion_time"
-        )
-    if permit["kind"] == "hot_works" and sign_outs:
-        watch_until = parse_datetime(actual_end, "actual_ends_at") + timedelta(
-            minutes=int(permit["fire_watch_minutes"])
-        )
-        if moment < watch_until:
-            raise StateError(
-                f"hot-works fire watch runs until {format_datetime(watch_until)}"
-                f" ({permit['fire_watch_minutes']} minutes after the last sign-out"
-                f" at {actual_end}); the permit cannot complete before then",
-                code="fire_watch_not_elapsed",
-            )
     with mutate(conn):
+        permit = _permit_record(conn, code)
+        if permit["status"] not in LIVE_PERMIT_STATUSES:
+            raise StateError(
+                f"permit {permit['code']} is {permit['status']} and cannot complete",
+                code="bad_contractor_permit_transition",
+            )
+        workers = _permit_workers(conn, int(permit["id"]))
+        outstanding = [item for item in workers if item["attendance"] in ("named", "signed_in")]
+        if outstanding:
+            names = ", ".join(
+                f"{item['worker_code']} ({item['attendance']})" for item in outstanding
+            )
+            raise StateError(
+                f"permit {permit['code']} cannot complete; still unaccounted: {names}",
+                code="contractor_permit_workers_outstanding",
+            )
+        sign_outs = [str(item["signed_out_at"]) for item in workers if item["signed_out_at"]]
+        actual_end = max(sign_outs) if sign_outs else format_datetime(moment)
+        if format_datetime(moment) < actual_end:
+            raise ValidationError(
+                "completion cannot precede the last sign-out", code="bad_completion_time"
+            )
+        if permit["kind"] == "hot_works" and sign_outs:
+            watch_until = parse_datetime(actual_end, "actual_ends_at") + timedelta(
+                minutes=int(permit["fire_watch_minutes"])
+            )
+            if moment < watch_until:
+                raise StateError(
+                    f"hot-works fire watch runs until {format_datetime(watch_until)}"
+                    f" ({permit['fire_watch_minutes']} minutes after the last sign-out"
+                    f" at {actual_end}); the permit cannot complete before then",
+                    code="fire_watch_not_elapsed",
+                )
         conn.execute(
             "UPDATE contractor_permits SET status = 'completed', completed_at = ?,"
             " actual_ends_at = ? WHERE id = ?",
@@ -1405,26 +1407,26 @@ def cancel_permit(
     """Cancel a draft or issued permit (active only once emptied)."""
     actor = require_actor(actor)
     clean_reason = clean_text(reason, "reason", max_length=500, allow_empty=True)
-    permit = _permit_record(conn, code)
-    if permit["status"] not in ("draft", "issued", "active"):
-        raise StateError(
-            f"permit {permit['code']} is {permit['status']} and cannot be cancelled",
-            code="bad_contractor_permit_transition",
-        )
-    if permit["status"] == "active":
-        on_site = [
-            item
-            for item in _permit_workers(conn, int(permit["id"]))
-            if item["attendance"] == "signed_in"
-        ]
-        if on_site:
-            names = ", ".join(str(item["worker_code"]) for item in on_site)
-            raise StateError(
-                f"permit {permit['code']} still has workers signed in ({names});"
-                " sign them out before cancelling",
-                code="contractor_permit_workers_on_site",
-            )
     with mutate(conn):
+        permit = _permit_record(conn, code)
+        if permit["status"] not in ("draft", "issued", "active"):
+            raise StateError(
+                f"permit {permit['code']} is {permit['status']} and cannot be cancelled",
+                code="bad_contractor_permit_transition",
+            )
+        if permit["status"] == "active":
+            on_site = [
+                item
+                for item in _permit_workers(conn, int(permit["id"]))
+                if item["attendance"] == "signed_in"
+            ]
+            if on_site:
+                names = ", ".join(str(item["worker_code"]) for item in on_site)
+                raise StateError(
+                    f"permit {permit['code']} still has workers signed in ({names});"
+                    " sign them out before cancelling",
+                    code="contractor_permit_workers_on_site",
+                )
         conn.execute(
             "UPDATE contractor_permits SET status = 'cancelled', cancel_reason = ?" " WHERE id = ?",
             (clean_reason, permit["id"]),
@@ -1444,18 +1446,18 @@ def expire_permit(conn: sqlite3.Connection, actor: str, code: str, *, at: str) -
     """Expire an issued permit whose window passed unused."""
     actor = require_actor(actor)
     moment = parse_datetime(at, "at")
-    permit = _permit_record(conn, code)
-    if permit["status"] != "issued":
-        raise StateError(
-            f"permit {permit['code']} is {permit['status']}; only an issued,"
-            " never-activated permit expires",
-            code="bad_contractor_permit_transition",
-        )
-    if moment <= parse_datetime(str(permit["ends_at"]), "ends_at"):
-        raise ValidationError(
-            "a permit expires only once its window has passed", code="bad_expiry_time"
-        )
     with mutate(conn):
+        permit = _permit_record(conn, code)
+        if permit["status"] != "issued":
+            raise StateError(
+                f"permit {permit['code']} is {permit['status']}; only an issued,"
+                " never-activated permit expires",
+                code="bad_contractor_permit_transition",
+            )
+        if moment <= parse_datetime(str(permit["ends_at"]), "ends_at"):
+            raise ValidationError(
+                "a permit expires only once its window has passed", code="bad_expiry_time"
+            )
         conn.execute(
             "UPDATE contractor_permits SET status = 'expired' WHERE id = ?", (permit["id"],)
         )

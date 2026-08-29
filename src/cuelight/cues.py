@@ -123,13 +123,13 @@ def add_cue_list(
     """Start a draft cue list for one department of a production."""
     _choice(department, DEPARTMENTS, "department")
     clean_name = clean_text(name, "name", max_length=80)
-    production = productions.get_production(conn, production_code)
-    if production["status"] in productions.FROZEN:
-        raise StateError(
-            f"production {production['code']} is {production['status']} and frozen",
-            code="production_frozen",
-        )
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        if production["status"] in productions.FROZEN:
+            raise StateError(
+                f"production {production['code']} is {production['status']} and frozen",
+                code="production_frozen",
+            )
         clash = conn.execute(
             "SELECT id FROM cue_lists WHERE production_id = ? AND department = ?" " AND name = ?",
             (production["id"], department, clean_name),
@@ -201,37 +201,37 @@ def set_cue_list_status(
     lock/unlock bumps the revision so printed sheets can be told apart.
     """
     _choice(status, LIST_STATUSES, "status")
-    cue_list = _list_view(conn, list_id)
-    current = str(cue_list["status"])
-    production_status = str(cue_list["production_status"])
-    if status == current:
-        raise StateError(f"cue list {list_id} is already {status}", code="cue_list_state")
-    if status == "locked":
-        if current != "draft":
-            raise StateError(f"an {current} cue list cannot be locked", code="cue_list_state")
-        if production_status not in LOCKABLE_FROM:
-            raise StateError(
-                f"cannot lock cues while production is {production_status};"
-                " locking starts at tech",
-                code="cue_list_lock_early",
-            )
-        if int(cue_list["active_cues"]) == 0:
-            raise StateError("cannot lock an empty cue list", code="cue_list_empty")
-    elif status == "draft":
-        if current != "locked":
-            raise StateError(f"an {current} cue list cannot be unlocked", code="cue_list_state")
-        if production_status == "running":
-            raise StateError(
-                "cannot unlock cues while the production is running",
-                code="cue_list_unlock_running",
-            )
-    else:  # archived
-        if production_status == "running" and current == "locked":
-            raise StateError(
-                "cannot archive the locked sheet of a running production",
-                code="cue_list_archive_running",
-            )
     with mutate(conn):
+        cue_list = _list_view(conn, list_id)
+        current = str(cue_list["status"])
+        production_status = str(cue_list["production_status"])
+        if status == current:
+            raise StateError(f"cue list {list_id} is already {status}", code="cue_list_state")
+        if status == "locked":
+            if current != "draft":
+                raise StateError(f"an {current} cue list cannot be locked", code="cue_list_state")
+            if production_status not in LOCKABLE_FROM:
+                raise StateError(
+                    f"cannot lock cues while production is {production_status};"
+                    " locking starts at tech",
+                    code="cue_list_lock_early",
+                )
+            if int(cue_list["active_cues"]) == 0:
+                raise StateError("cannot lock an empty cue list", code="cue_list_empty")
+        elif status == "draft":
+            if current != "locked":
+                raise StateError(f"an {current} cue list cannot be unlocked", code="cue_list_state")
+            if production_status == "running":
+                raise StateError(
+                    "cannot unlock cues while the production is running",
+                    code="cue_list_unlock_running",
+                )
+        else:  # archived
+            if production_status == "running" and current == "locked":
+                raise StateError(
+                    "cannot archive the locked sheet of a running production",
+                    code="cue_list_archive_running",
+                )
         conn.execute(
             "UPDATE cue_lists SET status = ?, revision = revision + 1 WHERE id = ?",
             (status, list_id),
@@ -315,9 +315,9 @@ def add_cue(
         frames = _timecode_frames(timecode)
     elif timecode.strip():
         raise ValidationError("timecode only applies to timecode cues", code="timecode_unused")
-    cue_list = _list_view(conn, list_id)
-    _require_draft(cue_list)
     with mutate(conn):
+        cue_list = _list_view(conn, list_id)
+        _require_draft(cue_list)
         existing = _active_cues(conn, list_id)
         if any(int(cue["number_tenths"]) == tenths for cue in existing):
             raise ConflictError(
@@ -389,9 +389,9 @@ def cut_cue(conn: sqlite3.Connection, actor: str, list_id: int, number: str) -> 
     would leave an auto-follow cue with nothing earlier to follow.
     """
     tenths = parse_cue_number(number)
-    cue_list = _list_view(conn, list_id)
-    _require_draft(cue_list)
     with mutate(conn):
+        cue_list = _list_view(conn, list_id)
+        _require_draft(cue_list)
         existing = _active_cues(conn, list_id)
         target = next((cue for cue in existing if int(cue["number_tenths"]) == tenths), None)
         if target is None:
@@ -434,9 +434,9 @@ def renumber_cues(
     """
     bounded_int(start, "start", minimum=1, maximum=999)
     bounded_int(step, "step", minimum=1, maximum=100)
-    cue_list = _list_view(conn, list_id)
-    _require_draft(cue_list)
     with mutate(conn):
+        cue_list = _list_view(conn, list_id)
+        _require_draft(cue_list)
         existing = _active_cues(conn, list_id)
         if not existing:
             raise StateError("cannot renumber an empty cue list", code="cue_list_empty")
@@ -537,21 +537,21 @@ def record_execution(
     _choice(result, RESULTS, "result")
     tenths = parse_cue_number(number)
     moment = parse_datetime(executed_at, "executed_at")
-    cue_list = _list_view(conn, list_id)
-    performance = boxoffice.get_performance(conn, performance_id)
-    if int(performance["production_id"]) != int(cue_list["production_id"]):
-        raise ConflictError(
-            f"performance {performance_id} is not a performance of"
-            f" {cue_list['production_code']}",
-            code="performance_production_mismatch",
-        )
-    if performance["status"] not in ("on_sale", "performed"):
-        raise StateError(
-            f"performance {performance_id} is {performance['status']};"
-            " cues are only called at live performances",
-            code="performance_not_live",
-        )
     with mutate(conn):
+        cue_list = _list_view(conn, list_id)
+        performance = boxoffice.get_performance(conn, performance_id)
+        if int(performance["production_id"]) != int(cue_list["production_id"]):
+            raise ConflictError(
+                f"performance {performance_id} is not a performance of"
+                f" {cue_list['production_code']}",
+                code="performance_production_mismatch",
+            )
+        if performance["status"] not in ("on_sale", "performed"):
+            raise StateError(
+                f"performance {performance_id} is {performance['status']};"
+                " cues are only called at live performances",
+                code="performance_not_live",
+            )
         cue = conn.execute(
             "SELECT * FROM cues WHERE cue_list_id = ? AND number_tenths = ?"
             " AND status = 'active'",

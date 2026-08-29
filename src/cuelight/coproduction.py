@@ -139,8 +139,8 @@ def add_coproduction(
 ) -> dict[str, Any]:
     """Open a co-production deal around one production."""
     deal_code = clean_code(code, "co-production code")
-    production = productions.get_production(conn, production_code)
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
         if conn.execute("SELECT id FROM coproductions WHERE code = ?", (deal_code,)).fetchone():
             raise ConflictError(
                 f"co-production {deal_code} already exists", code="coproduction_exists"
@@ -259,20 +259,20 @@ def add_partner(
     contact_email: str = "",
 ) -> dict[str, Any]:
     """Add a partner while the deal is draft; shares may not exceed 100%."""
-    deal = get_coproduction(conn, coproduction_code)
-    if deal["status"] != "draft":
-        raise StateError(
-            f"partners can only change while draft (deal is {deal['status']})",
-            code="deal_not_draft",
-        )
-    partner_code = clean_code(code, "partner code")
-    bounded_int(share_bp, "share_bp", minimum=1, maximum=10_000)
-    if int(deal["shares_bp"]) + share_bp > 10_000:
-        raise ValidationError(
-            f"shares would total {int(deal['shares_bp']) + share_bp}bp, over 10000bp",
-            code="shares_over_100",
-        )
     with mutate(conn):
+        deal = get_coproduction(conn, coproduction_code)
+        if deal["status"] != "draft":
+            raise StateError(
+                f"partners can only change while draft (deal is {deal['status']})",
+                code="deal_not_draft",
+            )
+        partner_code = clean_code(code, "partner code")
+        bounded_int(share_bp, "share_bp", minimum=1, maximum=10_000)
+        if int(deal["shares_bp"]) + share_bp > 10_000:
+            raise ValidationError(
+                f"shares would total {int(deal['shares_bp']) + share_bp}bp, over 10000bp",
+                code="shares_over_100",
+            )
         if conn.execute(
             "SELECT id FROM coproduction_partners WHERE coproduction_id = ? AND code = ?",
             (int(deal["id"]), partner_code),
@@ -318,15 +318,15 @@ def set_share(
     share_bp: int,
 ) -> dict[str, Any]:
     """Re-cut a partner's share while the deal is still draft."""
-    deal = get_coproduction(conn, coproduction_code)
-    if deal["status"] != "draft":
-        raise StateError("shares are fixed once the deal leaves draft", code="deal_not_draft")
-    partner = get_partner(conn, coproduction_code, partner_code)
-    bounded_int(share_bp, "share_bp", minimum=1, maximum=10_000)
-    others = int(deal["shares_bp"]) - int(partner["share_bp"])
-    if others + share_bp > 10_000:
-        raise ValidationError("shares would exceed 10000bp", code="shares_over_100")
     with mutate(conn):
+        deal = get_coproduction(conn, coproduction_code)
+        if deal["status"] != "draft":
+            raise StateError("shares are fixed once the deal leaves draft", code="deal_not_draft")
+        partner = get_partner(conn, coproduction_code, partner_code)
+        bounded_int(share_bp, "share_bp", minimum=1, maximum=10_000)
+        others = int(deal["shares_bp"]) - int(partner["share_bp"])
+        if others + share_bp > 10_000:
+            raise ValidationError("shares would exceed 10000bp", code="shares_over_100")
         conn.execute(
             "UPDATE coproduction_partners SET share_bp = ? WHERE id = ?",
             (share_bp, int(partner["id"])),
@@ -350,36 +350,36 @@ def set_status(conn: sqlite3.Connection, actor: str, code: str, status: str) -> 
     draft/issued settlements.
     """
     _choice(status, STATUSES, "status")
-    deal = get_coproduction(conn, code)
-    current = str(deal["status"])
-    if status not in TRANSITIONS[current]:
-        raise StateError(f"deal cannot go from {current} to {status}", code="bad_transition")
-    if status in ("agreed", "active"):
-        partners = list_partners(conn, code)
-        if len(partners) < 2:
-            raise StateError(
-                "a co-production needs at least two partners", code="partners_required"
-            )
-        if not any(p["is_lead"] for p in partners):
-            raise StateError("a co-production needs a lead partner", code="lead_required")
-        if int(deal["shares_bp"]) != 10_000:
-            raise StateError(
-                f"shares total {deal['shares_bp']}bp, not 10000bp", code="shares_not_100"
-            )
-    if status == "closed":
-        if int(deal["unsettled_entries"]) > 0:
-            raise StateError(
-                f"{deal['unsettled_entries']} entr(ies) are still unsettled",
-                code="unsettled_entries",
-            )
-        open_settlements = conn.execute(
-            "SELECT COUNT(*) AS n FROM coproduction_settlements"
-            " WHERE coproduction_id = ? AND status IN ('draft', 'issued')",
-            (int(deal["id"]),),
-        ).fetchone()
-        if int(open_settlements["n"]) > 0:
-            raise StateError("open settlements remain", code="open_settlements")
     with mutate(conn):
+        deal = get_coproduction(conn, code)
+        current = str(deal["status"])
+        if status not in TRANSITIONS[current]:
+            raise StateError(f"deal cannot go from {current} to {status}", code="bad_transition")
+        if status in ("agreed", "active"):
+            partners = list_partners(conn, code)
+            if len(partners) < 2:
+                raise StateError(
+                    "a co-production needs at least two partners", code="partners_required"
+                )
+            if not any(p["is_lead"] for p in partners):
+                raise StateError("a co-production needs a lead partner", code="lead_required")
+            if int(deal["shares_bp"]) != 10_000:
+                raise StateError(
+                    f"shares total {deal['shares_bp']}bp, not 10000bp", code="shares_not_100"
+                )
+        if status == "closed":
+            if int(deal["unsettled_entries"]) > 0:
+                raise StateError(
+                    f"{deal['unsettled_entries']} entr(ies) are still unsettled",
+                    code="unsettled_entries",
+                )
+            open_settlements = conn.execute(
+                "SELECT COUNT(*) AS n FROM coproduction_settlements"
+                " WHERE coproduction_id = ? AND status IN ('draft', 'issued')",
+                (int(deal["id"]),),
+            ).fetchone()
+            if int(open_settlements["n"]) > 0:
+                raise StateError("open settlements remain", code="open_settlements")
         conn.execute("UPDATE coproductions SET status = ? WHERE id = ?", (status, int(deal["id"])))
         audit.record(
             conn,
@@ -432,15 +432,17 @@ def add_entry(
     deal is agreed, active or settling.
     """
     _choice(kind, ENTRY_KINDS, "kind")
-    deal = get_coproduction(conn, coproduction_code)
-    if deal["status"] not in ("agreed", "active", "settling"):
-        raise StateError(f"deal is {deal['status']}; money cannot move yet", code="deal_not_live")
-    bounded_int(amount_cents, "amount", minimum=1, maximum=MAX_CENTS)
-    day = parse_date(occurred_on, "occurred_on")
-    partner = get_partner(conn, coproduction_code, partner_code) if partner_code else None
-    if kind == "contribution" and partner is None:
-        raise ValidationError("a contribution must name its partner", code="partner_required")
     with mutate(conn):
+        deal = get_coproduction(conn, coproduction_code)
+        if deal["status"] not in ("agreed", "active", "settling"):
+            raise StateError(
+                f"deal is {deal['status']}; money cannot move yet", code="deal_not_live"
+            )
+        bounded_int(amount_cents, "amount", minimum=1, maximum=MAX_CENTS)
+        day = parse_date(occurred_on, "occurred_on")
+        partner = get_partner(conn, coproduction_code, partner_code) if partner_code else None
+        if kind == "contribution" and partner is None:
+            raise ValidationError("a contribution must name its partner", code="partner_required")
         cursor = conn.execute(
             "INSERT INTO coproduction_entries (coproduction_id, partner_id,"
             " kind, category, amount_cents, occurred_on, description)"
@@ -474,12 +476,12 @@ def add_entry(
 
 def void_entry(conn: sqlite3.Connection, actor: str, entry_id: int) -> dict[str, Any]:
     """Void an entry that no settlement has claimed yet."""
-    entry = _entry_view(conn, entry_id)
-    if entry["status"] == "void":
-        raise StateError("entry is already void", code="already_void")
-    if entry["settlement_id"] is not None:
-        raise StateError("entry is claimed by a settlement and frozen", code="entry_settled")
     with mutate(conn):
+        entry = _entry_view(conn, entry_id)
+        if entry["status"] == "void":
+            raise StateError("entry is already void", code="already_void")
+        if entry["settlement_id"] is not None:
+            raise StateError("entry is claimed by a settlement and frozen", code="entry_settled")
         conn.execute("UPDATE coproduction_entries SET status = 'void' WHERE id = ?", (entry_id,))
         audit.record(
             conn,
@@ -563,15 +565,15 @@ def create_settlement(
     period_to: str,
 ) -> dict[str, Any]:
     """Settle every unclaimed entry in a period by partner shares."""
-    deal = get_coproduction(conn, coproduction_code)
-    if deal["status"] not in ("active", "settling"):
-        raise StateError(f"deal is {deal['status']}; cannot settle yet", code="deal_not_live")
-    start = parse_date(period_from, "period_from")
-    end = parse_date(period_to, "period_to")
-    if end < start:
-        raise ValidationError("period_to is before period_from", code="bad_range")
-    partners = list_partners(conn, coproduction_code)
     with mutate(conn):
+        deal = get_coproduction(conn, coproduction_code)
+        if deal["status"] not in ("active", "settling"):
+            raise StateError(f"deal is {deal['status']}; cannot settle yet", code="deal_not_live")
+        start = parse_date(period_from, "period_from")
+        end = parse_date(period_to, "period_to")
+        if end < start:
+            raise ValidationError("period_to is before period_from", code="bad_range")
+        partners = list_partners(conn, coproduction_code)
         entries = conn.execute(
             "SELECT * FROM coproduction_entries WHERE coproduction_id = ?"
             " AND status = 'recorded' AND settlement_id IS NULL"
@@ -653,13 +655,17 @@ def set_settlement_status(
 ) -> dict[str, Any]:
     """Issue a draft settlement, or void it (releasing its entries)."""
     _choice(status, SETTLEMENT_STATUSES, "status")
-    settlement = _settlement_view(conn, settlement_id)
-    current = str(settlement["status"])
-    if status not in SETTLEMENT_TRANSITIONS[current]:
-        raise StateError(f"settlement cannot go from {current} to {status}", code="bad_transition")
-    if status == "paid":
-        raise StateError("a settlement becomes paid by paying its lines", code="pay_lines_instead")
     with mutate(conn):
+        settlement = _settlement_view(conn, settlement_id)
+        current = str(settlement["status"])
+        if status not in SETTLEMENT_TRANSITIONS[current]:
+            raise StateError(
+                f"settlement cannot go from {current} to {status}", code="bad_transition"
+            )
+        if status == "paid":
+            raise StateError(
+                "a settlement becomes paid by paying its lines", code="pay_lines_instead"
+            )
         if status == "void":
             conn.execute(
                 "UPDATE coproduction_entries SET settlement_id = NULL" " WHERE settlement_id = ?",
@@ -692,26 +698,26 @@ def pay_line(
     method: str = "",
 ) -> dict[str, Any]:
     """Pay (or collect) against one partner line of an issued settlement."""
-    settlement = _settlement_view(conn, settlement_id)
-    if settlement["status"] != "issued":
-        raise StateError(
-            f"settlement is {settlement['status']}, not issued", code="settlement_not_issued"
-        )
-    bounded_int(amount_cents, "amount", minimum=1, maximum=MAX_CENTS)
-    day = parse_date(paid_on, "paid_on")
-    partner = get_partner(conn, str(settlement["coproduction_code"]), partner_code)
-    line = next(
-        (item for item in settlement["lines"] if int(item["partner_id"]) == int(partner["id"])),
-        None,
-    )
-    if line is None:
-        raise NotFoundError("partner has no line on this settlement", code="line_not_found")
-    if amount_cents > int(line["outstanding_cents"]):
-        raise ValidationError(
-            f"payment exceeds the outstanding {line['outstanding_cents']} cents",
-            code="overpayment",
-        )
     with mutate(conn):
+        settlement = _settlement_view(conn, settlement_id)
+        if settlement["status"] != "issued":
+            raise StateError(
+                f"settlement is {settlement['status']}, not issued", code="settlement_not_issued"
+            )
+        bounded_int(amount_cents, "amount", minimum=1, maximum=MAX_CENTS)
+        day = parse_date(paid_on, "paid_on")
+        partner = get_partner(conn, str(settlement["coproduction_code"]), partner_code)
+        line = next(
+            (item for item in settlement["lines"] if int(item["partner_id"]) == int(partner["id"])),
+            None,
+        )
+        if line is None:
+            raise NotFoundError("partner has no line on this settlement", code="line_not_found")
+        if amount_cents > int(line["outstanding_cents"]):
+            raise ValidationError(
+                f"payment exceeds the outstanding {line['outstanding_cents']} cents",
+                code="overpayment",
+            )
         conn.execute(
             "INSERT INTO settlement_payments (settlement_id, partner_id,"
             " amount_cents, paid_on, method) VALUES (?, ?, ?, ?, ?)",

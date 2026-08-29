@@ -157,8 +157,8 @@ def set_product_status(
 ) -> dict[str, Any]:
     """Retire or reactivate a product; retired products do not sell."""
     _choice(status, PRODUCT_STATUSES, "status")
-    product = get_product(conn, code)
     with mutate(conn):
+        product = get_product(conn, code)
         conn.execute(
             "UPDATE concession_products SET status = ? WHERE id = ?",
             (status, int(product["id"])),
@@ -186,20 +186,22 @@ def set_product_price(
     """Reprice a product (future sales only; history keeps its price)."""
     if price_cents is None and cost_cents is None and reorder_level is None:
         raise ValidationError("nothing to update", code="no_change")
-    product = get_product(conn, code)
-    updates: dict[str, int] = {}
-    if price_cents is not None:
-        updates["price_cents"] = bounded_int(price_cents, "price", minimum=0, maximum=100_000_000)
-    if cost_cents is not None:
-        updates["cost_cents"] = bounded_int(cost_cents, "cost", minimum=0, maximum=100_000_000)
-    if reorder_level is not None:
-        updates["reorder_level"] = bounded_int(
-            reorder_level, "reorder_level", minimum=0, maximum=1_000_000
-        )
-    assignments = records.assignments_sql(
-        updates, frozenset({"cost_cents", "price_cents", "reorder_level"})
-    )
     with mutate(conn):
+        product = get_product(conn, code)
+        updates: dict[str, int] = {}
+        if price_cents is not None:
+            updates["price_cents"] = bounded_int(
+                price_cents, "price", minimum=0, maximum=100_000_000
+            )
+        if cost_cents is not None:
+            updates["cost_cents"] = bounded_int(cost_cents, "cost", minimum=0, maximum=100_000_000)
+        if reorder_level is not None:
+            updates["reorder_level"] = bounded_int(
+                reorder_level, "reorder_level", minimum=0, maximum=1_000_000
+            )
+        assignments = records.assignments_sql(
+            updates, frozenset({"cost_cents", "price_cents", "reorder_level"})
+        )
         conn.execute(
             f"UPDATE concession_products SET {assignments} WHERE id = ?",
             (*updates.values(), int(product["id"])),
@@ -265,19 +267,19 @@ def add_batch(
     expires = parse_date(expires_on, "expires_on") if expires_on else None
     if expires is not None and expires < received:
         raise ValidationError("expires_on is before received_on", code="bad_date_range")
-    product = get_product(conn, product_code)
-    if product["perishable"] and expires is None:
-        raise ValidationError(
-            f"{product['code']} is perishable; a batch needs --expires-on",
-            code="expiry_required",
-        )
-    cost = (
-        bounded_int(unit_cost_cents, "unit cost", minimum=0, maximum=100_000_000)
-        if unit_cost_cents is not None
-        else int(product["cost_cents"])
-    )
-    code = clean_code(batch_code, "batch code")
     with mutate(conn):
+        product = get_product(conn, product_code)
+        if product["perishable"] and expires is None:
+            raise ValidationError(
+                f"{product['code']} is perishable; a batch needs --expires-on",
+                code="expiry_required",
+            )
+        cost = (
+            bounded_int(unit_cost_cents, "unit cost", minimum=0, maximum=100_000_000)
+            if unit_cost_cents is not None
+            else int(product["cost_cents"])
+        )
+        code = clean_code(batch_code, "batch code")
         clash = conn.execute(
             "SELECT id FROM concession_batches WHERE product_id = ? AND batch_code = ?",
             (int(product["id"]), code),
@@ -406,46 +408,46 @@ def sell(
     day = parse_date(sold_on, "sold_on")
     if not items:
         raise ValidationError("a sale needs at least one item", code="no_items")
-    if performance_id is not None:
-        boxoffice.get_performance(conn, performance_id)
-    merged: dict[str, int] = {}
-    for code, quantity in items:
-        bounded_int(quantity, "quantity", minimum=1, maximum=1_000_000)
-        merged[clean_code(code, "product code")] = (
-            merged.get(clean_code(code, "product code"), 0) + quantity
-        )
-    # Plan every allocation before touching stock: all or nothing.
-    plan: list[tuple[dict[str, Any], int, list[tuple[dict[str, Any], int]]]] = []
-    subtotal = 0
-    cost_total = 0
-    for code, quantity in merged.items():
-        product = get_product(conn, code)
-        if product["status"] != "active":
-            raise StateError(f"product {code} is retired", code="product_retired")
-        available = sellable_stock(conn, int(product["id"]), day.isoformat())
-        if quantity > available:
-            raise ConflictError(
-                f"only {available} sellable {code} on {day.isoformat()};"
-                f" cannot sell {quantity}",
-                code="insufficient_stock",
-            )
-        allocations: list[tuple[dict[str, Any], int]] = []
-        left = quantity
-        for batch in _fifo_batches(conn, int(product["id"]), as_of=day.isoformat()):
-            if left == 0:
-                break
-            take = min(left, int(batch["quantity_remaining"]))
-            allocations.append((batch, take))
-            cost_total += take * int(batch["unit_cost_cents"])
-            left -= take
-        subtotal += quantity * int(product["price_cents"])
-        plan.append((product, quantity, allocations))
-    if payment_method == "comp":
-        discount = subtotal
-        discount_bp = 10_000
-    else:
-        discount = apply_bp(subtotal, discount_bp)
     with mutate(conn):
+        if performance_id is not None:
+            boxoffice.get_performance(conn, performance_id)
+        merged: dict[str, int] = {}
+        for code, quantity in items:
+            bounded_int(quantity, "quantity", minimum=1, maximum=1_000_000)
+            merged[clean_code(code, "product code")] = (
+                merged.get(clean_code(code, "product code"), 0) + quantity
+            )
+        # Plan every allocation before touching stock: all or nothing.
+        plan: list[tuple[dict[str, Any], int, list[tuple[dict[str, Any], int]]]] = []
+        subtotal = 0
+        cost_total = 0
+        for code, quantity in merged.items():
+            product = get_product(conn, code)
+            if product["status"] != "active":
+                raise StateError(f"product {code} is retired", code="product_retired")
+            available = sellable_stock(conn, int(product["id"]), day.isoformat())
+            if quantity > available:
+                raise ConflictError(
+                    f"only {available} sellable {code} on {day.isoformat()};"
+                    f" cannot sell {quantity}",
+                    code="insufficient_stock",
+                )
+            allocations: list[tuple[dict[str, Any], int]] = []
+            left = quantity
+            for batch in _fifo_batches(conn, int(product["id"]), as_of=day.isoformat()):
+                if left == 0:
+                    break
+                take = min(left, int(batch["quantity_remaining"]))
+                allocations.append((batch, take))
+                cost_total += take * int(batch["unit_cost_cents"])
+                left -= take
+            subtotal += quantity * int(product["price_cents"])
+            plan.append((product, quantity, allocations))
+        if payment_method == "comp":
+            discount = subtotal
+            discount_bp = 10_000
+        else:
+            discount = apply_bp(subtotal, discount_bp)
         cursor = conn.execute(
             "INSERT INTO concession_sales (performance_id, sold_on, payment_method,"
             " subtotal_cents, discount_bp, discount_cents, total_cents, cost_cents)"
@@ -507,10 +509,10 @@ def refund_sale(
 ) -> dict[str, Any]:
     """Refund a sale, restocking the exact batches it drew from."""
     day = parse_date(refunded_on, "refunded_on")
-    sale = _sale_view(conn, sale_id)
-    if sale["status"] != "completed":
-        raise StateError(f"sale #{sale_id} is {sale['status']}", code="not_refundable")
     with mutate(conn):
+        sale = _sale_view(conn, sale_id)
+        if sale["status"] != "completed":
+            raise StateError(f"sale #{sale_id} is {sale['status']}", code="not_refundable")
         allocations = conn.execute(
             "SELECT a.batch_id, a.quantity FROM concession_allocations a"
             " JOIN concession_sale_lines l ON l.id = a.sale_line_id WHERE l.sale_id = ?",
@@ -587,28 +589,28 @@ def record_wastage(
     _choice(reason, WASTAGE_REASONS, "reason")
     bounded_int(quantity, "quantity", minimum=1, maximum=10_000_000)
     day = parse_date(recorded_on, "recorded_on")
-    product = get_product(conn, product_code)
-    if batch_code is not None:
-        row = conn.execute(
-            "SELECT * FROM concession_batches WHERE product_id = ? AND batch_code = ?",
-            (int(product["id"]), clean_code(batch_code, "batch code")),
-        ).fetchone()
-        if row is None:
-            raise NotFoundError(
-                f"batch {batch_code} not found for {product['code']}", code="batch_not_found"
-            )
-        found = row_dict(row)
-        found = require_not_none(found, "found")
-        batches: list[dict[str, Any]] = [found]
-    else:
-        batches = _fifo_batches(conn, int(product["id"]), as_of=None)
-    on_hand = sum(int(batch["quantity_remaining"]) for batch in batches)
-    if quantity > on_hand:
-        raise ConflictError(
-            f"only {on_hand} {product['code']} on hand; cannot waste {quantity}",
-            code="insufficient_stock",
-        )
     with mutate(conn):
+        product = get_product(conn, product_code)
+        if batch_code is not None:
+            row = conn.execute(
+                "SELECT * FROM concession_batches WHERE product_id = ? AND batch_code = ?",
+                (int(product["id"]), clean_code(batch_code, "batch code")),
+            ).fetchone()
+            if row is None:
+                raise NotFoundError(
+                    f"batch {batch_code} not found for {product['code']}", code="batch_not_found"
+                )
+            found = row_dict(row)
+            found = require_not_none(found, "found")
+            batches: list[dict[str, Any]] = [found]
+        else:
+            batches = _fifo_batches(conn, int(product["id"]), as_of=None)
+        on_hand = sum(int(batch["quantity_remaining"]) for batch in batches)
+        if quantity > on_hand:
+            raise ConflictError(
+                f"only {on_hand} {product['code']} on hand; cannot waste {quantity}",
+                code="insufficient_stock",
+            )
         left = quantity
         cost = 0
         touched: list[int] = []

@@ -130,21 +130,23 @@ def add_room(
     has_shower: bool = False,
 ) -> dict[str, Any]:
     """Register a dressing room with its mirror-station capacity."""
-    venue = venues.get_venue(conn, venue_code)
-    code = clean_code(code, "room code")
-    kind = _choice(kind, ROOM_KINDS, "kind")
-    stations = bounded_int(stations, "stations", minimum=1, maximum=60)
-    cap = MAX_STATIONS.get(kind)
-    if cap is not None and stations > cap:
-        raise ValidationError(
-            f"a {kind} room holds at most {cap} stations, not {stations}",
-            code="stations_over_kind_cap",
-        )
-    if conn.execute(
-        "SELECT 1 FROM dressing_rooms WHERE venue_id = ? AND code = ?", (venue["id"], code)
-    ).fetchone():
-        raise ConflictError(f"room {code} already exists at {venue['code']}", code="duplicate_room")
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
+        code = clean_code(code, "room code")
+        kind = _choice(kind, ROOM_KINDS, "kind")
+        stations = bounded_int(stations, "stations", minimum=1, maximum=60)
+        cap = MAX_STATIONS.get(kind)
+        if cap is not None and stations > cap:
+            raise ValidationError(
+                f"a {kind} room holds at most {cap} stations, not {stations}",
+                code="stations_over_kind_cap",
+            )
+        if conn.execute(
+            "SELECT 1 FROM dressing_rooms WHERE venue_id = ? AND code = ?", (venue["id"], code)
+        ).fetchone():
+            raise ConflictError(
+                f"room {code} already exists at {venue['code']}", code="duplicate_room"
+            )
         cursor = conn.execute(
             "INSERT INTO dressing_rooms (venue_id, code, name, kind, stations,"
             " floor_label, accessible, has_shower) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -181,15 +183,15 @@ def set_room_status(
     allocations until it returns to active.
     """
     status = _choice(status, ROOM_STATUSES, "status")
-    room = get_room(conn, venue_code, room_code)
-    if room["status"] == status:
-        raise StateError(f"room {room['code']} is already {status}", code="bad_transition")
-    if status == "retired" and int(room["live_allocations"]) > 0:
-        raise StateError(
-            f"room {room['code']} still has {room['live_allocations']} live allocation(s)",
-            code="room_in_use",
-        )
     with mutate(conn):
+        room = get_room(conn, venue_code, room_code)
+        if room["status"] == status:
+            raise StateError(f"room {room['code']} is already {status}", code="bad_transition")
+        if status == "retired" and int(room["live_allocations"]) > 0:
+            raise StateError(
+                f"room {room['code']} still has {room['live_allocations']} live allocation(s)",
+                code="room_in_use",
+            )
         conn.execute("UPDATE dressing_rooms SET status = ? WHERE id = ?", (status, room["id"]))
         audit.record(
             conn,
@@ -318,31 +320,31 @@ def allocate_room(
     shared allocations may overlap each other (capacity is enforced
     when occupants are added).
     """
-    room = get_room(conn, venue_code, room_code)
-    if room["status"] == "retired":
-        raise StateError(f"room {room['code']} is retired", code="room_retired")
-    production = productions.get_production(conn, production_code)
-    if production["status"] in productions.FROZEN:
-        raise StateError(
-            f"production {production['code']} is {production['status']}",
-            code="production_frozen",
-        )
-    start, end = _range(starts_on, ends_on)
-    for other in _overlapping_allocations(conn, int(room["id"]), start, end):
-        if exclusive or other["exclusive"]:
-            raise ConflictError(
-                f"room {room['code']} is already allocated to"
-                f" {other['production_code']} {other['starts_on']}..{other['ends_on']}"
-                f" ({'exclusive' if other['exclusive'] else 'shared'})",
-                code="room_clash",
-            )
-        if other["production_id"] == production["id"]:
-            raise ConflictError(
-                f"{production['code']} already holds room {room['code']}"
-                f" {other['starts_on']}..{other['ends_on']}",
-                code="duplicate_allocation",
-            )
     with mutate(conn):
+        room = get_room(conn, venue_code, room_code)
+        if room["status"] == "retired":
+            raise StateError(f"room {room['code']} is retired", code="room_retired")
+        production = productions.get_production(conn, production_code)
+        if production["status"] in productions.FROZEN:
+            raise StateError(
+                f"production {production['code']} is {production['status']}",
+                code="production_frozen",
+            )
+        start, end = _range(starts_on, ends_on)
+        for other in _overlapping_allocations(conn, int(room["id"]), start, end):
+            if exclusive or other["exclusive"]:
+                raise ConflictError(
+                    f"room {room['code']} is already allocated to"
+                    f" {other['production_code']} {other['starts_on']}..{other['ends_on']}"
+                    f" ({'exclusive' if other['exclusive'] else 'shared'})",
+                    code="room_clash",
+                )
+            if other["production_id"] == production["id"]:
+                raise ConflictError(
+                    f"{production['code']} already holds room {room['code']}"
+                    f" {other['starts_on']}..{other['ends_on']}",
+                    code="duplicate_allocation",
+                )
         cursor = conn.execute(
             "INSERT INTO dressing_allocations (room_id, production_id, starts_on,"
             " ends_on, exclusive, notes) VALUES (?, ?, ?, ?, ?, ?)",
@@ -384,26 +386,26 @@ def _blocking_turnovers(
 
 def confirm_allocation(conn: sqlite3.Connection, actor: str, allocation_id: int) -> dict[str, Any]:
     """Confirm a planned allocation once the room is ready for it."""
-    allocation = _allocation_view(conn, allocation_id)
-    if allocation["status"] != "planned":
-        raise StateError(
-            f"allocation #{allocation_id} is {allocation['status']}; only planned confirms",
-            code="bad_transition",
-        )
-    if allocation["room_status"] != "active":
-        raise StateError(
-            f"room {allocation['room_code']} is {allocation['room_status']}",
-            code="room_not_active",
-        )
-    blockers = _blocking_turnovers(conn, allocation)
-    if blockers:
-        first = blockers[0]
-        raise StateError(
-            f"turnover #{first['id']} ({first['kind']}, {first['status']},"
-            f" scheduled {first['scheduled_on']}) blocks room {allocation['room_code']}",
-            code="turnover_blocking",
-        )
     with mutate(conn):
+        allocation = _allocation_view(conn, allocation_id)
+        if allocation["status"] != "planned":
+            raise StateError(
+                f"allocation #{allocation_id} is {allocation['status']}; only planned confirms",
+                code="bad_transition",
+            )
+        if allocation["room_status"] != "active":
+            raise StateError(
+                f"room {allocation['room_code']} is {allocation['room_status']}",
+                code="room_not_active",
+            )
+        blockers = _blocking_turnovers(conn, allocation)
+        if blockers:
+            first = blockers[0]
+            raise StateError(
+                f"turnover #{first['id']} ({first['kind']}, {first['status']},"
+                f" scheduled {first['scheduled_on']}) blocks room {allocation['room_code']}",
+                code="turnover_blocking",
+            )
         conn.execute(
             "UPDATE dressing_allocations SET status = 'confirmed' WHERE id = ?", (allocation_id,)
         )
@@ -421,18 +423,18 @@ def release_allocation(
     schedule_turnover: str | None = None,
 ) -> dict[str, Any]:
     """Release a confirmed allocation, optionally booking the clean."""
-    allocation = _allocation_view(conn, allocation_id)
-    if allocation["status"] != "confirmed":
-        raise StateError(
-            f"allocation #{allocation_id} is {allocation['status']}; only confirmed releases",
-            code="bad_transition",
-        )
-    turnover_kind = (
-        _choice(schedule_turnover, TURNOVER_KINDS, "schedule_turnover")
-        if schedule_turnover is not None
-        else None
-    )
     with mutate(conn):
+        allocation = _allocation_view(conn, allocation_id)
+        if allocation["status"] != "confirmed":
+            raise StateError(
+                f"allocation #{allocation_id} is {allocation['status']}; only confirmed releases",
+                code="bad_transition",
+            )
+        turnover_kind = (
+            _choice(schedule_turnover, TURNOVER_KINDS, "schedule_turnover")
+            if schedule_turnover is not None
+            else None
+        )
         conn.execute(
             "UPDATE dressing_allocations SET status = 'released' WHERE id = ?", (allocation_id,)
         )
@@ -462,13 +464,13 @@ def release_allocation(
 
 def cancel_allocation(conn: sqlite3.Connection, actor: str, allocation_id: int) -> dict[str, Any]:
     """Cancel a planned/confirmed allocation, freeing the room."""
-    allocation = _allocation_view(conn, allocation_id)
-    if allocation["status"] not in LIVE_ALLOCATIONS:
-        raise StateError(
-            f"allocation #{allocation_id} is {allocation['status']}; it cannot cancel",
-            code="bad_transition",
-        )
     with mutate(conn):
+        allocation = _allocation_view(conn, allocation_id)
+        if allocation["status"] not in LIVE_ALLOCATIONS:
+            raise StateError(
+                f"allocation #{allocation_id} is {allocation['status']}; it cannot cancel",
+                code="bad_transition",
+            )
         conn.execute(
             "UPDATE dressing_allocations SET status = 'cancelled' WHERE id = ?", (allocation_id,)
         )
@@ -660,13 +662,13 @@ def add_occupant(
 
 def remove_occupant(conn: sqlite3.Connection, actor: str, occupant_id: int) -> dict[str, Any]:
     """Remove an occupant from a live allocation."""
-    occupant = _occupant_view(conn, occupant_id)
-    if occupant["allocation_status"] not in LIVE_ALLOCATIONS:
-        raise StateError(
-            f"allocation #{occupant['allocation_id']} is {occupant['allocation_status']}",
-            code="allocation_closed",
-        )
     with mutate(conn):
+        occupant = _occupant_view(conn, occupant_id)
+        if occupant["allocation_status"] not in LIVE_ALLOCATIONS:
+            raise StateError(
+                f"allocation #{occupant['allocation_id']} is {occupant['allocation_status']}",
+                code="allocation_closed",
+            )
         conn.execute("DELETE FROM dressing_occupants WHERE id = ?", (occupant_id,))
         audit.record(
             conn,
@@ -737,10 +739,10 @@ def schedule_turnover(
     notes: str = "",
 ) -> dict[str, Any]:
     """Book a clean/inspect/repair/reset for a room."""
-    room = get_room(conn, venue_code, room_code)
-    kind = _choice(kind, TURNOVER_KINDS, "kind")
-    day = _day(scheduled_on, "scheduled_on")
     with mutate(conn):
+        room = get_room(conn, venue_code, room_code)
+        kind = _choice(kind, TURNOVER_KINDS, "kind")
+        day = _day(scheduled_on, "scheduled_on")
         cursor = conn.execute(
             "INSERT INTO dressing_turnovers (room_id, kind, scheduled_on, notes)"
             " VALUES (?, ?, ?, ?)",
@@ -769,16 +771,20 @@ def complete_turnover(
 ) -> dict[str, Any]:
     """Record a turnover done or failed; waiving needs a reason."""
     outcome = _choice(outcome, ("done", "failed", "waived"), "outcome")
-    turnover = _turnover_view(conn, turnover_id)
-    if turnover["status"] not in ("pending", "failed"):
-        raise StateError(f"turnover #{turnover_id} is {turnover['status']}", code="bad_transition")
-    day = _day(completed_on, "completed_on")
-    if day < str(turnover["scheduled_on"]):
-        raise ValidationError("completion cannot predate the schedule", code="bad_time")
-    clean_notes = clean_text(notes, "notes", max_length=500, allow_empty=True)
-    if outcome == "waived" and not clean_notes:
-        raise ValidationError("waiving a turnover needs a reason in notes", code="reason_required")
     with mutate(conn):
+        turnover = _turnover_view(conn, turnover_id)
+        if turnover["status"] not in ("pending", "failed"):
+            raise StateError(
+                f"turnover #{turnover_id} is {turnover['status']}", code="bad_transition"
+            )
+        day = _day(completed_on, "completed_on")
+        if day < str(turnover["scheduled_on"]):
+            raise ValidationError("completion cannot predate the schedule", code="bad_time")
+        clean_notes = clean_text(notes, "notes", max_length=500, allow_empty=True)
+        if outcome == "waived" and not clean_notes:
+            raise ValidationError(
+                "waiving a turnover needs a reason in notes", code="reason_required"
+            )
         conn.execute(
             "UPDATE dressing_turnovers SET status = ?, completed_on = ?,"
             " completed_by = ?, notes = ? WHERE id = ?",
@@ -901,13 +907,13 @@ def return_key(
     conn: sqlite3.Connection, actor: str, key_id: int, *, returned_on: str
 ) -> dict[str, Any]:
     """Return a key; the deposit is refunded in full."""
-    key = _key_view(conn, key_id)
-    if key["status"] != "issued":
-        raise StateError(f"key #{key_id} is {key['status']}", code="bad_transition")
-    day = _day(returned_on, "returned_on")
-    if day < str(key["issued_on"]):
-        raise ValidationError("return cannot predate issue", code="bad_time")
     with mutate(conn):
+        key = _key_view(conn, key_id)
+        if key["status"] != "issued":
+            raise StateError(f"key #{key_id} is {key['status']}", code="bad_transition")
+        day = _day(returned_on, "returned_on")
+        if day < str(key["issued_on"]):
+            raise ValidationError("return cannot predate issue", code="bad_time")
         conn.execute(
             "UPDATE dressing_keys SET status = 'returned', returned_on = ? WHERE id = ?",
             (day, key_id),
@@ -918,13 +924,13 @@ def return_key(
 
 def lose_key(conn: sqlite3.Connection, actor: str, key_id: int, *, lost_on: str) -> dict[str, Any]:
     """Report a key lost; the deposit is forfeited toward re-keying."""
-    key = _key_view(conn, key_id)
-    if key["status"] != "issued":
-        raise StateError(f"key #{key_id} is {key['status']}", code="bad_transition")
-    day = _day(lost_on, "lost_on")
-    if day < str(key["issued_on"]):
-        raise ValidationError("loss cannot predate issue", code="bad_time")
     with mutate(conn):
+        key = _key_view(conn, key_id)
+        if key["status"] != "issued":
+            raise StateError(f"key #{key_id} is {key['status']}", code="bad_transition")
+        day = _day(lost_on, "lost_on")
+        if day < str(key["issued_on"]):
+            raise ValidationError("loss cannot predate issue", code="bad_time")
         conn.execute(
             "UPDATE dressing_keys SET status = 'lost', returned_on = ?,"
             " forfeited_cents = deposit_cents WHERE id = ?",

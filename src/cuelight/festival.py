@@ -293,24 +293,27 @@ def create_festival(
     are programmed.
     """
     actor = require_actor(actor)
-    venue = venues.get_venue(conn, venue_code)
-    if venue["status"] == "closed":
-        raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
-    festival_code = clean_code(code, "festival code")
-    bounded_int(edition_year, "edition_year", minimum=2000, maximum=2100)
-    starts = parse_date(starts_on, "starts_on")
-    ends = parse_date(ends_on, "ends_on")
-    deadline = parse_date(submission_deadline_on, "submission_deadline_on")
-    if ends < starts:
-        raise ValidationError("ends_on must not be before starts_on", code="bad_festival_dates")
-    if deadline > starts:
-        raise ValidationError(
-            "submission_deadline_on must fall on or before starts_on", code="deadline_after_opening"
-        )
-    bounded_int(default_turnaround_minutes, "default_turnaround_minutes", minimum=0, maximum=480)
-    bounded_int(default_split_bp, "default_split_bp", minimum=0, maximum=10_000)
-    bounded_cents(default_slot_fee_cents, "default_slot_fee_cents", maximum=MAX_MONEY_CENTS)
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
+        if venue["status"] == "closed":
+            raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
+        festival_code = clean_code(code, "festival code")
+        bounded_int(edition_year, "edition_year", minimum=2000, maximum=2100)
+        starts = parse_date(starts_on, "starts_on")
+        ends = parse_date(ends_on, "ends_on")
+        deadline = parse_date(submission_deadline_on, "submission_deadline_on")
+        if ends < starts:
+            raise ValidationError("ends_on must not be before starts_on", code="bad_festival_dates")
+        if deadline > starts:
+            raise ValidationError(
+                "submission_deadline_on must fall on or before starts_on",
+                code="deadline_after_opening",
+            )
+        bounded_int(
+            default_turnaround_minutes, "default_turnaround_minutes", minimum=0, maximum=480
+        )
+        bounded_int(default_split_bp, "default_split_bp", minimum=0, maximum=10_000)
+        bounded_cents(default_slot_fee_cents, "default_slot_fee_cents", maximum=MAX_MONEY_CENTS)
         if conn.execute("SELECT id FROM festivals WHERE code = ?", (festival_code,)).fetchone():
             raise ConflictError(f"festival {festival_code} already exists", code="festival_exists")
         cursor = conn.execute(
@@ -417,28 +420,28 @@ def set_festival_defaults(
 ) -> dict[str, Any]:
     """Change the defaults future slots snapshot; programmed slots keep theirs."""
     actor = require_actor(actor)
-    festival = _festival_record(conn, code)
-    if festival["status"] not in ("draft", "open_for_submissions", "programming"):
-        raise StateError(
-            f"festival {festival['code']} is {festival['status']}; defaults are frozen",
-            code="festival_defaults_frozen",
-        )
-    updates: dict[str, int] = {}
-    if default_turnaround_minutes is not None:
-        updates["default_turnaround_minutes"] = bounded_int(
-            default_turnaround_minutes, "default_turnaround_minutes", minimum=0, maximum=480
-        )
-    if default_split_bp is not None:
-        updates["default_split_bp"] = bounded_int(
-            default_split_bp, "default_split_bp", minimum=0, maximum=10_000
-        )
-    if default_slot_fee_cents is not None:
-        updates["default_slot_fee_cents"] = bounded_cents(
-            default_slot_fee_cents, "default_slot_fee_cents", maximum=MAX_MONEY_CENTS
-        )
-    if not updates:
-        raise ValidationError("nothing to change", code="no_change_requested")
     with mutate(conn):
+        festival = _festival_record(conn, code)
+        if festival["status"] not in ("draft", "open_for_submissions", "programming"):
+            raise StateError(
+                f"festival {festival['code']} is {festival['status']}; defaults are frozen",
+                code="festival_defaults_frozen",
+            )
+        updates: dict[str, int] = {}
+        if default_turnaround_minutes is not None:
+            updates["default_turnaround_minutes"] = bounded_int(
+                default_turnaround_minutes, "default_turnaround_minutes", minimum=0, maximum=480
+            )
+        if default_split_bp is not None:
+            updates["default_split_bp"] = bounded_int(
+                default_split_bp, "default_split_bp", minimum=0, maximum=10_000
+            )
+        if default_slot_fee_cents is not None:
+            updates["default_slot_fee_cents"] = bounded_cents(
+                default_slot_fee_cents, "default_slot_fee_cents", maximum=MAX_MONEY_CENTS
+            )
+        if not updates:
+            raise ValidationError("nothing to change", code="no_change_requested")
         assignments = records.assignments_sql(
             updates,
             frozenset({"default_slot_fee_cents", "default_split_bp", "default_turnaround_minutes"}),
@@ -471,20 +474,20 @@ def set_festival_status(
     """
     actor = require_actor(actor)
     choice(status, FESTIVAL_STATUSES, "status")
-    festival = _festival_record(conn, code)
-    current = str(festival["status"])
-    if status == current:
-        raise StateError(f"festival {festival['code']} is already {status}", code="no_change")
-    if status not in FESTIVAL_TRANSITIONS[current]:
-        raise StateError(
-            f"festival {festival['code']} cannot move {current} -> {status}",
-            code="bad_festival_transition",
-        )
-    on_date = parse_date(on, "on") if on else None
-    starts = parse_date(str(festival["starts_on"]), "starts_on")
-    ends = parse_date(str(festival["ends_on"]), "ends_on")
-    cancelled_slots = 0
     with mutate(conn):
+        festival = _festival_record(conn, code)
+        current = str(festival["status"])
+        if status == current:
+            raise StateError(f"festival {festival['code']} is already {status}", code="no_change")
+        if status not in FESTIVAL_TRANSITIONS[current]:
+            raise StateError(
+                f"festival {festival['code']} cannot move {current} -> {status}",
+                code="bad_festival_transition",
+            )
+        on_date = parse_date(on, "on") if on else None
+        starts = parse_date(str(festival["starts_on"]), "starts_on")
+        ends = parse_date(str(festival["ends_on"]), "ends_on")
+        cancelled_slots = 0
         if status == "on_sale":
             programmed = conn.execute(
                 "SELECT COUNT(*) AS n FROM festival_slots WHERE festival_id = ?"
@@ -657,19 +660,19 @@ def set_company_status(
     """
     actor = require_actor(actor)
     choice(status, COMPANY_STATUSES, "status")
-    company = _company_record(conn, code)
-    current = str(company["status"])
-    if status == current:
-        raise StateError(f"company {company['code']} is already {status}", code="no_change")
-    if status not in COMPANY_TRANSITIONS[current]:
-        raise StateError(
-            f"company {company['code']} cannot move {current} -> {status}",
-            code="bad_company_transition",
-        )
-    note = clean_text(reason, "reason", allow_empty=True)
-    if status == "blacklisted" and not note:
-        raise ValidationError("blacklisting a company needs a reason", code="reason_required")
     with mutate(conn):
+        company = _company_record(conn, code)
+        current = str(company["status"])
+        if status == current:
+            raise StateError(f"company {company['code']} is already {status}", code="no_change")
+        if status not in COMPANY_TRANSITIONS[current]:
+            raise StateError(
+                f"company {company['code']} cannot move {current} -> {status}",
+                code="bad_company_transition",
+            )
+        note = clean_text(reason, "reason", allow_empty=True)
+        if status == "blacklisted" and not note:
+            raise ValidationError("blacklisting a company needs a reason", code="reason_required")
         if status in ("withdrawn", "blacklisted"):
             upcoming = conn.execute(
                 "SELECT code FROM festival_slots WHERE company_id = ?"
@@ -709,21 +712,21 @@ def update_company_contact(
 ) -> dict[str, Any]:
     """Correct a company's contact details without touching its status."""
     actor = require_actor(actor)
-    company = _company_record(conn, code)
-    updates: dict[str, str] = {}
-    if contact_name is not None:
-        updates["contact_name"] = clean_text(contact_name, "contact_name", allow_empty=True)
-    if contact_email is not None:
-        updates["contact_email"] = clean_email(contact_email, "contact_email")
-    if home_city is not None:
-        updates["home_city"] = clean_text(home_city, "home_city", allow_empty=True)
-    if home_country is not None:
-        updates["home_country"] = clean_text(
-            home_country, "home_country", max_length=64, allow_empty=True
-        )
-    if not updates:
-        raise ValidationError("nothing to change", code="no_change_requested")
     with mutate(conn):
+        company = _company_record(conn, code)
+        updates: dict[str, str] = {}
+        if contact_name is not None:
+            updates["contact_name"] = clean_text(contact_name, "contact_name", allow_empty=True)
+        if contact_email is not None:
+            updates["contact_email"] = clean_email(contact_email, "contact_email")
+        if home_city is not None:
+            updates["home_city"] = clean_text(home_city, "home_city", allow_empty=True)
+        if home_country is not None:
+            updates["home_country"] = clean_text(
+                home_country, "home_country", max_length=64, allow_empty=True
+            )
+        if not updates:
+            raise ValidationError("nothing to change", code="no_change_requested")
         assignments = records.assignments_sql(
             updates, frozenset({"contact_email", "contact_name", "home_city", "home_country"})
         )
@@ -770,31 +773,32 @@ def submit_show(
     """
     actor = require_actor(actor)
     choice(genre, GENRES, "genre")
-    festival = _festival_record(conn, festival_code)
-    company = _company_record(conn, company_code)
-    if festival["status"] != "open_for_submissions":
-        raise StateError(
-            f"festival {festival['code']} is {festival['status']};" " submissions are not open",
-            code="submissions_closed",
-        )
-    submitted = parse_date(submitted_on, "submitted_on")
-    deadline = parse_date(str(festival["submission_deadline_on"]), "submission_deadline_on")
-    if submitted > deadline:
-        raise StateError(
-            f"submissions for {festival['code']} closed on {deadline};" f" {submitted} is too late",
-            code="submission_deadline_passed",
-        )
-    if company["status"] in ("withdrawn", "blacklisted"):
-        raise StateError(
-            f"company {company['code']} is {company['status']} and cannot submit",
-            code="company_cannot_submit",
-        )
-    submission_code = clean_code(code, "submission code")
-    show_title = clean_text(title, "title")
-    bounded_int(runtime_minutes, "runtime_minutes", minimum=1, maximum=720)
-    bounded_int(company_size, "company_size", minimum=1, maximum=500)
-    bounded_cents(asking_guarantee_cents, "asking_guarantee_cents", maximum=MAX_MONEY_CENTS)
     with mutate(conn):
+        festival = _festival_record(conn, festival_code)
+        company = _company_record(conn, company_code)
+        if festival["status"] != "open_for_submissions":
+            raise StateError(
+                f"festival {festival['code']} is {festival['status']};" " submissions are not open",
+                code="submissions_closed",
+            )
+        submitted = parse_date(submitted_on, "submitted_on")
+        deadline = parse_date(str(festival["submission_deadline_on"]), "submission_deadline_on")
+        if submitted > deadline:
+            raise StateError(
+                f"submissions for {festival['code']} closed on {deadline};"
+                f" {submitted} is too late",
+                code="submission_deadline_passed",
+            )
+        if company["status"] in ("withdrawn", "blacklisted"):
+            raise StateError(
+                f"company {company['code']} is {company['status']} and cannot submit",
+                code="company_cannot_submit",
+            )
+        submission_code = clean_code(code, "submission code")
+        show_title = clean_text(title, "title")
+        bounded_int(runtime_minutes, "runtime_minutes", minimum=1, maximum=720)
+        bounded_int(company_size, "company_size", minimum=1, maximum=500)
+        bounded_cents(asking_guarantee_cents, "asking_guarantee_cents", maximum=MAX_MONEY_CENTS)
         if conn.execute(
             "SELECT id FROM festival_submissions WHERE code = ?", (submission_code,)
         ).fetchone():
@@ -925,43 +929,51 @@ def transition_submission(
     """
     actor = require_actor(actor)
     choice(state, SUBMISSION_STATES, "state")
-    submission = _submission_record(conn, code)
-    current = str(submission["state"])
-    if state == current:
-        raise StateError(f"submission {submission['code']} is already {state}", code="no_change")
-    if state not in SUBMISSION_TRANSITIONS[current]:
-        raise StateError(
-            f"submission {submission['code']} cannot move {current} -> {state}",
-            code="bad_submission_transition",
-        )
-    decided = parse_date(on, "on")
-    if decided < parse_date(str(submission["submitted_on"]), "submitted_on"):
-        raise ValidationError("a decision cannot predate the submission", code="decision_too_early")
-    note = clean_text(reason, "reason", allow_empty=True)
-    if state == "rejected" and not note:
-        raise ValidationError("rejecting a submission needs a reason", code="reason_required")
-    agreed: int | None = None
-    if state == "accepted":
-        if submission["festival_status"] not in ("open_for_submissions", "programming", "on_sale"):
-            raise StateError(
-                f"festival {submission['festival_code']} is"
-                f" {submission['festival_status']}; shows can no longer be accepted",
-                code="acceptance_closed",
-            )
-        if submission["company_status"] in ("withdrawn", "blacklisted"):
-            raise StateError(
-                f"company {submission['company_code']} is"
-                f" {submission['company_status']} and cannot be accepted",
-                code="company_cannot_be_accepted",
-            )
-        agreed = (
-            int(submission["asking_guarantee_cents"])
-            if agreed_guarantee_cents is None
-            else bounded_cents(
-                agreed_guarantee_cents, "agreed_guarantee_cents", maximum=MAX_MONEY_CENTS
-            )
-        )
     with mutate(conn):
+        submission = _submission_record(conn, code)
+        current = str(submission["state"])
+        if state == current:
+            raise StateError(
+                f"submission {submission['code']} is already {state}", code="no_change"
+            )
+        if state not in SUBMISSION_TRANSITIONS[current]:
+            raise StateError(
+                f"submission {submission['code']} cannot move {current} -> {state}",
+                code="bad_submission_transition",
+            )
+        decided = parse_date(on, "on")
+        if decided < parse_date(str(submission["submitted_on"]), "submitted_on"):
+            raise ValidationError(
+                "a decision cannot predate the submission", code="decision_too_early"
+            )
+        note = clean_text(reason, "reason", allow_empty=True)
+        if state == "rejected" and not note:
+            raise ValidationError("rejecting a submission needs a reason", code="reason_required")
+        agreed: int | None = None
+        if state == "accepted":
+            if submission["festival_status"] not in (
+                "open_for_submissions",
+                "programming",
+                "on_sale",
+            ):
+                raise StateError(
+                    f"festival {submission['festival_code']} is"
+                    f" {submission['festival_status']}; shows can no longer be accepted",
+                    code="acceptance_closed",
+                )
+            if submission["company_status"] in ("withdrawn", "blacklisted"):
+                raise StateError(
+                    f"company {submission['company_code']} is"
+                    f" {submission['company_status']} and cannot be accepted",
+                    code="company_cannot_be_accepted",
+                )
+            agreed = (
+                int(submission["asking_guarantee_cents"])
+                if agreed_guarantee_cents is None
+                else bounded_cents(
+                    agreed_guarantee_cents, "agreed_guarantee_cents", maximum=MAX_MONEY_CENTS
+                )
+            )
         if state == "withdrawn" and int(submission["live_slots"]):
             raise StateError(
                 f"submission {submission['code']} still holds"
@@ -1167,54 +1179,54 @@ def schedule_slot(
     is ``programming``, ``on_sale`` or ``live`` (late additions).
     """
     actor = require_actor(actor)
-    festival = _festival_record(conn, festival_code)
-    submission = _submission_record(conn, submission_code)
-    if int(submission["festival_id"]) != int(festival["id"]):
-        raise ConflictError(
-            f"submission {submission['code']} belongs to festival"
-            f" {submission['festival_code']}, not {festival['code']}",
-            code="submission_wrong_festival",
-        )
-    if submission["state"] != "accepted":
-        raise StateError(
-            f"submission {submission['code']} is {submission['state']};"
-            " only accepted shows can be scheduled",
-            code="submission_not_accepted",
-        )
-    if festival["status"] not in ("programming", "on_sale", "live"):
-        raise StateError(
-            f"festival {festival['code']} is {festival['status']};"
-            " slots are programmed from the programming phase",
-            code="festival_not_programming",
-        )
-    stage = venues.get_stage(conn, str(festival["venue_code"]), stage_code)
-    if stage["status"] != "active":
-        raise StateError(
-            f"stage {stage['code']} is {stage['status']} and cannot host slots",
-            code="stage_not_active",
-        )
-    starts = parse_datetime(starts_at, "starts_at")
-    ends = parse_datetime(ends_at, "ends_at")
-    turnaround = (
-        int(festival["default_turnaround_minutes"])
-        if turnaround_minutes is None
-        else bounded_int(turnaround_minutes, "turnaround_minutes", minimum=0, maximum=480)
-    )
-    _check_slot_window(festival, submission, starts, ends, turnaround)
-    resolved_capacity = _resolve_capacity(capacity, stage)
-    bounded_cents(ticket_price_cents, "ticket_price_cents", maximum=MAX_MONEY_CENTS)
-    fee = (
-        int(festival["default_slot_fee_cents"])
-        if slot_fee_cents is None
-        else bounded_cents(slot_fee_cents, "slot_fee_cents", maximum=MAX_MONEY_CENTS)
-    )
-    split = (
-        int(festival["default_split_bp"])
-        if split_bp is None
-        else bounded_int(split_bp, "split_bp", minimum=0, maximum=10_000)
-    )
-    slot_code = clean_code(code, "slot code")
     with mutate(conn):
+        festival = _festival_record(conn, festival_code)
+        submission = _submission_record(conn, submission_code)
+        if int(submission["festival_id"]) != int(festival["id"]):
+            raise ConflictError(
+                f"submission {submission['code']} belongs to festival"
+                f" {submission['festival_code']}, not {festival['code']}",
+                code="submission_wrong_festival",
+            )
+        if submission["state"] != "accepted":
+            raise StateError(
+                f"submission {submission['code']} is {submission['state']};"
+                " only accepted shows can be scheduled",
+                code="submission_not_accepted",
+            )
+        if festival["status"] not in ("programming", "on_sale", "live"):
+            raise StateError(
+                f"festival {festival['code']} is {festival['status']};"
+                " slots are programmed from the programming phase",
+                code="festival_not_programming",
+            )
+        stage = venues.get_stage(conn, str(festival["venue_code"]), stage_code)
+        if stage["status"] != "active":
+            raise StateError(
+                f"stage {stage['code']} is {stage['status']} and cannot host slots",
+                code="stage_not_active",
+            )
+        starts = parse_datetime(starts_at, "starts_at")
+        ends = parse_datetime(ends_at, "ends_at")
+        turnaround = (
+            int(festival["default_turnaround_minutes"])
+            if turnaround_minutes is None
+            else bounded_int(turnaround_minutes, "turnaround_minutes", minimum=0, maximum=480)
+        )
+        _check_slot_window(festival, submission, starts, ends, turnaround)
+        resolved_capacity = _resolve_capacity(capacity, stage)
+        bounded_cents(ticket_price_cents, "ticket_price_cents", maximum=MAX_MONEY_CENTS)
+        fee = (
+            int(festival["default_slot_fee_cents"])
+            if slot_fee_cents is None
+            else bounded_cents(slot_fee_cents, "slot_fee_cents", maximum=MAX_MONEY_CENTS)
+        )
+        split = (
+            int(festival["default_split_bp"])
+            if split_bp is None
+            else bounded_int(split_bp, "split_bp", minimum=0, maximum=10_000)
+        )
+        slot_code = clean_code(code, "slot code")
         if conn.execute("SELECT id FROM festival_slots WHERE code = ?", (slot_code,)).fetchone():
             raise ConflictError(f"slot {slot_code} already exists", code="slot_exists")
         _check_slot_conflicts(
@@ -1340,27 +1352,27 @@ def reschedule_slot(
     slot's existing capacity.
     """
     actor = require_actor(actor)
-    slot = _slot_record(conn, code)
-    if slot["status"] not in ("scheduled", "confirmed"):
-        raise StateError(
-            f"slot {slot['code']} is {slot['status']} and cannot be rescheduled",
-            code="slot_not_reschedulable",
-        )
-    festival = _festival_record(conn, str(slot["festival_code"]))
-    submission = _submission_record(conn, str(slot["submission_code"]))
-    stage = venues.get_stage(
-        conn, str(festival["venue_code"]), stage_code or str(slot["stage_code"])
-    )
-    if stage["status"] != "active":
-        raise StateError(
-            f"stage {stage['code']} is {stage['status']} and cannot host slots",
-            code="stage_not_active",
-        )
-    starts = parse_datetime(starts_at, "starts_at")
-    ends = parse_datetime(ends_at, "ends_at")
-    _check_slot_window(festival, submission, starts, ends, int(slot["turnaround_minutes"]))
-    _resolve_capacity(int(slot["capacity"]), stage)
     with mutate(conn):
+        slot = _slot_record(conn, code)
+        if slot["status"] not in ("scheduled", "confirmed"):
+            raise StateError(
+                f"slot {slot['code']} is {slot['status']} and cannot be rescheduled",
+                code="slot_not_reschedulable",
+            )
+        festival = _festival_record(conn, str(slot["festival_code"]))
+        submission = _submission_record(conn, str(slot["submission_code"]))
+        stage = venues.get_stage(
+            conn, str(festival["venue_code"]), stage_code or str(slot["stage_code"])
+        )
+        if stage["status"] != "active":
+            raise StateError(
+                f"stage {stage['code']} is {stage['status']} and cannot host slots",
+                code="stage_not_active",
+            )
+        starts = parse_datetime(starts_at, "starts_at")
+        ends = parse_datetime(ends_at, "ends_at")
+        _check_slot_window(festival, submission, starts, ends, int(slot["turnaround_minutes"]))
+        _resolve_capacity(int(slot["capacity"]), stage)
         _check_slot_conflicts(
             conn,
             stage_id=int(stage["id"]),
@@ -1409,41 +1421,41 @@ def set_slot_terms(
     neighbours on the stage and of the company's other slots.
     """
     actor = require_actor(actor)
-    slot = _slot_record(conn, code)
-    if slot["status"] not in ("scheduled", "confirmed"):
-        raise StateError(
-            f"slot {slot['code']} is {slot['status']}; its terms are closed",
-            code="slot_terms_closed",
-        )
-    updates: dict[str, int] = {}
-    if capacity is not None:
-        stage = venues.get_stage(conn, str(slot["venue_code"]), str(slot["stage_code"]))
-        updates["capacity"] = _resolve_capacity(capacity, stage)
-    if ticket_price_cents is not None:
-        updates["ticket_price_cents"] = bounded_cents(
-            ticket_price_cents, "ticket_price_cents", maximum=MAX_MONEY_CENTS
-        )
-    if slot_fee_cents is not None:
-        updates["slot_fee_cents"] = bounded_cents(
-            slot_fee_cents, "slot_fee_cents", maximum=MAX_MONEY_CENTS
-        )
-    if split_bp is not None:
-        updates["split_bp"] = bounded_int(split_bp, "split_bp", minimum=0, maximum=10_000)
-    new_turnaround = int(slot["turnaround_minutes"])
-    if turnaround_minutes is not None:
-        new_turnaround = bounded_int(
-            turnaround_minutes, "turnaround_minutes", minimum=0, maximum=480
-        )
-        updates["turnaround_minutes"] = new_turnaround
-    if not updates:
-        raise ValidationError("nothing to change", code="no_change_requested")
-    starts = parse_datetime(str(slot["starts_at"]), "starts_at")
-    ends = parse_datetime(str(slot["ends_at"]), "ends_at")
-    if turnaround_minutes is not None:
-        festival = _festival_record(conn, str(slot["festival_code"]))
-        submission = _submission_record(conn, str(slot["submission_code"]))
-        _check_slot_window(festival, submission, starts, ends, new_turnaround)
     with mutate(conn):
+        slot = _slot_record(conn, code)
+        if slot["status"] not in ("scheduled", "confirmed"):
+            raise StateError(
+                f"slot {slot['code']} is {slot['status']}; its terms are closed",
+                code="slot_terms_closed",
+            )
+        updates: dict[str, int] = {}
+        if capacity is not None:
+            stage = venues.get_stage(conn, str(slot["venue_code"]), str(slot["stage_code"]))
+            updates["capacity"] = _resolve_capacity(capacity, stage)
+        if ticket_price_cents is not None:
+            updates["ticket_price_cents"] = bounded_cents(
+                ticket_price_cents, "ticket_price_cents", maximum=MAX_MONEY_CENTS
+            )
+        if slot_fee_cents is not None:
+            updates["slot_fee_cents"] = bounded_cents(
+                slot_fee_cents, "slot_fee_cents", maximum=MAX_MONEY_CENTS
+            )
+        if split_bp is not None:
+            updates["split_bp"] = bounded_int(split_bp, "split_bp", minimum=0, maximum=10_000)
+        new_turnaround = int(slot["turnaround_minutes"])
+        if turnaround_minutes is not None:
+            new_turnaround = bounded_int(
+                turnaround_minutes, "turnaround_minutes", minimum=0, maximum=480
+            )
+            updates["turnaround_minutes"] = new_turnaround
+        if not updates:
+            raise ValidationError("nothing to change", code="no_change_requested")
+        starts = parse_datetime(str(slot["starts_at"]), "starts_at")
+        ends = parse_datetime(str(slot["ends_at"]), "ends_at")
+        if turnaround_minutes is not None:
+            festival = _festival_record(conn, str(slot["festival_code"]))
+            submission = _submission_record(conn, str(slot["submission_code"]))
+            _check_slot_window(festival, submission, starts, ends, new_turnaround)
         if turnaround_minutes is not None:
             _check_slot_conflicts(
                 conn,
@@ -1480,13 +1492,13 @@ def set_slot_terms(
 def confirm_slot(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Confirm a scheduled slot (contract signed, ready to sell/run)."""
     actor = require_actor(actor)
-    slot = _slot_record(conn, code)
-    if slot["status"] != "scheduled":
-        raise StateError(
-            f"slot {slot['code']} is {slot['status']}; only scheduled slots confirm",
-            code="slot_not_scheduled",
-        )
     with mutate(conn):
+        slot = _slot_record(conn, code)
+        if slot["status"] != "scheduled":
+            raise StateError(
+                f"slot {slot['code']} is {slot['status']}; only scheduled slots confirm",
+                code="slot_not_scheduled",
+            )
         conn.execute("UPDATE festival_slots SET status = 'confirmed' WHERE id = ?", (slot["id"],))
         audit.record(conn, actor, "festival.slot_confirm", "festival_slot", int(slot["id"]), {})
     return get_slot(conn, code)
@@ -1495,20 +1507,21 @@ def confirm_slot(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, A
 def perform_slot(conn: sqlite3.Connection, actor: str, code: str, *, on: str) -> dict[str, Any]:
     """Mark a confirmed slot performed once its window has ended."""
     actor = require_actor(actor)
-    slot = _slot_record(conn, code)
-    if slot["status"] != "confirmed":
-        raise StateError(
-            f"slot {slot['code']} is {slot['status']}; only confirmed slots perform",
-            code="slot_not_confirmed",
-        )
-    moment = parse_datetime(on, "on")
-    ends = parse_datetime(str(slot["ends_at"]), "ends_at")
-    if moment < ends:
-        raise StateError(
-            f"slot {slot['code']} ends {slot['ends_at']};" " it cannot be performed before then",
-            code="slot_not_finished",
-        )
     with mutate(conn):
+        slot = _slot_record(conn, code)
+        if slot["status"] != "confirmed":
+            raise StateError(
+                f"slot {slot['code']} is {slot['status']}; only confirmed slots perform",
+                code="slot_not_confirmed",
+            )
+        moment = parse_datetime(on, "on")
+        ends = parse_datetime(str(slot["ends_at"]), "ends_at")
+        if moment < ends:
+            raise StateError(
+                f"slot {slot['code']} ends {slot['ends_at']};"
+                " it cannot be performed before then",
+                code="slot_not_finished",
+            )
         conn.execute("UPDATE festival_slots SET status = 'performed' WHERE id = ?", (slot["id"],))
         audit.record(
             conn,
@@ -1528,14 +1541,14 @@ def cancel_slot(conn: sqlite3.Connection, actor: str, code: str, *, reason: str)
     cancelling needs a reason, which the schedule keeps visible.
     """
     actor = require_actor(actor)
-    slot = _slot_record(conn, code)
-    if slot["status"] not in ("scheduled", "confirmed"):
-        raise StateError(
-            f"slot {slot['code']} is {slot['status']} and cannot be cancelled",
-            code="slot_not_cancellable",
-        )
-    note = clean_text(reason, "reason")
     with mutate(conn):
+        slot = _slot_record(conn, code)
+        if slot["status"] not in ("scheduled", "confirmed"):
+            raise StateError(
+                f"slot {slot['code']} is {slot['status']} and cannot be cancelled",
+                code="slot_not_cancellable",
+            )
+        note = clean_text(reason, "reason")
         conn.execute(
             "UPDATE festival_slots SET status = 'cancelled', cancel_reason = ?" " WHERE id = ?",
             (note, slot["id"]),
@@ -1566,34 +1579,34 @@ def record_boxoffice(
     A draft settlement simply recomputes from the corrected figures.
     """
     actor = require_actor(actor)
-    slot = _slot_record(conn, code)
-    moment = parse_datetime(on, "on")
-    ends = parse_datetime(str(slot["ends_at"]), "ends_at")
-    if slot["status"] == "confirmed" and moment < ends:
-        raise StateError(
-            f"slot {slot['code']} ends {slot['ends_at']};"
-            " box office is recorded after the performance",
-            code="slot_not_finished",
-        )
-    if slot["status"] not in ("confirmed", "performed"):
-        raise StateError(
-            f"slot {slot['code']} is {slot['status']};"
-            " box office needs a confirmed or performed slot",
-            code="slot_not_performed",
-        )
-    bounded_cents(gross_cents, "gross_cents", maximum=MAX_MONEY_CENTS)
-    bounded_cents(refunds_cents, "refunds_cents", maximum=MAX_MONEY_CENTS)
-    bounded_int(tickets_sold, "tickets_sold", minimum=0, maximum=100_000)
-    if tickets_sold > int(slot["capacity"]):
-        raise ValidationError(
-            f"tickets_sold {tickets_sold} exceeds slot capacity {slot['capacity']}",
-            code="tickets_over_capacity",
-        )
-    if refunds_cents > gross_cents:
-        raise ValidationError(
-            f"refunds {refunds_cents} exceed gross {gross_cents}", code="refunds_over_gross"
-        )
     with mutate(conn):
+        slot = _slot_record(conn, code)
+        moment = parse_datetime(on, "on")
+        ends = parse_datetime(str(slot["ends_at"]), "ends_at")
+        if slot["status"] == "confirmed" and moment < ends:
+            raise StateError(
+                f"slot {slot['code']} ends {slot['ends_at']};"
+                " box office is recorded after the performance",
+                code="slot_not_finished",
+            )
+        if slot["status"] not in ("confirmed", "performed"):
+            raise StateError(
+                f"slot {slot['code']} is {slot['status']};"
+                " box office needs a confirmed or performed slot",
+                code="slot_not_performed",
+            )
+        bounded_cents(gross_cents, "gross_cents", maximum=MAX_MONEY_CENTS)
+        bounded_cents(refunds_cents, "refunds_cents", maximum=MAX_MONEY_CENTS)
+        bounded_int(tickets_sold, "tickets_sold", minimum=0, maximum=100_000)
+        if tickets_sold > int(slot["capacity"]):
+            raise ValidationError(
+                f"tickets_sold {tickets_sold} exceeds slot capacity {slot['capacity']}",
+                code="tickets_over_capacity",
+            )
+        if refunds_cents > gross_cents:
+            raise ValidationError(
+                f"refunds {refunds_cents} exceed gross {gross_cents}", code="refunds_over_gross"
+            )
         frozen = conn.execute(
             "SELECT se.code FROM festival_settlement_lines line"
             " JOIN festival_settlements se ON se.id = line.settlement_id"
@@ -1801,16 +1814,16 @@ def create_settlement(
     One live settlement per company per festival.
     """
     actor = require_actor(actor)
-    festival = _festival_record(conn, festival_code)
-    company = _company_record(conn, company_code)
-    as_of_date = parse_date(as_of, "as_of")
-    guarantee = (
-        _default_guarantee(conn, int(festival["id"]), int(company["id"]))
-        if guarantee_cents is None
-        else bounded_cents(guarantee_cents, "guarantee_cents", maximum=MAX_MONEY_CENTS)
-    )
-    settlement_code = clean_code(code, "settlement code")
     with mutate(conn):
+        festival = _festival_record(conn, festival_code)
+        company = _company_record(conn, company_code)
+        as_of_date = parse_date(as_of, "as_of")
+        guarantee = (
+            _default_guarantee(conn, int(festival["id"]), int(company["id"]))
+            if guarantee_cents is None
+            else bounded_cents(guarantee_cents, "guarantee_cents", maximum=MAX_MONEY_CENTS)
+        )
+        settlement_code = clean_code(code, "settlement code")
         _check_settleable(conn, festival, company, as_of_date)
         if conn.execute(
             "SELECT id FROM festival_settlements WHERE code = ?", (settlement_code,)
@@ -1931,21 +1944,22 @@ def recompute_settlement(
     voiding and reissuing, never quietly recomputing under a company.
     """
     actor = require_actor(actor)
-    settlement = _settlement_record(conn, code)
-    if settlement["status"] != "draft":
-        raise StateError(
-            f"settlement {settlement['code']} is {settlement['status']};" " only drafts recompute",
-            code="settlement_frozen",
-        )
-    festival = _festival_record(conn, str(settlement["festival_code"]))
-    company = _company_record(conn, str(settlement["company_code"]))
-    as_of_date = parse_date(as_of, "as_of")
-    guarantee = (
-        int(settlement["guarantee_cents"])
-        if guarantee_cents is None
-        else bounded_cents(guarantee_cents, "guarantee_cents", maximum=MAX_MONEY_CENTS)
-    )
     with mutate(conn):
+        settlement = _settlement_record(conn, code)
+        if settlement["status"] != "draft":
+            raise StateError(
+                f"settlement {settlement['code']} is {settlement['status']};"
+                " only drafts recompute",
+                code="settlement_frozen",
+            )
+        festival = _festival_record(conn, str(settlement["festival_code"]))
+        company = _company_record(conn, str(settlement["company_code"]))
+        as_of_date = parse_date(as_of, "as_of")
+        guarantee = (
+            int(settlement["guarantee_cents"])
+            if guarantee_cents is None
+            else bounded_cents(guarantee_cents, "guarantee_cents", maximum=MAX_MONEY_CENTS)
+        )
         _check_settleable(conn, festival, company, as_of_date)
         conn.execute(
             "UPDATE festival_settlements SET as_of = ?, guarantee_cents = ? WHERE id = ?",
@@ -1973,22 +1987,22 @@ def issue_settlement(
     to move in either direction.
     """
     actor = require_actor(actor)
-    settlement = _settlement_record(conn, code)
-    if settlement["status"] != "draft":
-        raise StateError(
-            f"settlement {settlement['code']} is {settlement['status']};" " only drafts issue",
-            code="settlement_not_draft",
-        )
-    issued = parse_date(issued_on, "issued_on")
-    due = parse_date(due_on, "due_on")
-    if due < issued:
-        raise ValidationError("due_on must not be before issued_on", code="bad_due_date")
-    if issued < parse_date(str(settlement["as_of"]), "as_of"):
-        raise ValidationError(
-            "a settlement cannot issue before its as-of date", code="issue_before_as_of"
-        )
-    zero = int(settlement["amount_due_cents"]) == 0
     with mutate(conn):
+        settlement = _settlement_record(conn, code)
+        if settlement["status"] != "draft":
+            raise StateError(
+                f"settlement {settlement['code']} is {settlement['status']};" " only drafts issue",
+                code="settlement_not_draft",
+            )
+        issued = parse_date(issued_on, "issued_on")
+        due = parse_date(due_on, "due_on")
+        if due < issued:
+            raise ValidationError("due_on must not be before issued_on", code="bad_due_date")
+        if issued < parse_date(str(settlement["as_of"]), "as_of"):
+            raise ValidationError(
+                "a settlement cannot issue before its as-of date", code="issue_before_as_of"
+            )
+        zero = int(settlement["amount_due_cents"]) == 0
         conn.execute(
             "UPDATE festival_settlements SET status = ?, issued_on = ?,"
             " due_on = ?, issued_by = ?, paid_on = ? WHERE id = ?",
@@ -2022,21 +2036,22 @@ def void_settlement(
     it can never be voided -- money already moved is history.
     """
     actor = require_actor(actor)
-    settlement = _settlement_record(conn, code)
-    if settlement["status"] not in ("draft", "issued"):
-        raise StateError(
-            f"settlement {settlement['code']} is {settlement['status']}" " and cannot be voided",
-            code="settlement_not_voidable",
-        )
-    note = clean_text(reason, "reason")
-    approver = clean_text(approved_by, "approved_by")
-    if approver.lower() == str(settlement["created_by"]).lower():
-        raise StateError("the void approver cannot be the creator", code="self_approval")
-    if approver.lower() == actor.lower():
-        raise StateError(
-            "the void approver cannot be the person recording it", code="self_approval"
-        )
     with mutate(conn):
+        settlement = _settlement_record(conn, code)
+        if settlement["status"] not in ("draft", "issued"):
+            raise StateError(
+                f"settlement {settlement['code']} is {settlement['status']}"
+                " and cannot be voided",
+                code="settlement_not_voidable",
+            )
+        note = clean_text(reason, "reason")
+        approver = clean_text(approved_by, "approved_by")
+        if approver.lower() == str(settlement["created_by"]).lower():
+            raise StateError("the void approver cannot be the creator", code="self_approval")
+        if approver.lower() == actor.lower():
+            raise StateError(
+                "the void approver cannot be the person recording it", code="self_approval"
+            )
         if int(settlement["paid_cents"]):
             raise StateError(
                 f"settlement {settlement['code']} already has payments;" " it cannot be voided",
@@ -2077,31 +2092,31 @@ def record_settlement_payment(
     """
     actor = require_actor(actor)
     choice(method, PAYMENT_METHODS, "method")
-    settlement = _settlement_record(conn, code)
-    if settlement["status"] not in ("issued", "part_paid"):
-        raise StateError(
-            f"settlement {settlement['code']} is {settlement['status']};"
-            " payments need an issued settlement",
-            code="settlement_not_issued",
-        )
-    bounded_int(amount_cents, "amount_cents", minimum=1, maximum=MAX_MONEY_CENTS)
-    paid_date = parse_date(paid_on, "paid_on")
-    if paid_date < parse_date(str(settlement["issued_on"]), "issued_on"):
-        raise ValidationError(
-            "a payment cannot predate the settlement issue", code="payment_before_issue"
-        )
-    outstanding = abs(_outstanding(settlement))
-    if amount_cents > outstanding:
-        raise ConflictError(
-            f"payment {amount_cents} exceeds the outstanding {outstanding}"
-            f" on settlement {settlement['code']}",
-            code="settlement_overpaid",
-        )
-    due = int(settlement["amount_due_cents"])
-    direction = "to_company" if due > 0 else "from_company"
-    new_paid = int(settlement["paid_cents"]) + amount_cents
-    settled = new_paid == abs(due)
     with mutate(conn):
+        settlement = _settlement_record(conn, code)
+        if settlement["status"] not in ("issued", "part_paid"):
+            raise StateError(
+                f"settlement {settlement['code']} is {settlement['status']};"
+                " payments need an issued settlement",
+                code="settlement_not_issued",
+            )
+        bounded_int(amount_cents, "amount_cents", minimum=1, maximum=MAX_MONEY_CENTS)
+        paid_date = parse_date(paid_on, "paid_on")
+        if paid_date < parse_date(str(settlement["issued_on"]), "issued_on"):
+            raise ValidationError(
+                "a payment cannot predate the settlement issue", code="payment_before_issue"
+            )
+        outstanding = abs(_outstanding(settlement))
+        if amount_cents > outstanding:
+            raise ConflictError(
+                f"payment {amount_cents} exceeds the outstanding {outstanding}"
+                f" on settlement {settlement['code']}",
+                code="settlement_overpaid",
+            )
+        due = int(settlement["amount_due_cents"])
+        direction = "to_company" if due > 0 else "from_company"
+        new_paid = int(settlement["paid_cents"]) + amount_cents
+        settled = new_paid == abs(due)
         cursor = conn.execute(
             "INSERT INTO festival_payments (settlement_id, direction, amount_cents,"
             " method, reference, paid_on, recorded_by) VALUES (?, ?, ?, ?, ?, ?, ?)",

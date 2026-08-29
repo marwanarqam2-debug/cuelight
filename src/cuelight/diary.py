@@ -255,41 +255,43 @@ def add_hold(
     notes: str = "",
 ) -> dict[str, Any]:
     """Pencil, hold or (if the diary is clear) confirm stage time."""
-    stage = venues.get_stage(conn, venue_code, stage_code)
-    if stage["status"] != "active":
-        raise StateError(f"stage {stage['code']} is {stage['status']}", code="stage_not_active")
-    kind = _choice(kind, HOLD_KINDS, "kind")
-    status = _choice(status, ("pencilled", "held", "confirmed"), "status")
-    start, end = _span(starts_at, ends_at)
-    option_rank = bounded_int(option_rank, "option_rank", minimum=1, maximum=99)
-    production_id = None
-    if kind in HOUSE_KINDS:
-        if production_code is not None:
-            raise ValidationError(
-                f"a {kind} hold belongs to the house, not a production",
-                code="house_hold_production",
-            )
-    else:
-        if production_code is None:
-            raise ValidationError(f"a {kind} hold needs a production", code="production_required")
-        production = productions.get_production(conn, production_code)
-        if production["status"] in productions.FROZEN:
-            raise StateError(
-                f"production {production['code']} is {production['status']}",
-                code="production_frozen",
-            )
-        production_id = int(production["id"])
-    expires = None
-    if expires_at is not None:
-        if status == "confirmed":
-            raise ValidationError("a confirmed hold has no option expiry", code="bad_expiry")
-        expires_dt = parse_datetime(expires_at, "expires_at")
-        if expires_dt >= end:
-            raise ValidationError(
-                "an option must expire before the held time ends", code="bad_expiry"
-            )
-        expires = format_datetime(expires_dt)
     with mutate(conn):
+        stage = venues.get_stage(conn, venue_code, stage_code)
+        if stage["status"] != "active":
+            raise StateError(f"stage {stage['code']} is {stage['status']}", code="stage_not_active")
+        kind = _choice(kind, HOLD_KINDS, "kind")
+        status = _choice(status, ("pencilled", "held", "confirmed"), "status")
+        start, end = _span(starts_at, ends_at)
+        option_rank = bounded_int(option_rank, "option_rank", minimum=1, maximum=99)
+        production_id = None
+        if kind in HOUSE_KINDS:
+            if production_code is not None:
+                raise ValidationError(
+                    f"a {kind} hold belongs to the house, not a production",
+                    code="house_hold_production",
+                )
+        else:
+            if production_code is None:
+                raise ValidationError(
+                    f"a {kind} hold needs a production", code="production_required"
+                )
+            production = productions.get_production(conn, production_code)
+            if production["status"] in productions.FROZEN:
+                raise StateError(
+                    f"production {production['code']} is {production['status']}",
+                    code="production_frozen",
+                )
+            production_id = int(production["id"])
+        expires = None
+        if expires_at is not None:
+            if status == "confirmed":
+                raise ValidationError("a confirmed hold has no option expiry", code="bad_expiry")
+            expires_dt = parse_datetime(expires_at, "expires_at")
+            if expires_dt >= end:
+                raise ValidationError(
+                    "an option must expire before the held time ends", code="bad_expiry"
+                )
+            expires = format_datetime(expires_dt)
         cursor = conn.execute(
             "INSERT INTO diary_holds (stage_id, production_id, kind, title,"
             " starts_at, ends_at, status, option_rank, expires_at, notes)"
@@ -339,33 +341,33 @@ def set_hold_status(
     the waiting options with first refusal on the freed time.
     """
     status = _choice(status, HOLD_STATUSES, "status")
-    hold = _hold_view(conn, hold_id)
-    if status not in HOLD_TRANSITIONS[str(hold["status"])]:
-        raise StateError(
-            f"hold #{hold_id} is {hold['status']}; it cannot become {status}",
-            code="bad_transition",
-        )
-    if status == "confirmed":
-        clashes = hold_clashes(conn, hold)
-        if clashes:
-            first = clashes[0]
-            raise ConflictError(
-                f"hold #{hold_id} clashes with {first['type']} #{first['id']}"
-                f" ({first['production_code'] or 'house'})"
-                f" {first['starts_at']}..{first['ends_at']}",
-                code="diary_clash",
-            )
-    waiting: list[dict[str, Any]] = []
-    if status in ("released", "cancelled") and hold["status"] == "confirmed":
-        waiting = [
-            other
-            for other in _live_holds(
-                conn, int(hold["stage_id"]), str(hold["starts_at"]), str(hold["ends_at"])
-            )
-            if other["id"] != hold_id and other["status"] in OPTION_STATUSES
-        ]
-        waiting.sort(key=lambda other: (int(other["option_rank"]), int(other["id"])))
     with mutate(conn):
+        hold = _hold_view(conn, hold_id)
+        if status not in HOLD_TRANSITIONS[str(hold["status"])]:
+            raise StateError(
+                f"hold #{hold_id} is {hold['status']}; it cannot become {status}",
+                code="bad_transition",
+            )
+        if status == "confirmed":
+            clashes = hold_clashes(conn, hold)
+            if clashes:
+                first = clashes[0]
+                raise ConflictError(
+                    f"hold #{hold_id} clashes with {first['type']} #{first['id']}"
+                    f" ({first['production_code'] or 'house'})"
+                    f" {first['starts_at']}..{first['ends_at']}",
+                    code="diary_clash",
+                )
+        waiting: list[dict[str, Any]] = []
+        if status in ("released", "cancelled") and hold["status"] == "confirmed":
+            waiting = [
+                other
+                for other in _live_holds(
+                    conn, int(hold["stage_id"]), str(hold["starts_at"]), str(hold["ends_at"])
+                )
+                if other["id"] != hold_id and other["status"] in OPTION_STATUSES
+            ]
+            waiting.sort(key=lambda other: (int(other["option_rank"]), int(other["id"])))
         conn.execute("UPDATE diary_holds SET status = ? WHERE id = ?", (status, hold_id))
         audit.record(conn, actor, "diary.hold_status", "diary_hold", hold_id, {"status": status})
     result = _hold_view(conn, hold_id)
@@ -386,15 +388,15 @@ def set_hold_status(
 def sweep_expired(conn: sqlite3.Connection, actor: str, *, as_of: str) -> list[dict[str, Any]]:
     """Expire pencilled/held options whose option expiry has passed."""
     moment = format_datetime(parse_datetime(as_of, "as_of"))
-    rows = conn.execute(
-        "SELECT id FROM diary_holds"
-        " WHERE status IN ('pencilled', 'held')"
-        "   AND expires_at IS NOT NULL AND expires_at <= ?"
-        " ORDER BY expires_at, id",
-        (moment,),
-    ).fetchall()
-    expired = []
     with mutate(conn):
+        rows = conn.execute(
+            "SELECT id FROM diary_holds"
+            " WHERE status IN ('pencilled', 'held')"
+            "   AND expires_at IS NOT NULL AND expires_at <= ?"
+            " ORDER BY expires_at, id",
+            (moment,),
+        ).fetchall()
+        expired = []
         for row in rows:
             hold_id = int(row["id"])
             conn.execute("UPDATE diary_holds SET status = 'expired' WHERE id = ?", (hold_id,))

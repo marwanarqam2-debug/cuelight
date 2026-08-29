@@ -411,18 +411,20 @@ def set_commissioner_status(
     """
     actor = require_actor(actor)
     choice(status, PARTY_STATUSES, "status")
-    party = _commissioner_record(conn, code)
-    if status == party["status"]:
-        raise StateError(f"commissioner {party['code']} is already {status}", code="no_transition")
-    if status == "blocked" and not reason.strip():
-        raise ValidationError("blocking a commissioner needs a reason", code="reason_required")
-    if status != "active" and int(party["live_commissions"]) > 0:
-        raise StateError(
-            f"commissioner {party['code']} has {party['live_commissions']}"
-            " live commission(s); finish or cancel them first",
-            code="commissioner_has_live_commissions",
-        )
     with mutate(conn):
+        party = _commissioner_record(conn, code)
+        if status == party["status"]:
+            raise StateError(
+                f"commissioner {party['code']} is already {status}", code="no_transition"
+            )
+        if status == "blocked" and not reason.strip():
+            raise ValidationError("blocking a commissioner needs a reason", code="reason_required")
+        if status != "active" and int(party["live_commissions"]) > 0:
+            raise StateError(
+                f"commissioner {party['code']} has {party['live_commissions']}"
+                " live commission(s); finish or cancel them first",
+                code="commissioner_has_live_commissions",
+            )
         conn.execute("UPDATE commissioners SET status = ? WHERE id = ?", (status, party["id"]))
         audit.record(
             conn,
@@ -453,12 +455,12 @@ def create_artist(
     artist_code = clean_code(code, "artist code")
     choice(kind, ARTIST_KINDS, "kind")
     person_id: int | None = None
-    if person_code is not None:
-        person = people.get_person(conn, person_code)
-        if person["status"] != "active":
-            raise StateError(f"person {person['code']} is not active", code="person_not_active")
-        person_id = int(person["id"])
     with mutate(conn):
+        if person_code is not None:
+            person = people.get_person(conn, person_code)
+            if person["status"] != "active":
+                raise StateError(f"person {person['code']} is not active", code="person_not_active")
+            person_id = int(person["id"])
         if conn.execute(
             "SELECT id FROM commissioning_artists WHERE code = ?", (artist_code,)
         ).fetchone():
@@ -537,18 +539,18 @@ def set_artist_status(
     """
     actor = require_actor(actor)
     choice(status, PARTY_STATUSES, "status")
-    party = _artist_record(conn, code)
-    if status == party["status"]:
-        raise StateError(f"artist {party['code']} is already {status}", code="no_transition")
-    if status == "blocked" and not reason.strip():
-        raise ValidationError("blocking an artist needs a reason", code="reason_required")
-    if status != "active" and int(party["live_commissions"]) > 0:
-        raise StateError(
-            f"artist {party['code']} has {party['live_commissions']}"
-            " live commission(s); finish or cancel them first",
-            code="artist_has_live_commissions",
-        )
     with mutate(conn):
+        party = _artist_record(conn, code)
+        if status == party["status"]:
+            raise StateError(f"artist {party['code']} is already {status}", code="no_transition")
+        if status == "blocked" and not reason.strip():
+            raise ValidationError("blocking an artist needs a reason", code="reason_required")
+        if status != "active" and int(party["live_commissions"]) > 0:
+            raise StateError(
+                f"artist {party['code']} has {party['live_commissions']}"
+                " live commission(s); finish or cancel them first",
+                code="artist_has_live_commissions",
+            )
         conn.execute(
             "UPDATE commissioning_artists SET status = ? WHERE id = ?", (status, party["id"])
         )
@@ -596,32 +598,32 @@ def create_commission(
     choice(form, FORMS, "form")
     bounded_cents(fee_cents, "fee_cents", minimum=1, maximum=MAX_FEE_CENTS)
     proposed = parse_date(proposed_on, "proposed_on")
-    commissioner = _commissioner_record(conn, commissioner_code)
-    artist = _artist_record(conn, artist_code)
-    _check_party_can_commission(commissioner, "commissioner")
-    _check_party_can_commission(artist, "artist")
-    venue_id: int | None = None
-    starts: date | None = None
-    ends: date | None = None
-    if (exclusivity_starts_on is None) != (exclusivity_ends_on is None):
-        raise ValidationError(
-            "exclusivity window needs both a start and an end date",
-            code="bad_exclusivity_window",
-        )
-    if exclusivity_starts_on is not None and premiere_venue_code is None:
-        raise ValidationError(
-            "an exclusivity window needs a premiere venue", code="premiere_venue_required"
-        )
-    if premiere_venue_code is not None:
-        venue = venues.get_venue(conn, premiere_venue_code)
-        if venue["status"] == "closed":
-            raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
-        venue_id = int(venue["id"])
-    if exclusivity_starts_on is not None and exclusivity_ends_on is not None:
-        starts = parse_date(exclusivity_starts_on, "exclusivity_starts_on")
-        ends = parse_date(exclusivity_ends_on, "exclusivity_ends_on")
-        _validate_window(starts, ends)
     with mutate(conn):
+        commissioner = _commissioner_record(conn, commissioner_code)
+        artist = _artist_record(conn, artist_code)
+        _check_party_can_commission(commissioner, "commissioner")
+        _check_party_can_commission(artist, "artist")
+        venue_id: int | None = None
+        starts: date | None = None
+        ends: date | None = None
+        if (exclusivity_starts_on is None) != (exclusivity_ends_on is None):
+            raise ValidationError(
+                "exclusivity window needs both a start and an end date",
+                code="bad_exclusivity_window",
+            )
+        if exclusivity_starts_on is not None and premiere_venue_code is None:
+            raise ValidationError(
+                "an exclusivity window needs a premiere venue", code="premiere_venue_required"
+            )
+        if premiere_venue_code is not None:
+            venue = venues.get_venue(conn, premiere_venue_code)
+            if venue["status"] == "closed":
+                raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
+            venue_id = int(venue["id"])
+        if exclusivity_starts_on is not None and exclusivity_ends_on is not None:
+            starts = parse_date(exclusivity_starts_on, "exclusivity_starts_on")
+            ends = parse_date(exclusivity_ends_on, "exclusivity_ends_on")
+            _validate_window(starts, ends)
         if conn.execute("SELECT id FROM commissions WHERE code = ?", (commission_code,)).fetchone():
             raise ConflictError(
                 f"commission {commission_code} already exists", code="commission_exists"
@@ -750,30 +752,31 @@ def update_commission_terms(
     changes go through waiving milestones instead.
     """
     actor = require_actor(actor)
-    commission = _commission_record(conn, code)
-    if commission["status"] != "proposed":
-        raise StateError(
-            f"commission {commission['code']} is {commission['status']};"
-            " terms are frozen once contracted",
-            code="commission_terms_frozen",
-        )
-    updates: dict[str, Any] = {}
-    if fee_cents is not None:
-        bounded_cents(fee_cents, "fee_cents", minimum=1, maximum=MAX_FEE_CENTS)
-        scheduled = _commission_totals(conn, int(commission["id"]))["scheduled_cents"]
-        if fee_cents < scheduled:
-            raise ConflictError(
-                f"fee cannot drop below the {scheduled} cents already" " scheduled in milestones",
-                code="fee_below_scheduled",
-            )
-        updates["fee_cents"] = fee_cents
-    if brief is not None:
-        updates["brief"] = clean_text(brief, "brief", max_length=2000)
-    if form is not None:
-        updates["form"] = choice(form, FORMS, "form")
-    if not updates:
-        raise ValidationError("nothing to change", code="no_change_requested")
     with mutate(conn):
+        commission = _commission_record(conn, code)
+        if commission["status"] != "proposed":
+            raise StateError(
+                f"commission {commission['code']} is {commission['status']};"
+                " terms are frozen once contracted",
+                code="commission_terms_frozen",
+            )
+        updates: dict[str, Any] = {}
+        if fee_cents is not None:
+            bounded_cents(fee_cents, "fee_cents", minimum=1, maximum=MAX_FEE_CENTS)
+            scheduled = _commission_totals(conn, int(commission["id"]))["scheduled_cents"]
+            if fee_cents < scheduled:
+                raise ConflictError(
+                    f"fee cannot drop below the {scheduled} cents already"
+                    " scheduled in milestones",
+                    code="fee_below_scheduled",
+                )
+            updates["fee_cents"] = fee_cents
+        if brief is not None:
+            updates["brief"] = clean_text(brief, "brief", max_length=2000)
+        if form is not None:
+            updates["form"] = choice(form, FORMS, "form")
+        if not updates:
+            raise ValidationError("nothing to change", code="no_change_requested")
         assignments = records.assignments_sql(updates, frozenset({"brief", "fee_cents", "form"}))
         conn.execute(
             f"UPDATE commissions SET {assignments} WHERE id = ?",
@@ -806,35 +809,35 @@ def set_premiere_promise(
     is history and cannot move.
     """
     actor = require_actor(actor)
-    commission = _commission_record(conn, code)
-    if commission["status"] in ("premiered", "cancelled"):
-        raise StateError(
-            f"commission {commission['code']} is {commission['status']};"
-            " its premiere promise cannot change",
-            code="premiere_promise_frozen",
-        )
-    if (exclusivity_starts_on is None) != (exclusivity_ends_on is None):
-        raise ValidationError(
-            "exclusivity window needs both a start and an end date",
-            code="bad_exclusivity_window",
-        )
-    if venue_code is None and exclusivity_starts_on is not None:
-        raise ValidationError(
-            "an exclusivity window needs a premiere venue", code="premiere_venue_required"
-        )
-    venue_id: int | None = None
-    starts: date | None = None
-    ends: date | None = None
-    if venue_code is not None:
-        venue = venues.get_venue(conn, venue_code)
-        if venue["status"] == "closed":
-            raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
-        venue_id = int(venue["id"])
-    if exclusivity_starts_on is not None and exclusivity_ends_on is not None:
-        starts = parse_date(exclusivity_starts_on, "exclusivity_starts_on")
-        ends = parse_date(exclusivity_ends_on, "exclusivity_ends_on")
-        _validate_window(starts, ends)
     with mutate(conn):
+        commission = _commission_record(conn, code)
+        if commission["status"] in ("premiered", "cancelled"):
+            raise StateError(
+                f"commission {commission['code']} is {commission['status']};"
+                " its premiere promise cannot change",
+                code="premiere_promise_frozen",
+            )
+        if (exclusivity_starts_on is None) != (exclusivity_ends_on is None):
+            raise ValidationError(
+                "exclusivity window needs both a start and an end date",
+                code="bad_exclusivity_window",
+            )
+        if venue_code is None and exclusivity_starts_on is not None:
+            raise ValidationError(
+                "an exclusivity window needs a premiere venue", code="premiere_venue_required"
+            )
+        venue_id: int | None = None
+        starts: date | None = None
+        ends: date | None = None
+        if venue_code is not None:
+            venue = venues.get_venue(conn, venue_code)
+            if venue["status"] == "closed":
+                raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
+            venue_id = int(venue["id"])
+        if exclusivity_starts_on is not None and exclusivity_ends_on is not None:
+            starts = parse_date(exclusivity_starts_on, "exclusivity_starts_on")
+            ends = parse_date(exclusivity_ends_on, "exclusivity_ends_on")
+            _validate_window(starts, ends)
         if venue_id is not None and starts is not None and ends is not None:
             _check_premiere_conflict(
                 conn,
@@ -897,102 +900,107 @@ def transition_commission(
     """
     actor = require_actor(actor)
     choice(status, COMMISSION_STATUSES, "status")
-    commission = _commission_record(conn, code)
-    current = str(commission["status"])
-    if status not in COMMISSION_TRANSITIONS[current]:
-        raise StateError(
-            f"commission {commission['code']} is {current};" f" it cannot move to {status}",
-            code="bad_commission_transition",
-        )
-    when = parse_date(on, "on")
-    totals = _commission_totals(conn, int(commission["id"]))
-    updates: dict[str, Any] = {"status": status}
-    if status == "contracted":
-        if when < parse_date(str(commission["proposed_on"]), "proposed_on"):
-            raise ValidationError(
-                "contract date must not precede the proposal", code="contract_before_proposal"
-            )
-        if totals["milestones"] == 0:
-            raise StateError(
-                "a commission needs at least one milestone before contracting",
-                code="no_milestones",
-            )
-        if totals["scheduled_cents"] != int(commission["fee_cents"]):
-            raise ConflictError(
-                f"milestones schedule {totals['scheduled_cents']} of"
-                f" {commission['fee_cents']} cents; they must sum exactly"
-                " to the fee before contracting",
-                code="milestones_do_not_sum_to_fee",
-            )
-        updates["contracted_on"] = when.isoformat()
-    elif status == "in_development":
-        if when < parse_date(str(commission["contracted_on"]), "contracted_on"):
-            raise ValidationError(
-                "development cannot start before the contract date",
-                code="development_before_contract",
-            )
-        updates["development_started_on"] = when.isoformat()
-    elif status == "delivered":
-        if totals["outstanding_milestones"] > 0:
-            raise StateError(
-                f"{totals['outstanding_milestones']} milestone(s) are still"
-                " pending, submitted or rejected; approve or waive them first",
-                code="milestones_outstanding",
-            )
-        if totals["approved"] == 0:
-            raise StateError(
-                "a delivered commission needs at least one approved milestone",
-                code="no_approved_milestone",
-            )
-        last = conn.execute(
-            "SELECT MAX(decided_on) AS last FROM commission_milestones" " WHERE commission_id = ?",
-            (commission["id"],),
-        ).fetchone()
-        if last["last"] is not None and when < parse_date(str(last["last"]), "decided_on"):
-            raise ValidationError(
-                "delivery cannot precede the last milestone decision",
-                code="delivery_before_approval",
-            )
-        updates["delivered_on"] = when.isoformat()
-    elif status == "premiered":
-        if commission["premiere_venue_id"] is None:
-            raise StateError(
-                "no premiere venue is promised for this commission",
-                code="premiere_venue_required",
-            )
-        if when < parse_date(str(commission["delivered_on"]), "delivered_on"):
-            raise ValidationError(
-                "the premiere cannot precede delivery", code="premiere_before_delivery"
-            )
-        if commission["exclusivity_starts_on"] is not None:
-            starts = parse_date(str(commission["exclusivity_starts_on"]), "exclusivity_starts_on")
-            ends = parse_date(str(commission["exclusivity_ends_on"]), "exclusivity_ends_on")
-            if not starts <= when <= ends:
-                raise ConflictError(
-                    f"premiere {when.isoformat()} falls outside the exclusivity"
-                    f" window {starts.isoformat()} to {ends.isoformat()}",
-                    code="premiere_outside_window",
-                )
-        updates["premiered_on"] = when.isoformat()
-    elif status == "cancelled":
-        if not reason.strip():
-            raise ValidationError("cancelling a commission needs a reason", code="reason_required")
-        if totals["paid_cents"] > 0:
-            approver = approved_by.strip()
-            if not approver:
-                raise ValidationError(
-                    "cancelling after payments needs a second approver",
-                    code="approver_required",
-                )
-            if approver == actor:
-                raise ValidationError(
-                    "the cancelling approver must differ from the actor",
-                    code="approver_must_differ",
-                )
-            updates["cancel_approved_by"] = approver
-        updates["cancelled_on"] = when.isoformat()
-        updates["cancel_reason"] = clean_text(reason, "reason", max_length=500)
     with mutate(conn):
+        commission = _commission_record(conn, code)
+        current = str(commission["status"])
+        if status not in COMMISSION_TRANSITIONS[current]:
+            raise StateError(
+                f"commission {commission['code']} is {current};" f" it cannot move to {status}",
+                code="bad_commission_transition",
+            )
+        when = parse_date(on, "on")
+        totals = _commission_totals(conn, int(commission["id"]))
+        updates: dict[str, Any] = {"status": status}
+        if status == "contracted":
+            if when < parse_date(str(commission["proposed_on"]), "proposed_on"):
+                raise ValidationError(
+                    "contract date must not precede the proposal", code="contract_before_proposal"
+                )
+            if totals["milestones"] == 0:
+                raise StateError(
+                    "a commission needs at least one milestone before contracting",
+                    code="no_milestones",
+                )
+            if totals["scheduled_cents"] != int(commission["fee_cents"]):
+                raise ConflictError(
+                    f"milestones schedule {totals['scheduled_cents']} of"
+                    f" {commission['fee_cents']} cents; they must sum exactly"
+                    " to the fee before contracting",
+                    code="milestones_do_not_sum_to_fee",
+                )
+            updates["contracted_on"] = when.isoformat()
+        elif status == "in_development":
+            if when < parse_date(str(commission["contracted_on"]), "contracted_on"):
+                raise ValidationError(
+                    "development cannot start before the contract date",
+                    code="development_before_contract",
+                )
+            updates["development_started_on"] = when.isoformat()
+        elif status == "delivered":
+            if totals["outstanding_milestones"] > 0:
+                raise StateError(
+                    f"{totals['outstanding_milestones']} milestone(s) are still"
+                    " pending, submitted or rejected; approve or waive them first",
+                    code="milestones_outstanding",
+                )
+            if totals["approved"] == 0:
+                raise StateError(
+                    "a delivered commission needs at least one approved milestone",
+                    code="no_approved_milestone",
+                )
+            last = conn.execute(
+                "SELECT MAX(decided_on) AS last FROM commission_milestones"
+                " WHERE commission_id = ?",
+                (commission["id"],),
+            ).fetchone()
+            if last["last"] is not None and when < parse_date(str(last["last"]), "decided_on"):
+                raise ValidationError(
+                    "delivery cannot precede the last milestone decision",
+                    code="delivery_before_approval",
+                )
+            updates["delivered_on"] = when.isoformat()
+        elif status == "premiered":
+            if commission["premiere_venue_id"] is None:
+                raise StateError(
+                    "no premiere venue is promised for this commission",
+                    code="premiere_venue_required",
+                )
+            if when < parse_date(str(commission["delivered_on"]), "delivered_on"):
+                raise ValidationError(
+                    "the premiere cannot precede delivery", code="premiere_before_delivery"
+                )
+            if commission["exclusivity_starts_on"] is not None:
+                starts = parse_date(
+                    str(commission["exclusivity_starts_on"]), "exclusivity_starts_on"
+                )
+                ends = parse_date(str(commission["exclusivity_ends_on"]), "exclusivity_ends_on")
+                if not starts <= when <= ends:
+                    raise ConflictError(
+                        f"premiere {when.isoformat()} falls outside the exclusivity"
+                        f" window {starts.isoformat()} to {ends.isoformat()}",
+                        code="premiere_outside_window",
+                    )
+            updates["premiered_on"] = when.isoformat()
+        elif status == "cancelled":
+            if not reason.strip():
+                raise ValidationError(
+                    "cancelling a commission needs a reason", code="reason_required"
+                )
+            if totals["paid_cents"] > 0:
+                approver = approved_by.strip()
+                if not approver:
+                    raise ValidationError(
+                        "cancelling after payments needs a second approver",
+                        code="approver_required",
+                    )
+                if approver == actor:
+                    raise ValidationError(
+                        "the cancelling approver must differ from the actor",
+                        code="approver_must_differ",
+                    )
+                updates["cancel_approved_by"] = approver
+            updates["cancelled_on"] = when.isoformat()
+            updates["cancel_reason"] = clean_text(reason, "reason", max_length=500)
         if (
             status == "contracted"
             and commission["premiere_venue_id"] is not None
@@ -1074,13 +1082,14 @@ def add_milestone(
     bounded_int(seq, "seq", minimum=1, maximum=100)
     bounded_cents(amount_cents, "amount_cents", minimum=1, maximum=MAX_FEE_CENTS)
     due = parse_date(due_on, "due_on")
-    commission = _commission_record(conn, commission_code)
-    if commission["status"] not in ("proposed", "contracted"):
-        raise StateError(
-            f"commission {commission['code']} is {commission['status']};" " milestones are frozen",
-            code="milestones_frozen",
-        )
     with mutate(conn):
+        commission = _commission_record(conn, commission_code)
+        if commission["status"] not in ("proposed", "contracted"):
+            raise StateError(
+                f"commission {commission['code']} is {commission['status']};"
+                " milestones are frozen",
+                code="milestones_frozen",
+            )
         if conn.execute(
             "SELECT id FROM commission_milestones WHERE code = ?", (milestone_code,)
         ).fetchone():
@@ -1190,74 +1199,76 @@ def transition_milestone(
     """
     actor = require_actor(actor)
     choice(state, MILESTONE_STATES, "state")
-    milestone = _milestone_record(conn, code)
-    current = str(milestone["state"])
-    allowed: dict[str, tuple[str, ...]] = {
-        "pending": ("submitted", "waived"),
-        "submitted": ("approved", "rejected", "waived"),
-        "rejected": ("submitted", "waived"),
-        "approved": (),
-        "waived": (),
-    }
-    if state not in allowed[current]:
-        raise StateError(
-            f"milestone {milestone['code']} is {current}; it cannot move to {state}",
-            code="bad_milestone_transition",
-        )
-    when = parse_date(on, "on")
-    updates: dict[str, Any] = {"state": state}
-    if state == "submitted":
-        if milestone["commission_status"] not in ("contracted", "in_development"):
-            raise StateError(
-                f"commission {milestone['commission_code']} is"
-                f" {milestone['commission_status']}; milestones submit only"
-                " once contracted and before delivery",
-                code="commission_not_submittable",
-            )
-        updates.update(
-            submitted_on=when.isoformat(),
-            submitted_by=actor,
-            decided_on=None,
-            decided_by="",
-            decision_reason="",
-        )
-    elif state in ("approved", "rejected"):
-        if actor == milestone["submitted_by"]:
-            raise ValidationError(
-                "the milestone decider must differ from its submitter",
-                code="decider_must_differ",
-            )
-        if when < parse_date(str(milestone["submitted_on"]), "submitted_on"):
-            raise ValidationError(
-                "a milestone decision cannot precede its submission",
-                code="decision_before_submission",
-            )
-        if state == "rejected" and not reason.strip():
-            raise ValidationError("rejecting a milestone needs a reason", code="reason_required")
-        updates.update(
-            decided_on=when.isoformat(),
-            decided_by=actor,
-            decision_reason=clean_text(reason, "reason", max_length=500, allow_empty=True),
-        )
-    elif state == "waived":
-        if milestone["commission_status"] in ("premiered", "cancelled"):
-            raise StateError(
-                f"commission {milestone['commission_code']} is"
-                f" {milestone['commission_status']}; milestones are frozen",
-                code="milestones_frozen",
-            )
-        if not reason.strip():
-            raise ValidationError("waiving a milestone needs a reason", code="reason_required")
-        if int(milestone["paid_cents"]) > 0:
-            raise StateError(
-                "a milestone with payments cannot be waived", code="milestone_has_payments"
-            )
-        updates.update(
-            decided_on=when.isoformat(),
-            decided_by=actor,
-            decision_reason=clean_text(reason, "reason", max_length=500),
-        )
     with mutate(conn):
+        milestone = _milestone_record(conn, code)
+        current = str(milestone["state"])
+        allowed: dict[str, tuple[str, ...]] = {
+            "pending": ("submitted", "waived"),
+            "submitted": ("approved", "rejected", "waived"),
+            "rejected": ("submitted", "waived"),
+            "approved": (),
+            "waived": (),
+        }
+        if state not in allowed[current]:
+            raise StateError(
+                f"milestone {milestone['code']} is {current}; it cannot move to {state}",
+                code="bad_milestone_transition",
+            )
+        when = parse_date(on, "on")
+        updates: dict[str, Any] = {"state": state}
+        if state == "submitted":
+            if milestone["commission_status"] not in ("contracted", "in_development"):
+                raise StateError(
+                    f"commission {milestone['commission_code']} is"
+                    f" {milestone['commission_status']}; milestones submit only"
+                    " once contracted and before delivery",
+                    code="commission_not_submittable",
+                )
+            updates.update(
+                submitted_on=when.isoformat(),
+                submitted_by=actor,
+                decided_on=None,
+                decided_by="",
+                decision_reason="",
+            )
+        elif state in ("approved", "rejected"):
+            if actor == milestone["submitted_by"]:
+                raise ValidationError(
+                    "the milestone decider must differ from its submitter",
+                    code="decider_must_differ",
+                )
+            if when < parse_date(str(milestone["submitted_on"]), "submitted_on"):
+                raise ValidationError(
+                    "a milestone decision cannot precede its submission",
+                    code="decision_before_submission",
+                )
+            if state == "rejected" and not reason.strip():
+                raise ValidationError(
+                    "rejecting a milestone needs a reason", code="reason_required"
+                )
+            updates.update(
+                decided_on=when.isoformat(),
+                decided_by=actor,
+                decision_reason=clean_text(reason, "reason", max_length=500, allow_empty=True),
+            )
+        elif state == "waived":
+            if milestone["commission_status"] in ("premiered", "cancelled"):
+                raise StateError(
+                    f"commission {milestone['commission_code']} is"
+                    f" {milestone['commission_status']}; milestones are frozen",
+                    code="milestones_frozen",
+                )
+            if not reason.strip():
+                raise ValidationError("waiving a milestone needs a reason", code="reason_required")
+            if int(milestone["paid_cents"]) > 0:
+                raise StateError(
+                    "a milestone with payments cannot be waived", code="milestone_has_payments"
+                )
+            updates.update(
+                decided_on=when.isoformat(),
+                decided_by=actor,
+                decision_reason=clean_text(reason, "reason", max_length=500),
+            )
         assignments = records.assignments_sql(
             updates,
             frozenset(
@@ -1311,31 +1322,31 @@ def record_payment(
     bounded_cents(amount_cents, "amount_cents", minimum=1, maximum=MAX_FEE_CENTS)
     paid = parse_date(paid_on, "paid_on")
     payment_reference = clean_text(reference, "reference", max_length=100)
-    milestone = _milestone_record(conn, milestone_code)
-    if milestone["state"] != "approved":
-        raise StateError(
-            f"milestone {milestone['code']} is {milestone['state']};"
-            " only approved milestones are payable",
-            code="milestone_not_approved",
-        )
-    if milestone["commission_status"] in ("proposed", "cancelled"):
-        raise StateError(
-            f"commission {milestone['commission_code']} is"
-            f" {milestone['commission_status']}; payments are closed",
-            code="commission_payments_closed",
-        )
-    if paid < parse_date(str(milestone["decided_on"]), "decided_on"):
-        raise ValidationError(
-            "a tranche cannot be paid before its milestone was approved",
-            code="payment_before_approval",
-        )
-    if amount_cents > int(milestone["unpaid_cents"]):
-        raise ConflictError(
-            f"payment of {amount_cents} exceeds the milestone's unpaid"
-            f" {milestone['unpaid_cents']} cents",
-            code="payment_exceeds_milestone",
-        )
     with mutate(conn):
+        milestone = _milestone_record(conn, milestone_code)
+        if milestone["state"] != "approved":
+            raise StateError(
+                f"milestone {milestone['code']} is {milestone['state']};"
+                " only approved milestones are payable",
+                code="milestone_not_approved",
+            )
+        if milestone["commission_status"] in ("proposed", "cancelled"):
+            raise StateError(
+                f"commission {milestone['commission_code']} is"
+                f" {milestone['commission_status']}; payments are closed",
+                code="commission_payments_closed",
+            )
+        if paid < parse_date(str(milestone["decided_on"]), "decided_on"):
+            raise ValidationError(
+                "a tranche cannot be paid before its milestone was approved",
+                code="payment_before_approval",
+            )
+        if amount_cents > int(milestone["unpaid_cents"]):
+            raise ConflictError(
+                f"payment of {amount_cents} exceeds the milestone's unpaid"
+                f" {milestone['unpaid_cents']} cents",
+                code="payment_exceeds_milestone",
+            )
         if conn.execute(
             "SELECT id FROM commission_payments WHERE commission_id = ?" " AND reference = ?",
             (milestone["commission_id"], payment_reference),
@@ -1459,20 +1470,20 @@ def add_reading(
     bounded_int(duration_minutes, "duration_minutes", minimum=15, maximum=720)
     bounded_int(audience_capacity, "audience_capacity", minimum=0, maximum=100_000)
     starts = parse_datetime(scheduled_at, "scheduled_at")
-    commission = _commission_record(conn, commission_code)
-    if commission["status"] not in ("contracted", "in_development", "delivered"):
-        raise StateError(
-            f"commission {commission['code']} is {commission['status']};"
-            " readings need a contracted commission",
-            code="commission_not_readable",
-        )
-    venue_id: int | None = None
-    if venue_code is not None:
-        venue = venues.get_venue(conn, venue_code)
-        if venue["status"] == "closed":
-            raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
-        venue_id = int(venue["id"])
     with mutate(conn):
+        commission = _commission_record(conn, commission_code)
+        if commission["status"] not in ("contracted", "in_development", "delivered"):
+            raise StateError(
+                f"commission {commission['code']} is {commission['status']};"
+                " readings need a contracted commission",
+                code="commission_not_readable",
+            )
+        venue_id: int | None = None
+        if venue_code is not None:
+            venue = venues.get_venue(conn, venue_code)
+            if venue["status"] == "closed":
+                raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
+            venue_id = int(venue["id"])
         if conn.execute(
             "SELECT id FROM commission_readings WHERE code = ?", (reading_code,)
         ).fetchone():
@@ -1551,26 +1562,27 @@ def reschedule_reading(
 ) -> dict[str, Any]:
     """Move a scheduled reading, re-validating venue/artist conflicts."""
     actor = require_actor(actor)
-    reading = _reading_record(conn, code)
-    if reading["status"] != "scheduled":
-        raise StateError(
-            f"reading {reading['code']} is {reading['status']}; only scheduled" " readings move",
-            code="reading_not_scheduled",
-        )
-    starts = parse_datetime(scheduled_at, "scheduled_at")
-    duration = (
-        int(reading["duration_minutes"])
-        if duration_minutes is None
-        else bounded_int(duration_minutes, "duration_minutes", minimum=15, maximum=720)
-    )
-    venue_id = reading["venue_id"]
-    if venue_code is not None:
-        venue = venues.get_venue(conn, venue_code)
-        if venue["status"] == "closed":
-            raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
-        venue_id = int(venue["id"])
-    commission = _commission_record(conn, str(reading["commission_code"]))
     with mutate(conn):
+        reading = _reading_record(conn, code)
+        if reading["status"] != "scheduled":
+            raise StateError(
+                f"reading {reading['code']} is {reading['status']}; only scheduled"
+                " readings move",
+                code="reading_not_scheduled",
+            )
+        starts = parse_datetime(scheduled_at, "scheduled_at")
+        duration = (
+            int(reading["duration_minutes"])
+            if duration_minutes is None
+            else bounded_int(duration_minutes, "duration_minutes", minimum=15, maximum=720)
+        )
+        venue_id = reading["venue_id"]
+        if venue_code is not None:
+            venue = venues.get_venue(conn, venue_code)
+            if venue["status"] == "closed":
+                raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
+            venue_id = int(venue["id"])
+        commission = _commission_record(conn, str(reading["commission_code"]))
         _check_reading_conflicts(
             conn,
             commission=commission,
@@ -1606,20 +1618,20 @@ def complete_reading(
     """Complete a reading with its audience and outcome note."""
     actor = require_actor(actor)
     bounded_int(audience_count, "audience_count", minimum=0, maximum=100_000)
-    reading = _reading_record(conn, code)
-    if reading["status"] != "scheduled":
-        raise StateError(
-            f"reading {reading['code']} is {reading['status']}; only scheduled"
-            " readings complete",
-            code="reading_not_scheduled",
-        )
-    capacity = int(reading["audience_capacity"])
-    if capacity > 0 and audience_count > capacity:
-        raise ConflictError(
-            f"audience {audience_count} exceeds the reading capacity {capacity}",
-            code="audience_over_capacity",
-        )
     with mutate(conn):
+        reading = _reading_record(conn, code)
+        if reading["status"] != "scheduled":
+            raise StateError(
+                f"reading {reading['code']} is {reading['status']}; only scheduled"
+                " readings complete",
+                code="reading_not_scheduled",
+            )
+        capacity = int(reading["audience_capacity"])
+        if capacity > 0 and audience_count > capacity:
+            raise ConflictError(
+                f"audience {audience_count} exceeds the reading capacity {capacity}",
+                code="audience_over_capacity",
+            )
         conn.execute(
             "UPDATE commission_readings SET status = 'completed',"
             " audience_count = ?, outcome = ? WHERE id = ?",
@@ -1645,13 +1657,14 @@ def cancel_reading(
 ) -> dict[str, Any]:
     """Cancel a scheduled reading, freeing venue and artist."""
     actor = require_actor(actor)
-    reading = _reading_record(conn, code)
-    if reading["status"] != "scheduled":
-        raise StateError(
-            f"reading {reading['code']} is {reading['status']}; only scheduled" " readings cancel",
-            code="reading_not_scheduled",
-        )
     with mutate(conn):
+        reading = _reading_record(conn, code)
+        if reading["status"] != "scheduled":
+            raise StateError(
+                f"reading {reading['code']} is {reading['status']}; only scheduled"
+                " readings cancel",
+                code="reading_not_scheduled",
+            )
         conn.execute(
             "UPDATE commission_readings SET status = 'cancelled',"
             " cancel_reason = ? WHERE id = ?",

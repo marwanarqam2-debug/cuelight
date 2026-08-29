@@ -146,25 +146,25 @@ def add_point(
     storage_cap_cents: int = 0,
 ) -> dict[str, Any]:
     """Open a cloakroom point at a venue with its fee schedule."""
-    venue = venues.get_venue(conn, venue_code)
-    if venue["status"] == "closed":
-        raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
-    point_code = clean_code(code, "point code")
-    bounded_int(capacity_items, "capacity_items", minimum=1, maximum=100_000)
-    bounded_int(safe_capacity, "safe_capacity", minimum=0, maximum=capacity_items)
-    for field, value in (
-        ("fee_cents", fee_cents),
-        ("valuables_fee_cents", valuables_fee_cents),
-        ("lost_ticket_surcharge_cents", lost_ticket_surcharge_cents),
-        ("storage_fee_cents_per_day", storage_fee_cents_per_day),
-        ("storage_cap_cents", storage_cap_cents),
-    ):
-        bounded_int(value, field, minimum=0, maximum=1_000_000)
-    if storage_fee_cents_per_day and not storage_cap_cents:
-        raise ValidationError(
-            "a storage fee needs a cap (storage_cap_cents)", code="storage_cap_required"
-        )
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
+        if venue["status"] == "closed":
+            raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
+        point_code = clean_code(code, "point code")
+        bounded_int(capacity_items, "capacity_items", minimum=1, maximum=100_000)
+        bounded_int(safe_capacity, "safe_capacity", minimum=0, maximum=capacity_items)
+        for field, value in (
+            ("fee_cents", fee_cents),
+            ("valuables_fee_cents", valuables_fee_cents),
+            ("lost_ticket_surcharge_cents", lost_ticket_surcharge_cents),
+            ("storage_fee_cents_per_day", storage_fee_cents_per_day),
+            ("storage_cap_cents", storage_cap_cents),
+        ):
+            bounded_int(value, field, minimum=0, maximum=1_000_000)
+        if storage_fee_cents_per_day and not storage_cap_cents:
+            raise ValidationError(
+                "a storage fee needs a cap (storage_cap_cents)", code="storage_cap_required"
+            )
         if conn.execute(
             "SELECT id FROM cloakroom_points WHERE venue_id = ? AND code = ?",
             (venue["id"], point_code),
@@ -220,10 +220,10 @@ def set_point_status(
 ) -> dict[str, Any]:
     """Open/close a point; closing needs an empty rail."""
     _choice(status, POINT_STATUSES, "status")
-    point = _point_row(conn, venue_code, code)
-    if point["status"] == status:
-        raise StateError(f"point {point['code']} is already {status}", code="no_change")
     with mutate(conn):
+        point = _point_row(conn, venue_code, code)
+        if point["status"] == status:
+            raise StateError(f"point {point['code']} is already {status}", code="no_change")
         if status == "closed" and _occupancy(conn, int(point["id"]))["open_deposits"]:
             raise StateError(
                 f"point {point['code']} still holds open deposits", code="point_not_empty"
@@ -283,24 +283,26 @@ def deposit(
     deposited_at: str,
 ) -> dict[str, Any]:
     """Take items into the cloakroom against a ticket."""
-    point = _point_row(conn, venue_code, point_code)
-    if point["status"] != "open":
-        raise StateError(f"point {point['code']} is closed", code="point_closed")
-    _choice(category, DEPOSIT_CATEGORIES, "category")
-    bounded_int(item_count, "item_count", minimum=1, maximum=100)
-    ticket = clean_code(ticket_code, "ticket code")
-    when = parse_datetime(deposited_at, "deposited_at")
-    if performance_id is not None:
-        performance = boxoffice.get_performance(conn, performance_id)
-        if str(performance["venue_code"]) != str(point["venue_code"]):
-            raise ValidationError(
-                "performance is at a different venue than the cloakroom point",
-                code="performance_venue_mismatch",
-            )
-    fee = (
-        int(point["valuables_fee_cents"]) if category == "valuables" else int(point["fee_cents"])
-    ) * item_count
     with mutate(conn):
+        point = _point_row(conn, venue_code, point_code)
+        if point["status"] != "open":
+            raise StateError(f"point {point['code']} is closed", code="point_closed")
+        _choice(category, DEPOSIT_CATEGORIES, "category")
+        bounded_int(item_count, "item_count", minimum=1, maximum=100)
+        ticket = clean_code(ticket_code, "ticket code")
+        when = parse_datetime(deposited_at, "deposited_at")
+        if performance_id is not None:
+            performance = boxoffice.get_performance(conn, performance_id)
+            if str(performance["venue_code"]) != str(point["venue_code"]):
+                raise ValidationError(
+                    "performance is at a different venue than the cloakroom point",
+                    code="performance_venue_mismatch",
+                )
+        fee = (
+            int(point["valuables_fee_cents"])
+            if category == "valuables"
+            else int(point["fee_cents"])
+        ) * item_count
         occupancy = _occupancy(conn, int(point["id"]))
         if occupancy["items_stored"] + item_count > int(point["capacity_items"]):
             raise ConflictError(
@@ -397,33 +399,33 @@ def collect(
     id_check_note: str = "",
 ) -> dict[str, Any]:
     """Hand items back against their ticket (or an approved lost-ticket claim)."""
-    point = _point_row(conn, venue_code, point_code)
-    ticket = clean_code(ticket_code, "ticket code")
-    when = parse_datetime(collected_at, "collected_at")
-    row = conn.execute(
-        "SELECT * FROM cloakroom_deposits WHERE point_id = ? AND ticket_code = ?"
-        " AND status IN ('deposited', 'lost_ticket_claim', 'uncollected')"
-        " ORDER BY id DESC LIMIT 1",
-        (point["id"], ticket),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(
-            f"no open deposit for ticket {ticket} at {point['code']}",
-            code="ticket_not_found",
-        )
-    found = dict(row)
-    if found["status"] == "lost_ticket_claim" and not found["claim_approved_by"]:
-        raise StateError(
-            "lost-ticket claim is awaiting manager approval", code="claim_not_approved"
-        )
-    if found["category"] == "valuables" and not id_check_note.strip():
-        raise ValidationError(
-            "valuables collection needs an ID-check note", code="id_check_required"
-        )
-    if format_datetime(when) < str(found["deposited_at"]):
-        raise ValidationError("collected_at is before deposited_at", code="bad_date_range")
-    storage = _storage_accrued(point, str(found["deposited_at"]), when)
     with mutate(conn):
+        point = _point_row(conn, venue_code, point_code)
+        ticket = clean_code(ticket_code, "ticket code")
+        when = parse_datetime(collected_at, "collected_at")
+        row = conn.execute(
+            "SELECT * FROM cloakroom_deposits WHERE point_id = ? AND ticket_code = ?"
+            " AND status IN ('deposited', 'lost_ticket_claim', 'uncollected')"
+            " ORDER BY id DESC LIMIT 1",
+            (point["id"], ticket),
+        ).fetchone()
+        if row is None:
+            raise NotFoundError(
+                f"no open deposit for ticket {ticket} at {point['code']}",
+                code="ticket_not_found",
+            )
+        found = dict(row)
+        if found["status"] == "lost_ticket_claim" and not found["claim_approved_by"]:
+            raise StateError(
+                "lost-ticket claim is awaiting manager approval", code="claim_not_approved"
+            )
+        if found["category"] == "valuables" and not id_check_note.strip():
+            raise ValidationError(
+                "valuables collection needs an ID-check note", code="id_check_required"
+            )
+        if format_datetime(when) < str(found["deposited_at"]):
+            raise ValidationError("collected_at is before deposited_at", code="bad_date_range")
+        storage = _storage_accrued(point, str(found["deposited_at"]), when)
         conn.execute(
             "UPDATE cloakroom_deposits SET status = 'collected', collected_at = ?,"
             " id_check_note = ?, storage_fee_cents = ? WHERE id = ?",
@@ -456,19 +458,19 @@ def lost_ticket_claim(
     description: str,
 ) -> dict[str, Any]:
     """Open a lost-ticket claim against an open deposit."""
-    point = _point_row(conn, venue_code, point_code)
-    ticket = clean_code(ticket_code, "ticket code")
-    row = conn.execute(
-        "SELECT * FROM cloakroom_deposits WHERE point_id = ? AND ticket_code = ?"
-        " AND status IN ('deposited', 'uncollected') ORDER BY id DESC LIMIT 1",
-        (point["id"], ticket),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(
-            f"no open deposit for ticket {ticket} at {point['code']}",
-            code="ticket_not_found",
-        )
     with mutate(conn):
+        point = _point_row(conn, venue_code, point_code)
+        ticket = clean_code(ticket_code, "ticket code")
+        row = conn.execute(
+            "SELECT * FROM cloakroom_deposits WHERE point_id = ? AND ticket_code = ?"
+            " AND status IN ('deposited', 'uncollected') ORDER BY id DESC LIMIT 1",
+            (point["id"], ticket),
+        ).fetchone()
+        if row is None:
+            raise NotFoundError(
+                f"no open deposit for ticket {ticket} at {point['code']}",
+                code="ticket_not_found",
+            )
         conn.execute(
             "UPDATE cloakroom_deposits SET status = 'lost_ticket_claim',"
             " claim_claimant = ?, claim_description = ?, claim_taken_by = ?,"
@@ -500,22 +502,24 @@ def decide_lost_ticket(
     manager: str,
 ) -> dict[str, Any]:
     """Manager decision on a lost-ticket claim; approval adds the surcharge."""
-    found = _deposit_row(conn, deposit_id)
-    if found["status"] != "lost_ticket_claim" or found["claim_approved_by"]:
-        raise StateError(
-            f"deposit {deposit_id} has no undecided lost-ticket claim",
-            code="no_pending_claim",
-        )
-    manager_name = clean_text(manager, "manager")
-    if manager_name.casefold() == str(found["claim_taken_by"]).casefold():
-        raise StateError(
-            "the manager approving a lost-ticket claim cannot be who took it",
-            code="separation_of_duties",
-        )
-    if manager_name.casefold() == str(found["claim_claimant"]).casefold():
-        raise StateError("the claimant cannot approve their own claim", code="separation_of_duties")
-    point = _point_row(conn, str(found["venue_code"]), str(found["point_code"]))
     with mutate(conn):
+        found = _deposit_row(conn, deposit_id)
+        if found["status"] != "lost_ticket_claim" or found["claim_approved_by"]:
+            raise StateError(
+                f"deposit {deposit_id} has no undecided lost-ticket claim",
+                code="no_pending_claim",
+            )
+        manager_name = clean_text(manager, "manager")
+        if manager_name.casefold() == str(found["claim_taken_by"]).casefold():
+            raise StateError(
+                "the manager approving a lost-ticket claim cannot be who took it",
+                code="separation_of_duties",
+            )
+        if manager_name.casefold() == str(found["claim_claimant"]).casefold():
+            raise StateError(
+                "the claimant cannot approve their own claim", code="separation_of_duties"
+            )
+        point = _point_row(conn, str(found["venue_code"]), str(found["point_code"]))
         if approve:
             conn.execute(
                 "UPDATE cloakroom_deposits SET claim_approved_by = ?,"
@@ -613,37 +617,37 @@ def record_found(
     cash_verified_by: str = "",
 ) -> dict[str, Any]:
     """Register a found item; cash needs a second counter."""
-    venue = venues.get_venue(conn, venue_code)
-    item_code = clean_code(code, "item code")
-    _choice(category, FOUND_CATEGORIES, "category")
-    found = parse_date(found_on, "found_on")
-    bounded_int(cash_cents, "cash_cents", minimum=0, maximum=100_000_000)
-    if category == "cash":
-        if cash_cents <= 0:
-            raise ValidationError("cash items need cash_cents", code="cash_amount_required")
-        verifier = clean_text(cash_verified_by, "cash_verified_by")
-        if verifier.casefold() == actor.strip().casefold():
-            raise StateError(
-                "cash must be counted by two people: verifier differs from recorder",
-                code="separation_of_duties",
-            )
-    else:
-        if cash_cents:
-            raise ValidationError(
-                "cash_cents only applies to the cash category", code="cash_amount_mismatch"
-            )
-        verifier = ""
-    stage_id: int | None = None
-    if stage_code:
-        stage_id = int(venues.get_stage(conn, venue_code, stage_code)["id"])
-    if performance_id is not None:
-        performance = boxoffice.get_performance(conn, performance_id)
-        if str(performance["venue_code"]) != str(venue["code"]):
-            raise ValidationError(
-                "performance is at a different venue", code="performance_venue_mismatch"
-            )
-    retention_until = found + timedelta(days=RETENTION_DAYS[category])
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
+        item_code = clean_code(code, "item code")
+        _choice(category, FOUND_CATEGORIES, "category")
+        found = parse_date(found_on, "found_on")
+        bounded_int(cash_cents, "cash_cents", minimum=0, maximum=100_000_000)
+        if category == "cash":
+            if cash_cents <= 0:
+                raise ValidationError("cash items need cash_cents", code="cash_amount_required")
+            verifier = clean_text(cash_verified_by, "cash_verified_by")
+            if verifier.casefold() == actor.strip().casefold():
+                raise StateError(
+                    "cash must be counted by two people: verifier differs from recorder",
+                    code="separation_of_duties",
+                )
+        else:
+            if cash_cents:
+                raise ValidationError(
+                    "cash_cents only applies to the cash category", code="cash_amount_mismatch"
+                )
+            verifier = ""
+        stage_id: int | None = None
+        if stage_code:
+            stage_id = int(venues.get_stage(conn, venue_code, stage_code)["id"])
+        if performance_id is not None:
+            performance = boxoffice.get_performance(conn, performance_id)
+            if str(performance["venue_code"]) != str(venue["code"]):
+                raise ValidationError(
+                    "performance is at a different venue", code="performance_venue_mismatch"
+                )
+        retention_until = found + timedelta(days=RETENTION_DAYS[category])
         if conn.execute(
             "SELECT id FROM lost_property_items WHERE code = ?", (item_code,)
         ).fetchone():
@@ -725,12 +729,12 @@ def add_claim(
     id_reference: str,
 ) -> dict[str, Any]:
     """Record a claim against a stored item."""
-    item = _found_row(conn, item_code)
-    if item["status"] != "stored":
-        raise StateError(
-            f"item {item['code']} is {item['status']}, not stored", code="item_not_stored"
-        )
     with mutate(conn):
+        item = _found_row(conn, item_code)
+        if item["status"] != "stored":
+            raise StateError(
+                f"item {item['code']} is {item['status']}, not stored", code="item_not_stored"
+            )
         live = conn.execute(
             "SELECT id FROM lost_property_claims WHERE item_id = ?"
             " AND status IN ('pending', 'approved')",
@@ -796,14 +800,16 @@ def decide_claim(
     decided_on: str,
 ) -> dict[str, Any]:
     """Approve/reject a claim on the strength of the proof description."""
-    claim = get_claim(conn, claim_id)
-    if claim["status"] != "pending":
-        raise StateError(f"claim {claim_id} is {claim['status']}", code="bad_transition")
-    decider = clean_text(decided_by, "decided_by")
-    if decider.casefold() == str(claim["claimant_name"]).casefold():
-        raise StateError("the claimant cannot decide their own claim", code="separation_of_duties")
-    when = parse_date(decided_on, "decided_on")
     with mutate(conn):
+        claim = get_claim(conn, claim_id)
+        if claim["status"] != "pending":
+            raise StateError(f"claim {claim_id} is {claim['status']}", code="bad_transition")
+        decider = clean_text(decided_by, "decided_by")
+        if decider.casefold() == str(claim["claimant_name"]).casefold():
+            raise StateError(
+                "the claimant cannot decide their own claim", code="separation_of_duties"
+            )
+        when = parse_date(decided_on, "decided_on")
         conn.execute(
             "UPDATE lost_property_claims SET status = ?, decided_by = ?, decided_on = ?"
             " WHERE id = ?",
@@ -824,16 +830,16 @@ def release_claim(
     conn: sqlite3.Connection, actor: str, claim_id: int, *, released_on: str
 ) -> dict[str, Any]:
     """Release the item to an approved claimant; cash goes exact."""
-    claim = get_claim(conn, claim_id)
-    if claim["status"] != "approved":
-        raise StateError(
-            f"claim {claim_id} is {claim['status']}, not approved", code="claim_not_approved"
-        )
-    when = parse_date(released_on, "released_on")
-    if claim["decided_on"] and when.isoformat() < str(claim["decided_on"]):
-        raise ValidationError("released_on is before decided_on", code="bad_date_range")
-    cash = int(claim["item_cash_cents"]) if claim["item_category"] == "cash" else 0
     with mutate(conn):
+        claim = get_claim(conn, claim_id)
+        if claim["status"] != "approved":
+            raise StateError(
+                f"claim {claim_id} is {claim['status']}, not approved", code="claim_not_approved"
+            )
+        when = parse_date(released_on, "released_on")
+        if claim["decided_on"] and when.isoformat() < str(claim["decided_on"]):
+            raise ValidationError("released_on is before decided_on", code="bad_date_range")
+        cash = int(claim["item_cash_cents"]) if claim["item_category"] == "cash" else 0
         item = conn.execute(
             "SELECT status FROM lost_property_items WHERE id = ?", (claim["item_id"],)
         ).fetchone()
@@ -873,42 +879,44 @@ def dispose(
 ) -> dict[str, Any]:
     """Dispose of a stored item once retention has elapsed."""
     _choice(method, DISPOSAL_METHODS, "method")
-    item = _found_row(conn, item_code)
-    if item["status"] != "stored":
-        raise StateError(
-            f"item {item['code']} is {item['status']}, not stored", code="item_not_stored"
-        )
-    when = parse_date(disposed_on, "disposed_on")
-    if when.isoformat() < str(item["retention_until"]):
-        raise StateError(
-            f"item {item['code']} is retained until {item['retention_until']}",
-            code="retention_not_elapsed",
-        )
-    approver_name = clean_text(approver, "approver")
-    if approver_name.casefold() == str(item["recorded_by"]).casefold():
-        raise StateError(
-            "disposal approver cannot be who recorded the item",
-            code="separation_of_duties",
-        )
-    bounded_int(proceeds_cents, "proceeds_cents", minimum=0, maximum=100_000_000)
-    category = str(item["category"])
-    if category == "documents" and method not in ("return_to_authority", "destroy"):
-        raise ValidationError(
-            "identity documents only return to the authority or are destroyed",
-            code="disposal_method_not_allowed",
-        )
-    if category == "cash" and method in ("auction", "destroy", "donate"):
-        raise ValidationError(
-            "unclaimed cash is not auctioned, donated or destroyed here",
-            code="disposal_method_not_allowed",
-        )
-    if category == "perishable" and method == "auction":
-        raise ValidationError("perishables cannot be auctioned", code="disposal_method_not_allowed")
-    if method == "auction" and proceeds_cents <= 0:
-        raise ValidationError("an auction records its proceeds", code="proceeds_required")
-    if method != "auction" and proceeds_cents:
-        raise ValidationError("proceeds only apply to auctions", code="proceeds_not_allowed")
     with mutate(conn):
+        item = _found_row(conn, item_code)
+        if item["status"] != "stored":
+            raise StateError(
+                f"item {item['code']} is {item['status']}, not stored", code="item_not_stored"
+            )
+        when = parse_date(disposed_on, "disposed_on")
+        if when.isoformat() < str(item["retention_until"]):
+            raise StateError(
+                f"item {item['code']} is retained until {item['retention_until']}",
+                code="retention_not_elapsed",
+            )
+        approver_name = clean_text(approver, "approver")
+        if approver_name.casefold() == str(item["recorded_by"]).casefold():
+            raise StateError(
+                "disposal approver cannot be who recorded the item",
+                code="separation_of_duties",
+            )
+        bounded_int(proceeds_cents, "proceeds_cents", minimum=0, maximum=100_000_000)
+        category = str(item["category"])
+        if category == "documents" and method not in ("return_to_authority", "destroy"):
+            raise ValidationError(
+                "identity documents only return to the authority or are destroyed",
+                code="disposal_method_not_allowed",
+            )
+        if category == "cash" and method in ("auction", "destroy", "donate"):
+            raise ValidationError(
+                "unclaimed cash is not auctioned, donated or destroyed here",
+                code="disposal_method_not_allowed",
+            )
+        if category == "perishable" and method == "auction":
+            raise ValidationError(
+                "perishables cannot be auctioned", code="disposal_method_not_allowed"
+            )
+        if method == "auction" and proceeds_cents <= 0:
+            raise ValidationError("an auction records its proceeds", code="proceeds_required")
+        if method != "auction" and proceeds_cents:
+            raise ValidationError("proceeds only apply to auctions", code="proceeds_not_allowed")
         live = conn.execute(
             "SELECT id FROM lost_property_claims WHERE item_id = ?"
             " AND status IN ('pending', 'approved')",

@@ -694,29 +694,29 @@ def retire_unit(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, An
     finish or cancel the work first.
     """
     actor = require_actor(actor)
-    unit = _unit_record(conn, code)
-    if unit["status"] == "retired":
-        raise StateError(f"drone unit {unit['code']} is already retired", code="no_change")
-    out = conn.execute(
-        "SELECT code FROM drone_hires WHERE unit_id = ? AND status = 'out' ORDER BY code",
-        (unit["id"],),
-    ).fetchone()
-    if out is not None:
-        raise StateError(
-            f"drone unit {unit['code']} is out on hire {out['code']}",
-            code="drone_unit_on_hire",
-        )
-    working = conn.execute(
-        "SELECT code FROM drone_maintenance WHERE unit_id = ?"
-        " AND status = 'in_progress' ORDER BY code",
-        (unit["id"],),
-    ).fetchone()
-    if working is not None:
-        raise StateError(
-            f"drone unit {unit['code']} has maintenance {working['code']} in progress",
-            code="drone_unit_in_maintenance",
-        )
     with mutate(conn):
+        unit = _unit_record(conn, code)
+        if unit["status"] == "retired":
+            raise StateError(f"drone unit {unit['code']} is already retired", code="no_change")
+        out = conn.execute(
+            "SELECT code FROM drone_hires WHERE unit_id = ? AND status = 'out' ORDER BY code",
+            (unit["id"],),
+        ).fetchone()
+        if out is not None:
+            raise StateError(
+                f"drone unit {unit['code']} is out on hire {out['code']}",
+                code="drone_unit_on_hire",
+            )
+        working = conn.execute(
+            "SELECT code FROM drone_maintenance WHERE unit_id = ?"
+            " AND status = 'in_progress' ORDER BY code",
+            (unit["id"],),
+        ).fetchone()
+        if working is not None:
+            raise StateError(
+                f"drone unit {unit['code']} has maintenance {working['code']} in progress",
+                code="drone_unit_in_maintenance",
+            )
         conn.execute("UPDATE drone_units SET status = 'retired' WHERE id = ?", (unit["id"],))
         audit.record(
             conn,
@@ -774,8 +774,8 @@ def add_pilot(
     expires = parse_date(expires_on, "expires_on")
     if expires <= certified:
         raise ValidationError("expires_on must be after certified_on", code="licence_window")
-    person = active_person(conn, person_code, "pilot")
     with mutate(conn):
+        person = active_person(conn, person_code, "pilot")
         unique_code(conn, "drone_pilots", pilot_code, "drone pilot", _EXISTS_CODES)
         clash = conn.execute(
             "SELECT code FROM drone_pilots WHERE person_id = ?", (person["id"],)
@@ -857,12 +857,12 @@ def list_pilots(
 def suspend_pilot(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Suspend a licence at once; it counts for nothing."""
     actor = require_actor(actor)
-    pilot = _pilot_record(conn, code)
-    if pilot["status"] == "suspended":
-        raise StateError(f"drone pilot {pilot['code']} is already suspended", code="no_change")
-    if pilot["status"] == "expired":
-        raise StateError(f"drone pilot {pilot['code']} is expired", code="drone_pilot_expired")
     with mutate(conn):
+        pilot = _pilot_record(conn, code)
+        if pilot["status"] == "suspended":
+            raise StateError(f"drone pilot {pilot['code']} is already suspended", code="no_change")
+        if pilot["status"] == "expired":
+            raise StateError(f"drone pilot {pilot['code']} is expired", code="drone_pilot_expired")
         conn.execute("UPDATE drone_pilots SET status = 'suspended' WHERE id = ?", (pilot["id"],))
         audit.record(
             conn,
@@ -1043,16 +1043,16 @@ def charge_battery(
     """
     actor = require_actor(actor)
     bounded_int(charge_pct, "charge_pct", minimum=0, maximum=100)
-    battery = _battery_record(conn, code)
-    if battery["status"] == "retired":
-        raise StateError(
-            f"drone battery {battery['code']} is retired", code="drone_battery_retired"
-        )
-    if int(battery["charge_pct"]) == charge_pct and battery["status"] == "available":
-        raise StateError(
-            f"drone battery {battery['code']} is already at {charge_pct}%", code="no_change"
-        )
     with mutate(conn):
+        battery = _battery_record(conn, code)
+        if battery["status"] == "retired":
+            raise StateError(
+                f"drone battery {battery['code']} is retired", code="drone_battery_retired"
+            )
+        if int(battery["charge_pct"]) == charge_pct and battery["status"] == "available":
+            raise StateError(
+                f"drone battery {battery['code']} is already at {charge_pct}%", code="no_change"
+            )
         conn.execute(
             "UPDATE drone_batteries SET charge_pct = ?, status = 'available' WHERE id = ?",
             (charge_pct, battery["id"]),
@@ -1081,16 +1081,16 @@ def quarantine_battery(conn: sqlite3.Connection, actor: str, code: str) -> dict[
     inspection that clears it) or retired.
     """
     actor = require_actor(actor)
-    battery = _battery_record(conn, code)
-    if battery["status"] == "quarantined":
-        raise StateError(
-            f"drone battery {battery['code']} is already quarantined", code="no_change"
-        )
-    if battery["status"] == "retired":
-        raise StateError(
-            f"drone battery {battery['code']} is retired", code="drone_battery_retired"
-        )
     with mutate(conn):
+        battery = _battery_record(conn, code)
+        if battery["status"] == "quarantined":
+            raise StateError(
+                f"drone battery {battery['code']} is already quarantined", code="no_change"
+            )
+        if battery["status"] == "retired":
+            raise StateError(
+                f"drone battery {battery['code']} is retired", code="drone_battery_retired"
+            )
         conn.execute(
             "UPDATE drone_batteries SET status = 'quarantined' WHERE id = ?", (battery["id"],)
         )
@@ -1108,10 +1108,12 @@ def quarantine_battery(conn: sqlite3.Connection, actor: str, code: str) -> dict[
 def retire_battery(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Retire a battery pack; retirement is terminal."""
     actor = require_actor(actor)
-    battery = _battery_record(conn, code)
-    if battery["status"] == "retired":
-        raise StateError(f"drone battery {battery['code']} is already retired", code="no_change")
     with mutate(conn):
+        battery = _battery_record(conn, code)
+        if battery["status"] == "retired":
+            raise StateError(
+                f"drone battery {battery['code']} is already retired", code="no_change"
+            )
         conn.execute("UPDATE drone_batteries SET status = 'retired' WHERE id = ?", (battery["id"],))
         audit.record(
             conn,
@@ -1193,19 +1195,19 @@ def add_show(
     """Open a drone show (flight plan) in draft for one production."""
     actor = require_actor(actor)
     show_code = clean_code(code, "show code")
-    production = productions.get_production(conn, production_code)
-    if production["status"] in productions.FROZEN:
-        raise StateError(
-            f"production {production['code']} is {production['status']}",
-            code="production_frozen",
-        )
-    pic_id: int | None = None
-    pic_label: str | None = None
-    if pic_code is not None:
-        pic = active_person(conn, pic_code, "PIC")
-        pic_id = int(pic["id"])
-        pic_label = str(pic["code"])
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        if production["status"] in productions.FROZEN:
+            raise StateError(
+                f"production {production['code']} is {production['status']}",
+                code="production_frozen",
+            )
+        pic_id: int | None = None
+        pic_label: str | None = None
+        if pic_code is not None:
+            pic = active_person(conn, pic_code, "PIC")
+            pic_id = int(pic["id"])
+            pic_label = str(pic["code"])
         unique_code(conn, "drone_shows", show_code, "drone show", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO drone_shows (code, production_id, title, pic_person_id, notes)"
@@ -1292,30 +1294,30 @@ def set_show_pic(
     """
     actor = require_actor(actor)
     day = parse_date(as_of, "as_of") if as_of is not None else None
-    show = _show_record(conn, code)
-    _refuse_frozen_show(show, "PIC changes")
-    person = active_person(conn, person_code, "PIC")
-    pilot = _pilot_for_person(conn, int(person["id"]))
-    if pilot is None:
-        raise StateError(f"{person['code']} holds no pilot licence", code="pic_unlicensed")
-    if day is not None:
-        state = _licence_state(pilot, day)
-        if state != "current":
-            raise StateError(
-                f"PIC {person['code']} licence is {state} on {day.isoformat()}"
-                f" (expires {pilot['expires_on']})",
-                code=f"pic_{state}",
-            )
-    for cls in _show_aircraft_classes(conn, int(show["id"])):
-        if not licence_covers(str(pilot["licence_class"]), cls):
-            raise StateError(
-                f"PIC {person['code']} holds a {pilot['licence_class']} licence,"
-                f" which does not cover {cls} aircraft in {show['code']}",
-                code="pic_licence_class",
-            )
-    if show["pic_person_id"] == person["id"]:
-        raise StateError(f"{person['code']} is already PIC of {show['code']}", code="no_change")
     with mutate(conn):
+        show = _show_record(conn, code)
+        _refuse_frozen_show(show, "PIC changes")
+        person = active_person(conn, person_code, "PIC")
+        pilot = _pilot_for_person(conn, int(person["id"]))
+        if pilot is None:
+            raise StateError(f"{person['code']} holds no pilot licence", code="pic_unlicensed")
+        if day is not None:
+            state = _licence_state(pilot, day)
+            if state != "current":
+                raise StateError(
+                    f"PIC {person['code']} licence is {state} on {day.isoformat()}"
+                    f" (expires {pilot['expires_on']})",
+                    code=f"pic_{state}",
+                )
+        for cls in _show_aircraft_classes(conn, int(show["id"])):
+            if not licence_covers(str(pilot["licence_class"]), cls):
+                raise StateError(
+                    f"PIC {person['code']} holds a {pilot['licence_class']} licence,"
+                    f" which does not cover {cls} aircraft in {show['code']}",
+                    code="pic_licence_class",
+                )
+        if show["pic_person_id"] == person["id"]:
+            raise StateError(f"{person['code']} is already PIC of {show['code']}", code="no_change")
         conn.execute(
             "UPDATE drone_shows SET pic_person_id = ? WHERE id = ?",
             (person["id"], show["id"]),
@@ -1342,26 +1344,28 @@ def assess_show(conn: sqlite3.Connection, actor: str, code: str, *, as_of: str) 
     """
     actor = require_actor(actor)
     day = parse_date(as_of, "as_of")
-    show = _show_record(conn, code)
-    if show["status"] == "risk_assessed":
-        raise StateError(f"drone show {show['code']} is already risk assessed", code="no_change")
-    _refuse_frozen_show(show, "assessment")
-    blockers = _pic_blockers(conn, show, day)
-    sorties = [
-        t for t in list_sorties(conn, show_code=str(show["code"])) if t["status"] != "cancelled"
-    ]
-    zones = list_zones(conn, show_code=str(show["code"]))
-    if not sorties:
-        blockers.append({"code": "no_sorties", "message": "no sorties to assess"})
-    if not zones:
-        blockers.append({"code": "no_zones", "message": "no zones to assess"})
-    if blockers:
-        reasons = "; ".join(blocker["message"] for blocker in blockers)
-        raise StateError(
-            f"drone show {show['code']} cannot be risk assessed: {reasons}",
-            code="drone_show_not_assessable",
-        )
     with mutate(conn):
+        show = _show_record(conn, code)
+        if show["status"] == "risk_assessed":
+            raise StateError(
+                f"drone show {show['code']} is already risk assessed", code="no_change"
+            )
+        _refuse_frozen_show(show, "assessment")
+        blockers = _pic_blockers(conn, show, day)
+        sorties = [
+            t for t in list_sorties(conn, show_code=str(show["code"])) if t["status"] != "cancelled"
+        ]
+        zones = list_zones(conn, show_code=str(show["code"]))
+        if not sorties:
+            blockers.append({"code": "no_sorties", "message": "no sorties to assess"})
+        if not zones:
+            blockers.append({"code": "no_zones", "message": "no zones to assess"})
+        if blockers:
+            reasons = "; ".join(blocker["message"] for blocker in blockers)
+            raise StateError(
+                f"drone show {show['code']} cannot be risk assessed: {reasons}",
+                code="drone_show_not_assessable",
+            )
         conn.execute("UPDATE drone_shows SET status = 'risk_assessed' WHERE id = ?", (show["id"],))
         audit.record(
             conn,
@@ -1392,28 +1396,28 @@ def approve_show(
     actor = require_actor(actor)
     day = parse_date(as_of, "as_of")
     signer = clean_text(approver, "approver") if approver is not None else actor
-    show = _show_record(conn, code)
-    if show["status"] == "approved":
-        raise StateError(f"drone show {show['code']} is already approved", code="no_change")
-    if show["status"] != "risk_assessed":
-        raise StateError(
-            f"drone show {show['code']} is {show['status']};"
-            " only a risk-assessed show can be approved",
-            code="drone_show_not_assessed",
-        )
-    if show["pic_name"] is not None and signer.casefold() == str(show["pic_name"]).casefold():
-        raise StateError(
-            f"approver {signer} is the PIC of {show['code']}; approval needs a second person",
-            code="approver_is_pic",
-        )
-    report = readiness(conn, str(show["code"]), as_of=day.isoformat())
-    if report["blockers"]:
-        reasons = "; ".join(blocker["message"] for blocker in report["blockers"])
-        raise StateError(
-            f"drone show {show['code']} is not ready to approve: {reasons}",
-            code="drone_show_not_ready",
-        )
     with mutate(conn):
+        show = _show_record(conn, code)
+        if show["status"] == "approved":
+            raise StateError(f"drone show {show['code']} is already approved", code="no_change")
+        if show["status"] != "risk_assessed":
+            raise StateError(
+                f"drone show {show['code']} is {show['status']};"
+                " only a risk-assessed show can be approved",
+                code="drone_show_not_assessed",
+            )
+        if show["pic_name"] is not None and signer.casefold() == str(show["pic_name"]).casefold():
+            raise StateError(
+                f"approver {signer} is the PIC of {show['code']}; approval needs a second person",
+                code="approver_is_pic",
+            )
+        report = readiness(conn, str(show["code"]), as_of=day.isoformat())
+        if report["blockers"]:
+            reasons = "; ".join(blocker["message"] for blocker in report["blockers"])
+            raise StateError(
+                f"drone show {show['code']} is not ready to approve: {reasons}",
+                code="drone_show_not_ready",
+            )
         conn.execute(
             "UPDATE drone_shows SET status = 'approved', approved_by = ? WHERE id = ?",
             (signer, show["id"]),
@@ -1435,12 +1439,12 @@ def retire_show(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, An
     A flown show is history and cannot be retired away.
     """
     actor = require_actor(actor)
-    show = _show_record(conn, code)
-    if show["status"] == "retired":
-        raise StateError(f"drone show {show['code']} is already retired", code="no_change")
-    if show["status"] == "flown":
-        raise StateError(f"drone show {show['code']} has flown", code="drone_show_flown")
     with mutate(conn):
+        show = _show_record(conn, code)
+        if show["status"] == "retired":
+            raise StateError(f"drone show {show['code']} is already retired", code="no_change")
+        if show["status"] == "flown":
+            raise StateError(f"drone show {show['code']} has flown", code="drone_show_flown")
         conn.execute(
             "UPDATE drone_shows SET status = 'retired', approved_by = '' WHERE id = ?",
             (show["id"],),
@@ -1496,9 +1500,9 @@ def add_zone(
             f" {min_audience_distance_m} m is inside the house minimum",
             code="zone_audience_distance",
         )
-    show = _show_record(conn, show_code)
-    _refuse_frozen_show(show, "zones")
     with mutate(conn):
+        show = _show_record(conn, show_code)
+        _refuse_frozen_show(show, "zones")
         unique_code(conn, "drone_zones", zone_code, "drone zone", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO drone_zones (code, show_id, name, kind, max_altitude_m,"
@@ -1642,71 +1646,71 @@ def add_sortie(
     bounded_int(speed_kmh, "speed_kmh", minimum=1, maximum=200)
     bounded_int(duration_minutes, "duration_minutes", minimum=1, maximum=120)
     bounded_int(audience_distance_m, "audience_distance_m", minimum=0, maximum=10_000)
-    show = _show_record(conn, show_code)
-    _refuse_frozen_show(show, "sorties")
-    unit = _unit_record(conn, unit_code)
-    if unit["status"] != "active":
-        raise StateError(
-            f"drone unit {unit['code']} is {unit['status']}; sorties need an active unit",
-            code="drone_unit_not_active",
-        )
-    zone = _zone_record(conn, zone_code)
-    if int(zone["show_id"]) != int(show["id"]):
-        raise ValidationError(
-            f"zone {zone['code']} belongs to show {zone['show_code']}, not {show['code']}",
-            code="zone_show_mismatch",
-        )
-    if zone["kind"] == "exclusion":
-        raise StateError(
-            f"zone {zone['code']} is an exclusion zone; no sortie flies there",
-            code="exclusion_zone_sortie",
-        )
-    cap = min(int(unit["max_altitude_m"]), int(zone["max_altitude_m"]))
-    if altitude_m > cap:
-        raise ValidationError(
-            f"altitude_m {altitude_m} exceeds the {cap} m cap"
-            f" (unit {unit['max_altitude_m']} m, zone {zone['max_altitude_m']} m)",
-            code="sortie_altitude_over_cap",
-        )
-    if speed_kmh > int(unit["max_speed_kmh"]):
-        raise ValidationError(
-            f"speed_kmh {speed_kmh} exceeds unit {unit['code']}"
-            f" maximum {unit['max_speed_kmh']} km/h",
-            code="sortie_speed_over_max",
-        )
-    if audience_distance_m < int(zone["min_audience_distance_m"]):
-        raise ValidationError(
-            f"audience_distance_m {audience_distance_m} is inside zone"
-            f" {zone['code']} minimum {zone['min_audience_distance_m']} m",
-            code="sortie_audience_distance",
-        )
-    if show["pic_person_id"] is not None:
-        pilot = _pilot_for_person(conn, int(show["pic_person_id"]))
-        if pilot is not None and not licence_covers(
-            str(pilot["licence_class"]), str(unit["aircraft_class"])
-        ):
-            raise StateError(
-                f"PIC {pilot['person_code']} holds a {pilot['licence_class']} licence,"
-                f" which does not cover {unit['aircraft_class']} unit {unit['code']}",
-                code="pic_licence_class",
-            )
-    battery = _battery_record(conn, battery_code)
-    refusal = _battery_flight_refusal(battery)
-    if refusal is not None:
-        raise StateError(refusal, code="drone_battery_not_flyable")
-    estimate = estimated_consumption_pct(
-        str(unit["aircraft_class"]), duration_minutes, speed_kmh, int(unit["max_speed_kmh"])
-    )
-    planned = _planned_battery_drain(conn, int(show["id"]), int(battery["id"]))
-    landing = int(battery["charge_pct"]) - planned - estimate
-    if landing < BATTERY_RESERVE_PCT:
-        raise StateError(
-            f"battery {battery['code']} would land at {landing}%"
-            f" (charge {battery['charge_pct']}%, already planned {planned}%,"
-            f" this sortie {estimate}%); reserve is {BATTERY_RESERVE_PCT}%",
-            code="battery_reserve",
-        )
     with mutate(conn):
+        show = _show_record(conn, show_code)
+        _refuse_frozen_show(show, "sorties")
+        unit = _unit_record(conn, unit_code)
+        if unit["status"] != "active":
+            raise StateError(
+                f"drone unit {unit['code']} is {unit['status']}; sorties need an active unit",
+                code="drone_unit_not_active",
+            )
+        zone = _zone_record(conn, zone_code)
+        if int(zone["show_id"]) != int(show["id"]):
+            raise ValidationError(
+                f"zone {zone['code']} belongs to show {zone['show_code']}, not {show['code']}",
+                code="zone_show_mismatch",
+            )
+        if zone["kind"] == "exclusion":
+            raise StateError(
+                f"zone {zone['code']} is an exclusion zone; no sortie flies there",
+                code="exclusion_zone_sortie",
+            )
+        cap = min(int(unit["max_altitude_m"]), int(zone["max_altitude_m"]))
+        if altitude_m > cap:
+            raise ValidationError(
+                f"altitude_m {altitude_m} exceeds the {cap} m cap"
+                f" (unit {unit['max_altitude_m']} m, zone {zone['max_altitude_m']} m)",
+                code="sortie_altitude_over_cap",
+            )
+        if speed_kmh > int(unit["max_speed_kmh"]):
+            raise ValidationError(
+                f"speed_kmh {speed_kmh} exceeds unit {unit['code']}"
+                f" maximum {unit['max_speed_kmh']} km/h",
+                code="sortie_speed_over_max",
+            )
+        if audience_distance_m < int(zone["min_audience_distance_m"]):
+            raise ValidationError(
+                f"audience_distance_m {audience_distance_m} is inside zone"
+                f" {zone['code']} minimum {zone['min_audience_distance_m']} m",
+                code="sortie_audience_distance",
+            )
+        if show["pic_person_id"] is not None:
+            pilot = _pilot_for_person(conn, int(show["pic_person_id"]))
+            if pilot is not None and not licence_covers(
+                str(pilot["licence_class"]), str(unit["aircraft_class"])
+            ):
+                raise StateError(
+                    f"PIC {pilot['person_code']} holds a {pilot['licence_class']} licence,"
+                    f" which does not cover {unit['aircraft_class']} unit {unit['code']}",
+                    code="pic_licence_class",
+                )
+        battery = _battery_record(conn, battery_code)
+        refusal = _battery_flight_refusal(battery)
+        if refusal is not None:
+            raise StateError(refusal, code="drone_battery_not_flyable")
+        estimate = estimated_consumption_pct(
+            str(unit["aircraft_class"]), duration_minutes, speed_kmh, int(unit["max_speed_kmh"])
+        )
+        planned = _planned_battery_drain(conn, int(show["id"]), int(battery["id"]))
+        landing = int(battery["charge_pct"]) - planned - estimate
+        if landing < BATTERY_RESERVE_PCT:
+            raise StateError(
+                f"battery {battery['code']} would land at {landing}%"
+                f" (charge {battery['charge_pct']}%, already planned {planned}%,"
+                f" this sortie {estimate}%); reserve is {BATTERY_RESERVE_PCT}%",
+                code="battery_reserve",
+            )
         clash = conn.execute(
             "SELECT id FROM drone_sorties WHERE show_id = ? AND sequence = ?",
             (show["id"], sequence),
@@ -1809,24 +1813,25 @@ def cancel_sortie(
     """
     actor = require_actor(actor)
     bounded_int(sequence, "sequence", minimum=1, maximum=10_000)
-    show = _show_record(conn, show_code)
-    _refuse_frozen_show(show, "sortie cancellations")
-    row = conn.execute(
-        "SELECT id FROM drone_sorties WHERE show_id = ? AND sequence = ?",
-        (show["id"], sequence),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(
-            f"drone show {show['code']} has no sortie sequence {sequence}",
-            code="drone_sortie_not_found",
-        )
-    sortie = _sortie_record(conn, int(row["id"]))
-    if sortie["status"] != "planned":
-        raise StateError(
-            f"sortie {sequence} of {show['code']} is {sortie['status']}" " and cannot be cancelled",
-            code="drone_sortie_not_planned",
-        )
     with mutate(conn):
+        show = _show_record(conn, show_code)
+        _refuse_frozen_show(show, "sortie cancellations")
+        row = conn.execute(
+            "SELECT id FROM drone_sorties WHERE show_id = ? AND sequence = ?",
+            (show["id"], sequence),
+        ).fetchone()
+        if row is None:
+            raise NotFoundError(
+                f"drone show {show['code']} has no sortie sequence {sequence}",
+                code="drone_sortie_not_found",
+            )
+        sortie = _sortie_record(conn, int(row["id"]))
+        if sortie["status"] != "planned":
+            raise StateError(
+                f"sortie {sequence} of {show['code']} is {sortie['status']}"
+                " and cannot be cancelled",
+                code="drone_sortie_not_planned",
+            )
         conn.execute("UPDATE drone_sorties SET status = 'cancelled' WHERE id = ?", (sortie["id"],))
         audit.record(
             conn,
@@ -1956,47 +1961,47 @@ def complete_sortie(
         bounded_int(actual_minutes, "actual_minutes", minimum=1, maximum=480)
     if battery_drain_pct is not None:
         bounded_int(battery_drain_pct, "battery_drain_pct", minimum=0, maximum=100)
-    show = _show_record(conn, show_code)
-    if show["status"] != "approved":
-        raise StateError(
-            f"drone show {show['code']} is {show['status']};"
-            " only an approved show flies sorties",
-            code="drone_show_not_approved",
-        )
-    row = conn.execute(
-        "SELECT id FROM drone_sorties WHERE show_id = ? AND sequence = ?",
-        (show["id"], sequence),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(
-            f"drone show {show['code']} has no sortie sequence {sequence}",
-            code="drone_sortie_not_found",
-        )
-    sortie = _sortie_record(conn, int(row["id"]))
-    if sortie["status"] != "planned":
-        raise StateError(
-            f"sortie {sequence} of {show['code']} is {sortie['status']}",
-            code="drone_sortie_not_planned",
-        )
-    minutes = int(sortie["duration_minutes"]) if actual_minutes is None else actual_minutes
-    drain = (
-        estimated_consumption_pct(
-            str(sortie["unit_class"]),
-            min(minutes, 120),
-            int(sortie["speed_kmh"]),
-            int(sortie["unit_max_speed_kmh"]),
-        )
-        if battery_drain_pct is None
-        else battery_drain_pct
-    )
-    battery = _battery_record(conn, str(sortie["battery_code"]))
-    if drain > int(battery["charge_pct"]):
-        raise StateError(
-            f"battery {battery['code']} holds {battery['charge_pct']}%;"
-            f" a {drain}% drain cannot be logged against it",
-            code="battery_drain_over_charge",
-        )
     with mutate(conn):
+        show = _show_record(conn, show_code)
+        if show["status"] != "approved":
+            raise StateError(
+                f"drone show {show['code']} is {show['status']};"
+                " only an approved show flies sorties",
+                code="drone_show_not_approved",
+            )
+        row = conn.execute(
+            "SELECT id FROM drone_sorties WHERE show_id = ? AND sequence = ?",
+            (show["id"], sequence),
+        ).fetchone()
+        if row is None:
+            raise NotFoundError(
+                f"drone show {show['code']} has no sortie sequence {sequence}",
+                code="drone_sortie_not_found",
+            )
+        sortie = _sortie_record(conn, int(row["id"]))
+        if sortie["status"] != "planned":
+            raise StateError(
+                f"sortie {sequence} of {show['code']} is {sortie['status']}",
+                code="drone_sortie_not_planned",
+            )
+        minutes = int(sortie["duration_minutes"]) if actual_minutes is None else actual_minutes
+        drain = (
+            estimated_consumption_pct(
+                str(sortie["unit_class"]),
+                min(minutes, 120),
+                int(sortie["speed_kmh"]),
+                int(sortie["unit_max_speed_kmh"]),
+            )
+            if battery_drain_pct is None
+            else battery_drain_pct
+        )
+        battery = _battery_record(conn, str(sortie["battery_code"]))
+        if drain > int(battery["charge_pct"]):
+            raise StateError(
+                f"battery {battery['code']} holds {battery['charge_pct']}%;"
+                f" a {drain}% drain cannot be logged against it",
+                code="battery_drain_over_charge",
+            )
         retired = _complete_sortie_in_txn(
             conn, actor, show, sortie, flown_on=day, actual_minutes=minutes, drain_pct=drain
         )
@@ -2021,33 +2026,33 @@ def mark_show_flown(
     """
     actor = require_actor(actor)
     day = parse_date(flown_on, "flown_on")
-    show = _show_record(conn, code)
-    if show["status"] == "flown":
-        raise StateError(f"drone show {show['code']} has already flown", code="no_change")
-    if show["status"] != "approved":
-        raise StateError(
-            f"drone show {show['code']} is {show['status']};"
-            " only an approved show can be marked flown",
-            code="drone_show_not_approved",
-        )
-    planned = [
-        t for t in list_sorties(conn, show_code=str(show["code"])) if t["status"] == "planned"
-    ]
-    owed: dict[str, int] = {}
-    for sortie in planned:
-        owed[str(sortie["battery_code"])] = owed.get(str(sortie["battery_code"]), 0) + int(
-            sortie["estimated_consumption_pct"]
-        )
-    for battery_code, drain in owed.items():
-        battery = _battery_record(conn, battery_code)
-        if drain > int(battery["charge_pct"]):
-            raise StateError(
-                f"battery {battery_code} holds {battery['charge_pct']}%;"
-                f" the remaining sorties need {drain}%",
-                code="battery_drain_over_charge",
-            )
-    retired_batteries: list[str] = []
     with mutate(conn):
+        show = _show_record(conn, code)
+        if show["status"] == "flown":
+            raise StateError(f"drone show {show['code']} has already flown", code="no_change")
+        if show["status"] != "approved":
+            raise StateError(
+                f"drone show {show['code']} is {show['status']};"
+                " only an approved show can be marked flown",
+                code="drone_show_not_approved",
+            )
+        planned = [
+            t for t in list_sorties(conn, show_code=str(show["code"])) if t["status"] == "planned"
+        ]
+        owed: dict[str, int] = {}
+        for sortie in planned:
+            owed[str(sortie["battery_code"])] = owed.get(str(sortie["battery_code"]), 0) + int(
+                sortie["estimated_consumption_pct"]
+            )
+        for battery_code, drain in owed.items():
+            battery = _battery_record(conn, battery_code)
+            if drain > int(battery["charge_pct"]):
+                raise StateError(
+                    f"battery {battery_code} holds {battery['charge_pct']}%;"
+                    f" the remaining sorties need {drain}%",
+                    code="battery_drain_over_charge",
+                )
+        retired_batteries: list[str] = []
         for sortie in planned:
             if _complete_sortie_in_txn(
                 conn,
@@ -2104,17 +2109,17 @@ def add_weather(
         raise ValidationError(
             f"gust_kmh {gust_kmh} is below wind_kmh {wind_kmh}", code="weather_gust"
         )
-    show = _show_record(conn, show_code)
-    _refuse_retired_show(show, "weather records")
-    if performance_id is not None:
-        performance = performance_record(conn, performance_id)
-        if int(performance["production_id"]) != int(show["production_id"]):
-            raise ValidationError(
-                f"performance #{performance_id} belongs to"
-                f" {performance['production_code']}, not {show['production_code']}",
-                code="performance_show_mismatch",
-            )
     with mutate(conn):
+        show = _show_record(conn, show_code)
+        _refuse_retired_show(show, "weather records")
+        if performance_id is not None:
+            performance = performance_record(conn, performance_id)
+            if int(performance["production_id"]) != int(show["production_id"]):
+                raise ValidationError(
+                    f"performance #{performance_id} belongs to"
+                    f" {performance['production_code']}, not {show['production_code']}",
+                    code="performance_show_mismatch",
+                )
         unique_code(conn, "drone_weather", weather_code, "drone weather", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO drone_weather (code, show_id, performance_id, recorded_at,"
@@ -2276,17 +2281,17 @@ def add_check(
     choice(kind, CHECK_KINDS, "kind")
     choice(result, CHECK_RESULTS, "result")
     checked = parse_datetime(checked_at, "checked_at")
-    show = _show_record(conn, show_code)
-    _refuse_retired_show(show, "checks")
-    if performance_id is not None:
-        performance = performance_record(conn, performance_id)
-        if int(performance["production_id"]) != int(show["production_id"]):
-            raise ValidationError(
-                f"performance #{performance_id} belongs to"
-                f" {performance['production_code']}, not {show['production_code']}",
-                code="performance_show_mismatch",
-            )
     with mutate(conn):
+        show = _show_record(conn, show_code)
+        _refuse_retired_show(show, "checks")
+        if performance_id is not None:
+            performance = performance_record(conn, performance_id)
+            if int(performance["production_id"]) != int(show["production_id"]):
+                raise ValidationError(
+                    f"performance #{performance_id} belongs to"
+                    f" {performance['production_code']}, not {show['production_code']}",
+                    code="performance_show_mismatch",
+                )
         unique_code(conn, "drone_checks", check_code, "drone check", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO drone_checks (code, show_id, performance_id, kind,"
@@ -2466,9 +2471,9 @@ def add_incident(
         raise ValidationError(
             "an incident needs a show, a unit, or both", code="incident_unattached"
         )
-    show = _show_record(conn, show_code) if show_code is not None else None
-    unit = _unit_record(conn, unit_code) if unit_code is not None else None
     with mutate(conn):
+        show = _show_record(conn, show_code) if show_code is not None else None
+        unit = _unit_record(conn, unit_code) if unit_code is not None else None
         unique_code(conn, "drone_incidents", incident_code, "drone incident", _EXISTS_CODES)
         _insert_incident(
             conn,
@@ -2537,16 +2542,16 @@ def list_incidents(
 def review_incident(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Move an open incident under review."""
     actor = require_actor(actor)
-    incident = _incident_record(conn, code)
-    if incident["status"] == "under_review":
-        raise StateError(
-            f"drone incident {incident['code']} is already under review", code="no_change"
-        )
-    if incident["status"] == "resolved":
-        raise StateError(
-            f"drone incident {incident['code']} is resolved", code="drone_incident_resolved"
-        )
     with mutate(conn):
+        incident = _incident_record(conn, code)
+        if incident["status"] == "under_review":
+            raise StateError(
+                f"drone incident {incident['code']} is already under review", code="no_change"
+            )
+        if incident["status"] == "resolved":
+            raise StateError(
+                f"drone incident {incident['code']} is resolved", code="drone_incident_resolved"
+            )
         conn.execute(
             "UPDATE drone_incidents SET status = 'under_review' WHERE id = ?", (incident["id"],)
         )
@@ -2572,15 +2577,18 @@ def resolve_incident(
     """Resolve an incident; the resolver is not the reporter."""
     actor = require_actor(actor)
     resolver = clean_text(resolved_by, "resolved_by") if resolved_by is not None else actor
-    incident = _incident_record(conn, code)
-    if incident["status"] == "resolved":
-        raise StateError(f"drone incident {incident['code']} is already resolved", code="no_change")
-    if resolver.casefold() == str(incident["reported_by"]).casefold():
-        raise StateError(
-            f"resolver {resolver} reported {incident['code']};" " resolution needs a second person",
-            code="resolver_is_reporter",
-        )
     with mutate(conn):
+        incident = _incident_record(conn, code)
+        if incident["status"] == "resolved":
+            raise StateError(
+                f"drone incident {incident['code']} is already resolved", code="no_change"
+            )
+        if resolver.casefold() == str(incident["reported_by"]).casefold():
+            raise StateError(
+                f"resolver {resolver} reported {incident['code']};"
+                " resolution needs a second person",
+                code="resolver_is_reporter",
+            )
         conn.execute(
             "UPDATE drone_incidents SET status = 'resolved', resolution = ?,"
             " resolved_by = ? WHERE id = ?",
@@ -2694,15 +2702,16 @@ def start_maintenance(conn: sqlite3.Connection, actor: str, code: str) -> dict[s
     are bench work that does not change the unit's status.
     """
     actor = require_actor(actor)
-    job = _maintenance_record(conn, code)
-    if job["status"] != "scheduled":
-        raise StateError(
-            f"drone maintenance {job['code']} is {job['status']};" " only scheduled work can start",
-            code="drone_maintenance_not_scheduled",
-        )
-    if job["unit_status"] == "retired":
-        raise StateError(f"drone unit {job['unit_code']} is retired", code="drone_unit_retired")
     with mutate(conn):
+        job = _maintenance_record(conn, code)
+        if job["status"] != "scheduled":
+            raise StateError(
+                f"drone maintenance {job['code']} is {job['status']};"
+                " only scheduled work can start",
+                code="drone_maintenance_not_scheduled",
+            )
+        if job["unit_status"] == "retired":
+            raise StateError(f"drone unit {job['unit_code']} is retired", code="drone_unit_retired")
         conn.execute(
             "UPDATE drone_maintenance SET status = 'in_progress' WHERE id = ?", (job["id"],)
         )
@@ -2742,21 +2751,21 @@ def complete_maintenance(
     completed = parse_date(completed_on, "completed_on")
     if cost_cents is not None:
         bounded_cents(cost_cents, "cost_cents", maximum=MAX_VALUE_CENTS)
-    job = _maintenance_record(conn, code)
-    if job["status"] != "in_progress":
-        raise StateError(
-            f"drone maintenance {job['code']} is {job['status']};"
-            " only in-progress work can complete",
-            code="drone_maintenance_not_in_progress",
-        )
-    if completed < parse_date(str(job["scheduled_on"])):
-        raise ValidationError(
-            f"completed_on {completed.isoformat()} is before scheduled_on"
-            f" {job['scheduled_on']}",
-            code="maintenance_completed_early",
-        )
-    final_cost = int(job["cost_cents"]) if cost_cents is None else cost_cents
     with mutate(conn):
+        job = _maintenance_record(conn, code)
+        if job["status"] != "in_progress":
+            raise StateError(
+                f"drone maintenance {job['code']} is {job['status']};"
+                " only in-progress work can complete",
+                code="drone_maintenance_not_in_progress",
+            )
+        if completed < parse_date(str(job["scheduled_on"])):
+            raise ValidationError(
+                f"completed_on {completed.isoformat()} is before scheduled_on"
+                f" {job['scheduled_on']}",
+                code="maintenance_completed_early",
+            )
+        final_cost = int(job["cost_cents"]) if cost_cents is None else cost_cents
         conn.execute(
             "UPDATE drone_maintenance SET status = 'done', completed_on = ?,"
             " cost_cents = ? WHERE id = ?",
@@ -2796,13 +2805,13 @@ def cancel_maintenance(conn: sqlite3.Connection, actor: str, code: str) -> dict[
     unit is down because work is running, not as a punishment.
     """
     actor = require_actor(actor)
-    job = _maintenance_record(conn, code)
-    if job["status"] not in ("scheduled", "in_progress"):
-        raise StateError(
-            f"drone maintenance {job['code']} is {job['status']} and cannot be cancelled",
-            code="drone_maintenance_not_cancellable",
-        )
     with mutate(conn):
+        job = _maintenance_record(conn, code)
+        if job["status"] not in ("scheduled", "in_progress"):
+            raise StateError(
+                f"drone maintenance {job['code']} is {job['status']} and cannot be cancelled",
+                code="drone_maintenance_not_cancellable",
+            )
         conn.execute("UPDATE drone_maintenance SET status = 'cancelled' WHERE id = ?", (job["id"],))
         released = release_asset_if_idle(
             conn,
@@ -2856,13 +2865,13 @@ def add_hire(
         raise ValidationError("ends_on must not be before starts_on", code="hire_window")
     bounded_cents(fee_cents, "fee_cents", maximum=MAX_VALUE_CENTS)
     bounded_cents(deposit_cents, "deposit_cents", maximum=MAX_VALUE_CENTS)
-    unit = _unit_record(conn, unit_code)
-    if unit["status"] != "active":
-        raise StateError(
-            f"drone unit {unit['code']} is {unit['status']}; hires need an active unit",
-            code="drone_unit_not_active",
-        )
     with mutate(conn):
+        unit = _unit_record(conn, unit_code)
+        if unit["status"] != "active":
+            raise StateError(
+                f"drone unit {unit['code']} is {unit['status']}; hires need an active unit",
+                code="drone_unit_not_active",
+            )
         unique_code(conn, "drone_hires", hire_code, "drone hire", _EXISTS_CODES)
         clash = conn.execute(
             "SELECT code, starts_on, ends_on FROM drone_hires"
@@ -2933,18 +2942,18 @@ def list_hires(
 def hire_out(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Send a booked unit out; it must still be active to leave."""
     actor = require_actor(actor)
-    hire = _hire_record(conn, code)
-    if hire["status"] != "booked":
-        raise StateError(
-            f"drone hire {hire['code']} is {hire['status']}; only a booked hire can go out",
-            code="drone_hire_not_booked",
-        )
-    if hire["unit_status"] != "active":
-        raise StateError(
-            f"drone unit {hire['unit_code']} is {hire['unit_status']}; it cannot go out",
-            code="drone_unit_not_active",
-        )
     with mutate(conn):
+        hire = _hire_record(conn, code)
+        if hire["status"] != "booked":
+            raise StateError(
+                f"drone hire {hire['code']} is {hire['status']}; only a booked hire can go out",
+                code="drone_hire_not_booked",
+            )
+        if hire["unit_status"] != "active":
+            raise StateError(
+                f"drone unit {hire['unit_code']} is {hire['unit_status']}; it cannot go out",
+                code="drone_unit_not_active",
+            )
         conn.execute("UPDATE drone_hires SET status = 'out' WHERE id = ?", (hire["id"],))
         audit.record(
             conn,
@@ -3063,13 +3072,13 @@ def hire_return(
 def hire_cancel(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Cancel a booked hire; a unit already out must come back."""
     actor = require_actor(actor)
-    hire = _hire_record(conn, code)
-    if hire["status"] != "booked":
-        raise StateError(
-            f"drone hire {hire['code']} is {hire['status']}; only a booked hire can cancel",
-            code="drone_hire_not_booked",
-        )
     with mutate(conn):
+        hire = _hire_record(conn, code)
+        if hire["status"] != "booked":
+            raise StateError(
+                f"drone hire {hire['code']} is {hire['status']}; only a booked hire can cancel",
+                code="drone_hire_not_booked",
+            )
         conn.execute("UPDATE drone_hires SET status = 'cancelled' WHERE id = ?", (hire["id"],))
         audit.record(
             conn,

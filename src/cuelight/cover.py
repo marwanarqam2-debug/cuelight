@@ -136,22 +136,22 @@ def set_terms(
     assignments price from the new terms. ``max_covers_per_week`` of
     zero means no cap.
     """
-    production = productions.get_production(conn, production_code)
-    if production["status"] in productions.FROZEN:
-        raise StateError(
-            f"production {production['code']} is {production['status']}",
-            code="production_frozen",
-        )
-    for field, value in (
-        ("understudy_fee", understudy_fee_cents),
-        ("alternate_fee", alternate_fee_cents),
-        ("swing_fee", swing_fee_cents),
-        ("emergency_fee", emergency_fee_cents),
-    ):
-        bounded_int(value, field, minimum=0, maximum=MAX_CENTS)
-    bounded_int(notice_hours, "notice_hours", minimum=0, maximum=24 * 30)
-    bounded_int(max_covers_per_week, "max_covers_per_week", minimum=0, maximum=50)
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        if production["status"] in productions.FROZEN:
+            raise StateError(
+                f"production {production['code']} is {production['status']}",
+                code="production_frozen",
+            )
+        for field, value in (
+            ("understudy_fee", understudy_fee_cents),
+            ("alternate_fee", alternate_fee_cents),
+            ("swing_fee", swing_fee_cents),
+            ("emergency_fee", emergency_fee_cents),
+        ):
+            bounded_int(value, field, minimum=0, maximum=MAX_CENTS)
+        bounded_int(notice_hours, "notice_hours", minimum=0, maximum=24 * 30)
+        bounded_int(max_covers_per_week, "max_covers_per_week", minimum=0, maximum=50)
         conn.execute(
             "INSERT INTO cover_terms (production_id, understudy_fee_cents,"
             " alternate_fee_cents, swing_fee_cents, emergency_fee_cents,"
@@ -234,27 +234,27 @@ def report_absence(
 ) -> dict[str, Any]:
     """Report the confirmed principal of a role out of a performance."""
     _choice(reason, ABSENCE_REASONS, "reason")
-    performance = _performance(conn, performance_id)
-    if performance["status"] not in ("scheduled", "on_sale"):
-        raise StateError(
-            f"performance #{performance_id} is {performance['status']}",
-            code="performance_not_open",
-        )
-    role = productions.get_role(conn, str(performance["production_code"]), role_code)
-    principal = conn.execute(
-        "SELECT ca.person_id, p.code AS person_code FROM casting ca"
-        " JOIN people p ON p.id = ca.person_id"
-        " WHERE ca.role_id = ? AND ca.kind = 'principal'"
-        " AND ca.status = 'confirmed' ORDER BY ca.id LIMIT 1",
-        (int(role["id"]),),
-    ).fetchone()
-    if principal is None:
-        raise StateError(
-            f"role {role['code']} has no confirmed principal to be absent",
-            code="no_principal",
-        )
-    moment = _moment(reported_at, "reported_at")
     with mutate(conn):
+        performance = _performance(conn, performance_id)
+        if performance["status"] not in ("scheduled", "on_sale"):
+            raise StateError(
+                f"performance #{performance_id} is {performance['status']}",
+                code="performance_not_open",
+            )
+        role = productions.get_role(conn, str(performance["production_code"]), role_code)
+        principal = conn.execute(
+            "SELECT ca.person_id, p.code AS person_code FROM casting ca"
+            " JOIN people p ON p.id = ca.person_id"
+            " WHERE ca.role_id = ? AND ca.kind = 'principal'"
+            " AND ca.status = 'confirmed' ORDER BY ca.id LIMIT 1",
+            (int(role["id"]),),
+        ).fetchone()
+        if principal is None:
+            raise StateError(
+                f"role {role['code']} has no confirmed principal to be absent",
+                code="no_principal",
+            )
+        moment = _moment(reported_at, "reported_at")
         live = conn.execute(
             "SELECT id FROM cover_absences WHERE performance_id = ?"
             " AND role_id = ? AND status != 'cancelled'",
@@ -306,17 +306,17 @@ def set_absence_status(
     cancel the assignment first, which reopens the absence.
     """
     _choice(status, ("cancelled", "uncovered"), "status")
-    absence = _absence_view(conn, absence_id)
-    if absence["status"] == "cancelled":
-        raise StateError(f"absence #{absence_id} is cancelled", code="absence_final")
-    if absence["status"] == status:
-        raise StateError(f"absence #{absence_id} is already {status}", code="no_change")
-    if absence["live_assignment_id"] is not None:
-        raise StateError(
-            "a live cover assignment exists; cancel it first",
-            code="absence_covered",
-        )
     with mutate(conn):
+        absence = _absence_view(conn, absence_id)
+        if absence["status"] == "cancelled":
+            raise StateError(f"absence #{absence_id} is cancelled", code="absence_final")
+        if absence["status"] == status:
+            raise StateError(f"absence #{absence_id} is already {status}", code="no_change")
+        if absence["live_assignment_id"] is not None:
+            raise StateError(
+                "a live cover assignment exists; cancel it first",
+                code="absence_covered",
+            )
         conn.execute("UPDATE cover_absences SET status = ? WHERE id = ?", (status, absence_id))
         audit.record(
             conn,
@@ -417,92 +417,93 @@ def assign_cover(
     """
     if kind is not None:
         _choice(kind, COVER_KINDS, "kind")
-    absence = _absence_view(conn, absence_id)
-    if absence["status"] not in ("reported", "uncovered"):
-        raise StateError(
-            f"absence #{absence_id} is {absence['status']}",
-            code="absence_not_open",
-        )
-    performance = _performance(conn, int(absence["performance_id"]))
-    if performance["status"] not in ("scheduled", "on_sale"):
-        raise StateError(
-            f"performance #{performance['id']} is {performance['status']}",
-            code="performance_not_open",
-        )
-    terms = get_terms(conn, str(performance["production_code"]))
-    person = people.get_person(conn, person_code)
-    if person["status"] != "active":
-        raise StateError(f"person {person['code']} is inactive", code="person_inactive")
-    if int(person["id"]) == int(absence["person_id"]):
-        raise ValidationError("the absent principal cannot cover themselves", code="self_cover")
-    moment = _moment(assigned_at, "assigned_at")
-    curtain = parse_datetime(str(performance["starts_at"]))
-    curtain_date = curtain.date()
-
-    casting_rows = rows_list(
-        conn.execute(
-            "SELECT ca.*, r.code AS role_code, r.is_ensemble FROM casting ca"
-            " JOIN roles r ON r.id = ca.role_id"
-            " WHERE ca.person_id = ? AND r.production_id = ?"
-            " AND ca.status = 'confirmed'",
-            (int(person["id"]), int(performance["production_id"])),
-        ).fetchall()
-    )
-    cover_casting = [
-        row
-        for row in casting_rows
-        if int(row["role_id"]) == int(absence["role_id"])
-        and row["kind"] in ("understudy", "alternate", "swing")
-    ]
-    if kind is None:
-        if not cover_casting:
-            raise StateError(
-                f"{person['code']} has no confirmed cover casting for"
-                f" {absence['role_code']}; pass kind=emergency if they"
-                " are stepping up",
-                code="not_cast_as_cover",
-            )
-        # Prefer understudy, then alternate, then swing.
-        order = {"understudy": 0, "alternate": 1, "swing": 2}
-        cover_casting.sort(key=lambda row: order[str(row["kind"])])
-        kind = str(cover_casting[0]["kind"])
-    casting_id: int | None = None
-    if kind == "emergency":
-        if not casting_rows:
-            raise StateError(
-                f"{person['code']} is not confirmed cast on" f" {performance['production_code']}",
-                code="not_in_company",
-            )
-    else:
-        match = [row for row in cover_casting if row["kind"] == kind]
-        if not match:
-            raise StateError(
-                f"{person['code']} is not a confirmed {kind} for" f" {absence['role_code']}",
-                code="not_cast_as_cover",
-            )
-        casting_id = int(match[0]["id"])
-    principal_elsewhere = [
-        row
-        for row in casting_rows
-        if row["kind"] == "principal"
-        and int(row["role_id"]) != int(absence["role_id"])
-        and not row["is_ensemble"]
-    ]
-    if principal_elsewhere:
-        raise StateError(
-            f"{person['code']} principals {principal_elsewhere[0]['role_code']}"
-            " that night; covering would leave that role empty",
-            code="principal_elsewhere",
-        )
-    notice_deadline = curtain - timedelta(hours=int(terms["notice_hours"]))
-    if moment > notice_deadline and not emergency and kind != "emergency":
-        raise StateError(
-            f"assignment is inside the {terms['notice_hours']}h notice"
-            " window; flag it emergency to proceed",
-            code="inside_notice_window",
-        )
-    fee = int(terms[_FEE_FIELD[kind]])
     with mutate(conn):
+        absence = _absence_view(conn, absence_id)
+        if absence["status"] not in ("reported", "uncovered"):
+            raise StateError(
+                f"absence #{absence_id} is {absence['status']}",
+                code="absence_not_open",
+            )
+        performance = _performance(conn, int(absence["performance_id"]))
+        if performance["status"] not in ("scheduled", "on_sale"):
+            raise StateError(
+                f"performance #{performance['id']} is {performance['status']}",
+                code="performance_not_open",
+            )
+        terms = get_terms(conn, str(performance["production_code"]))
+        person = people.get_person(conn, person_code)
+        if person["status"] != "active":
+            raise StateError(f"person {person['code']} is inactive", code="person_inactive")
+        if int(person["id"]) == int(absence["person_id"]):
+            raise ValidationError("the absent principal cannot cover themselves", code="self_cover")
+        moment = _moment(assigned_at, "assigned_at")
+        curtain = parse_datetime(str(performance["starts_at"]))
+        curtain_date = curtain.date()
+
+        casting_rows = rows_list(
+            conn.execute(
+                "SELECT ca.*, r.code AS role_code, r.is_ensemble FROM casting ca"
+                " JOIN roles r ON r.id = ca.role_id"
+                " WHERE ca.person_id = ? AND r.production_id = ?"
+                " AND ca.status = 'confirmed'",
+                (int(person["id"]), int(performance["production_id"])),
+            ).fetchall()
+        )
+        cover_casting = [
+            row
+            for row in casting_rows
+            if int(row["role_id"]) == int(absence["role_id"])
+            and row["kind"] in ("understudy", "alternate", "swing")
+        ]
+        if kind is None:
+            if not cover_casting:
+                raise StateError(
+                    f"{person['code']} has no confirmed cover casting for"
+                    f" {absence['role_code']}; pass kind=emergency if they"
+                    " are stepping up",
+                    code="not_cast_as_cover",
+                )
+            # Prefer understudy, then alternate, then swing.
+            order = {"understudy": 0, "alternate": 1, "swing": 2}
+            cover_casting.sort(key=lambda row: order[str(row["kind"])])
+            kind = str(cover_casting[0]["kind"])
+        casting_id: int | None = None
+        if kind == "emergency":
+            if not casting_rows:
+                raise StateError(
+                    f"{person['code']} is not confirmed cast on"
+                    f" {performance['production_code']}",
+                    code="not_in_company",
+                )
+        else:
+            match = [row for row in cover_casting if row["kind"] == kind]
+            if not match:
+                raise StateError(
+                    f"{person['code']} is not a confirmed {kind} for" f" {absence['role_code']}",
+                    code="not_cast_as_cover",
+                )
+            casting_id = int(match[0]["id"])
+        principal_elsewhere = [
+            row
+            for row in casting_rows
+            if row["kind"] == "principal"
+            and int(row["role_id"]) != int(absence["role_id"])
+            and not row["is_ensemble"]
+        ]
+        if principal_elsewhere:
+            raise StateError(
+                f"{person['code']} principals {principal_elsewhere[0]['role_code']}"
+                " that night; covering would leave that role empty",
+                code="principal_elsewhere",
+            )
+        notice_deadline = curtain - timedelta(hours=int(terms["notice_hours"]))
+        if moment > notice_deadline and not emergency and kind != "emergency":
+            raise StateError(
+                f"assignment is inside the {terms['notice_hours']}h notice"
+                " window; flag it emergency to proceed",
+                code="inside_notice_window",
+            )
+        fee = int(terms[_FEE_FIELD[kind]])
         absent = conn.execute(
             "SELECT id FROM cover_absences WHERE performance_id = ?"
             " AND person_id = ? AND status != 'cancelled'",
@@ -624,26 +625,26 @@ def set_assignment_status(
     performance already marked performed).
     """
     _choice(status, ASSIGNMENT_STATUSES, "status")
-    assignment = _assignment_view(conn, assignment_id)
-    current = str(assignment["status"])
-    if status not in ASSIGNMENT_TRANSITIONS[current]:
-        raise StateError(
-            f"assignment cannot go from {current} to {status}",
-            code="bad_transition",
-        )
-    moment = _moment(now)
-    if status == "performed":
-        performance = _performance(conn, int(assignment["performance_id"]))
-        if performance["status"] == "cancelled":
-            raise StateError(
-                "the performance was cancelled; nobody went on",
-                code="performance_cancelled",
-            )
-        if performance["status"] != "performed" and moment < parse_datetime(
-            str(performance["starts_at"])
-        ):
-            raise StateError("the curtain has not gone up yet", code="not_started")
     with mutate(conn):
+        assignment = _assignment_view(conn, assignment_id)
+        current = str(assignment["status"])
+        if status not in ASSIGNMENT_TRANSITIONS[current]:
+            raise StateError(
+                f"assignment cannot go from {current} to {status}",
+                code="bad_transition",
+            )
+        moment = _moment(now)
+        if status == "performed":
+            performance = _performance(conn, int(assignment["performance_id"]))
+            if performance["status"] == "cancelled":
+                raise StateError(
+                    "the performance was cancelled; nobody went on",
+                    code="performance_cancelled",
+                )
+            if performance["status"] != "performed" and moment < parse_datetime(
+                str(performance["starts_at"])
+            ):
+                raise StateError("the curtain has not gone up yet", code="not_started")
         if status == "confirmed":
             conn.execute(
                 "UPDATE cover_assignments SET status = 'confirmed',"
@@ -684,22 +685,24 @@ def pay_cover(
     conn: sqlite3.Connection, actor: str, assignment_id: int, *, paid_on: str
 ) -> dict[str, Any]:
     """Pay the snapshotted fee for a performed cover, exactly once."""
-    assignment = _assignment_view(conn, assignment_id)
-    if assignment["status"] != "performed":
-        raise StateError(
-            f"assignment is {assignment['status']}; only a performed" " cover earns the fee",
-            code="not_performed",
-        )
-    if assignment["paid_on"] is not None:
-        raise StateError(
-            f"assignment #{assignment_id} was already paid on" f" {assignment['paid_on']}",
-            code="already_paid",
-        )
-    day = parse_date(paid_on, "paid_on")
-    curtain_date = parse_datetime(str(assignment["performance_starts_at"])).date()
-    if day < curtain_date:
-        raise ValidationError("paid_on is before the performance", code="paid_before_performance")
     with mutate(conn):
+        assignment = _assignment_view(conn, assignment_id)
+        if assignment["status"] != "performed":
+            raise StateError(
+                f"assignment is {assignment['status']}; only a performed" " cover earns the fee",
+                code="not_performed",
+            )
+        if assignment["paid_on"] is not None:
+            raise StateError(
+                f"assignment #{assignment_id} was already paid on" f" {assignment['paid_on']}",
+                code="already_paid",
+            )
+        day = parse_date(paid_on, "paid_on")
+        curtain_date = parse_datetime(str(assignment["performance_starts_at"])).date()
+        if day < curtain_date:
+            raise ValidationError(
+                "paid_on is before the performance", code="paid_before_performance"
+            )
         conn.execute(
             "UPDATE cover_assignments SET paid_on = ?, paid_by = ?" " WHERE id = ?",
             (day.isoformat(), actor, assignment_id),

@@ -137,12 +137,12 @@ def add_programme(
             bounded_int(value, field, minimum=0, maximum=120)
     if age_min is not None and age_max is not None and age_max < age_min:
         raise ValidationError(f"age_max {age_max} is below age_min {age_min}", code="bad_age_range")
-    production_id = (
-        int(productions.get_production(conn, production_code)["id"])
-        if production_code is not None
-        else None
-    )
     with mutate(conn):
+        production_id = (
+            int(productions.get_production(conn, production_code)["id"])
+            if production_code is not None
+            else None
+        )
         clash = conn.execute(
             "SELECT id FROM education_programmes WHERE code = ?", (programme_code,)
         ).fetchone()
@@ -216,22 +216,22 @@ def set_programme_status(
     cancels scheduled sessions and live enrolments with it.
     """
     _choice(status, PROGRAMME_STATUSES, "status")
-    programme = _programme_by_code(conn, code)
-    current = str(programme["status"])
-    if status not in PROGRAMME_TRANSITIONS[current]:
-        raise StateError(
-            f"programme {programme['code']} is {current}; it cannot become {status}",
-            code="programme_state",
-        )
-    if status == "completed" and int(programme["scheduled_sessions"]):
-        raise StateError(
-            f"programme {programme['code']} still has"
-            f" {programme['scheduled_sessions']} scheduled session(s);"
-            " complete or cancel them first",
-            code="programme_sessions_open",
-        )
-    programme_id = int(programme["id"])
     with mutate(conn):
+        programme = _programme_by_code(conn, code)
+        current = str(programme["status"])
+        if status not in PROGRAMME_TRANSITIONS[current]:
+            raise StateError(
+                f"programme {programme['code']} is {current}; it cannot become {status}",
+                code="programme_state",
+            )
+        if status == "completed" and int(programme["scheduled_sessions"]):
+            raise StateError(
+                f"programme {programme['code']} still has"
+                f" {programme['scheduled_sessions']} scheduled session(s);"
+                " complete or cancel them first",
+                code="programme_sessions_open",
+            )
+        programme_id = int(programme["id"])
         conn.execute(
             "UPDATE education_programmes SET status = ? WHERE id = ?",
             (status, programme_id),
@@ -376,49 +376,51 @@ def add_session(
     notes: str = "",
 ) -> dict[str, Any]:
     """Schedule a session in a rehearsal room or a named space."""
-    programme = _programme_by_code(conn, programme_code)
-    if programme["status"] not in ("draft", "open"):
-        raise StateError(
-            f"programme {programme['code']} is {programme['status']};"
-            " sessions can only be added while draft or open",
-            code="programme_state",
-        )
-    start = parse_datetime(starts_at, "starts_at")
-    end = parse_datetime(ends_at, "ends_at")
-    if end <= start:
-        raise ValidationError("session ends_at must follow starts_at", code="bad_time_range")
-    facilitator = people.get_person(conn, facilitator_code)
-    if facilitator["status"] != "active":
-        raise StateError(f"facilitator {facilitator['code']} is inactive", code="person_inactive")
-    room_id: int | None = None
-    space_name = clean_text(venue_name, "venue_name", allow_empty=True)
-    if (venue_code is None) != (room_code is None):
-        raise ValidationError(
-            "give both venue and room codes, or a venue_name",
-            code="session_space",
-        )
-    if venue_code is not None and room_code is not None:
-        room = rehearsals.get_room(conn, venue_code, room_code)
-        if room["status"] != "active":
-            raise StateError(
-                f"room {venue_code}/{room_code} is {room['status']}",
-                code="room_not_active",
-            )
-        if int(room["capacity"]) and int(programme["capacity"]) > int(room["capacity"]):
-            raise ConflictError(
-                f"programme {programme['code']} takes {programme['capacity']}"
-                f" but room {venue_code}/{room_code} holds {room['capacity']}",
-                code="room_too_small",
-            )
-        room_id = int(room["id"])
-        space_name = ""
-    elif not space_name:
-        raise ValidationError(
-            "a session needs a room (venue + room codes) or a venue_name",
-            code="session_space",
-        )
-    start_text, end_text = format_datetime(start), format_datetime(end)
     with mutate(conn):
+        programme = _programme_by_code(conn, programme_code)
+        if programme["status"] not in ("draft", "open"):
+            raise StateError(
+                f"programme {programme['code']} is {programme['status']};"
+                " sessions can only be added while draft or open",
+                code="programme_state",
+            )
+        start = parse_datetime(starts_at, "starts_at")
+        end = parse_datetime(ends_at, "ends_at")
+        if end <= start:
+            raise ValidationError("session ends_at must follow starts_at", code="bad_time_range")
+        facilitator = people.get_person(conn, facilitator_code)
+        if facilitator["status"] != "active":
+            raise StateError(
+                f"facilitator {facilitator['code']} is inactive", code="person_inactive"
+            )
+        room_id: int | None = None
+        space_name = clean_text(venue_name, "venue_name", allow_empty=True)
+        if (venue_code is None) != (room_code is None):
+            raise ValidationError(
+                "give both venue and room codes, or a venue_name",
+                code="session_space",
+            )
+        if venue_code is not None and room_code is not None:
+            room = rehearsals.get_room(conn, venue_code, room_code)
+            if room["status"] != "active":
+                raise StateError(
+                    f"room {venue_code}/{room_code} is {room['status']}",
+                    code="room_not_active",
+                )
+            if int(room["capacity"]) and int(programme["capacity"]) > int(room["capacity"]):
+                raise ConflictError(
+                    f"programme {programme['code']} takes {programme['capacity']}"
+                    f" but room {venue_code}/{room_code} holds {room['capacity']}",
+                    code="room_too_small",
+                )
+            room_id = int(room["id"])
+            space_name = ""
+        elif not space_name:
+            raise ValidationError(
+                "a session needs a room (venue + room codes) or a venue_name",
+                code="session_space",
+            )
+        start_text, end_text = format_datetime(start), format_datetime(end)
         _check_facilitator_free(
             conn,
             person_id=int(facilitator["id"]),
@@ -520,18 +522,18 @@ def set_session_status(
     that has not finished yet.
     """
     _choice(status, ("completed", "cancelled"), "status")
-    session = _session_view(conn, session_id)
-    if session["status"] != "scheduled":
-        raise StateError(f"session #{session_id} is {session['status']}", code="session_state")
-    if status == "completed" and now is not None:
-        moment = parse_datetime(now, "now")
-        if moment < parse_datetime(str(session["ends_at"])):
-            raise StateError(
-                f"session #{session_id} runs until {session['ends_at']};"
-                " it cannot be completed yet",
-                code="session_not_finished",
-            )
     with mutate(conn):
+        session = _session_view(conn, session_id)
+        if session["status"] != "scheduled":
+            raise StateError(f"session #{session_id} is {session['status']}", code="session_state")
+        if status == "completed" and now is not None:
+            moment = parse_datetime(now, "now")
+            if moment < parse_datetime(str(session["ends_at"])):
+                raise StateError(
+                    f"session #{session_id} runs until {session['ends_at']};"
+                    " it cannot be completed yet",
+                    code="session_not_finished",
+                )
         conn.execute(
             "UPDATE education_sessions SET status = ? WHERE id = ?",
             (status, session_id),
@@ -595,16 +597,16 @@ def enrol(
     """Enrol a participant (or group); waitlist when the seats run out."""
     bounded_int(seats, "seats", minimum=1, maximum=10_000)
     bounded_int(concession_bp, "concession_bp", minimum=0, maximum=10_000)
-    programme = _programme_by_code(conn, programme_code)
-    if programme["status"] != "open":
-        raise StateError(
-            f"programme {programme['code']} is {programme['status']};"
-            " enrolment is only open while the programme is open",
-            code="programme_not_open",
-        )
-    clean_mail = clean_email(email) if email.strip() else ""
-    due = fee_due(int(programme["fee_cents"]), seats, concession_bp)
     with mutate(conn):
+        programme = _programme_by_code(conn, programme_code)
+        if programme["status"] != "open":
+            raise StateError(
+                f"programme {programme['code']} is {programme['status']};"
+                " enrolment is only open while the programme is open",
+                code="programme_not_open",
+            )
+        clean_mail = clean_email(email) if email.strip() else ""
+        due = fee_due(int(programme["fee_cents"]), seats, concession_bp)
         if clean_mail:
             clash = conn.execute(
                 "SELECT id, status FROM education_enrolments"
@@ -702,14 +704,14 @@ def _promote_waitlist(conn: sqlite3.Connection, actor: str, programme_id: int) -
 
 def cancel_enrolment(conn: sqlite3.Connection, actor: str, enrolment_id: int) -> dict[str, Any]:
     """Cancel an enrolment; freed seats promote the waitlist."""
-    enrolment = _enrolment_view(conn, enrolment_id)
-    if enrolment["status"] not in ("enrolled", "waitlisted"):
-        raise StateError(
-            f"enrolment #{enrolment_id} is {enrolment['status']};" " it cannot be cancelled",
-            code="enrolment_state",
-        )
-    was_enrolled = enrolment["status"] == "enrolled"
     with mutate(conn):
+        enrolment = _enrolment_view(conn, enrolment_id)
+        if enrolment["status"] not in ("enrolled", "waitlisted"):
+            raise StateError(
+                f"enrolment #{enrolment_id} is {enrolment['status']};" " it cannot be cancelled",
+                code="enrolment_state",
+            )
+        was_enrolled = enrolment["status"] == "enrolled"
         conn.execute(
             "UPDATE education_enrolments SET status = 'cancelled' WHERE id = ?",
             (enrolment_id,),
@@ -745,25 +747,25 @@ def record_payment(
     _choice(method, PAYMENT_METHODS, "method")
     bounded_int(amount_cents, "amount", minimum=1, maximum=100_000_000)
     paid = parse_date(paid_on, "paid_on").isoformat()
-    enrolment = _enrolment_view(conn, enrolment_id)
-    if enrolment["status"] not in ("enrolled", "attended"):
-        raise StateError(
-            f"enrolment #{enrolment_id} is {enrolment['status']};"
-            " payments are only taken for enrolled participants",
-            code="enrolment_state",
-        )
-    if enrolment["payment_status"] == "waived":
-        raise StateError(
-            f"enrolment #{enrolment_id} is waived; nothing is due",
-            code="enrolment_waived",
-        )
-    if amount_cents > int(enrolment["balance_cents"]):
-        raise ConflictError(
-            f"payment exceeds the balance on enrolment #{enrolment_id}"
-            f" ({enrolment['balance_cents']} cents due)",
-            code="payment_exceeds_balance",
-        )
     with mutate(conn):
+        enrolment = _enrolment_view(conn, enrolment_id)
+        if enrolment["status"] not in ("enrolled", "attended"):
+            raise StateError(
+                f"enrolment #{enrolment_id} is {enrolment['status']};"
+                " payments are only taken for enrolled participants",
+                code="enrolment_state",
+            )
+        if enrolment["payment_status"] == "waived":
+            raise StateError(
+                f"enrolment #{enrolment_id} is waived; nothing is due",
+                code="enrolment_waived",
+            )
+        if amount_cents > int(enrolment["balance_cents"]):
+            raise ConflictError(
+                f"payment exceeds the balance on enrolment #{enrolment_id}"
+                f" ({enrolment['balance_cents']} cents due)",
+                code="payment_exceeds_balance",
+            )
         cursor = conn.execute(
             "INSERT INTO education_payments (enrolment_id, paid_on,"
             " amount_cents, method, reference) VALUES (?, ?, ?, ?, ?)",
@@ -800,17 +802,19 @@ def waive_fee(
     clean_reason = clean_text(reason, "reason", max_length=500, allow_empty=True)
     if not clean_reason:
         raise ValidationError("waiving a fee requires a reason", code="note_required")
-    enrolment = _enrolment_view(conn, enrolment_id)
-    if enrolment["status"] not in ("enrolled", "waitlisted", "attended"):
-        raise StateError(
-            f"enrolment #{enrolment_id} is {enrolment['status']}",
-            code="enrolment_state",
-        )
-    if enrolment["payment_status"] == "waived":
-        raise StateError(f"enrolment #{enrolment_id} is already waived", code="enrolment_waived")
     with mutate(conn):
         # Zero the outstanding balance: what was already paid stays paid,
         # the rest is forgiven.
+        enrolment = _enrolment_view(conn, enrolment_id)
+        if enrolment["status"] not in ("enrolled", "waitlisted", "attended"):
+            raise StateError(
+                f"enrolment #{enrolment_id} is {enrolment['status']}",
+                code="enrolment_state",
+            )
+        if enrolment["payment_status"] == "waived":
+            raise StateError(
+                f"enrolment #{enrolment_id} is already waived", code="enrolment_waived"
+            )
         conn.execute(
             "UPDATE education_enrolments SET amount_due_cents = amount_paid_cents,"
             " payment_status = 'waived', waive_reason = ? WHERE id = ?",
@@ -841,26 +845,26 @@ def mark_attendance(
     judged against the explicit ``now``.
     """
     moment = parse_datetime(now, "now")
-    enrolment = _enrolment_view(conn, enrolment_id)
-    if enrolment["status"] != "enrolled":
-        raise StateError(
-            f"enrolment #{enrolment_id} is {enrolment['status']};"
-            " only enrolled participants can be marked",
-            code="enrolment_state",
-        )
-    started = conn.execute(
-        "SELECT COUNT(*) AS n FROM education_sessions"
-        " WHERE programme_id = ? AND status != 'cancelled' AND starts_at <= ?",
-        (int(enrolment["programme_id"]), format_datetime(moment)),
-    ).fetchone()
-    if started is None or int(started["n"]) == 0:
-        raise StateError(
-            f"no session of {enrolment['programme_code']} has started by {now};"
-            " attendance cannot be marked yet",
-            code="session_not_started",
-        )
-    target = "attended" if attended else "no_show"
     with mutate(conn):
+        enrolment = _enrolment_view(conn, enrolment_id)
+        if enrolment["status"] != "enrolled":
+            raise StateError(
+                f"enrolment #{enrolment_id} is {enrolment['status']};"
+                " only enrolled participants can be marked",
+                code="enrolment_state",
+            )
+        started = conn.execute(
+            "SELECT COUNT(*) AS n FROM education_sessions"
+            " WHERE programme_id = ? AND status != 'cancelled' AND starts_at <= ?",
+            (int(enrolment["programme_id"]), format_datetime(moment)),
+        ).fetchone()
+        if started is None or int(started["n"]) == 0:
+            raise StateError(
+                f"no session of {enrolment['programme_code']} has started by {now};"
+                " attendance cannot be marked yet",
+                code="session_not_started",
+            )
+        target = "attended" if attended else "no_show"
         conn.execute(
             "UPDATE education_enrolments SET status = ? WHERE id = ?",
             (target, enrolment_id),
