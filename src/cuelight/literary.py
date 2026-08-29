@@ -157,15 +157,15 @@ def add_writer(
     notes: str = "",
 ) -> dict[str, Any]:
     """Register a roster person (writer discipline) as a literary writer."""
-    person = people.get_person(conn, person_code)
-    if "writer" not in person["disciplines"]:
-        raise ValidationError(
-            f"person {person['code']} does not carry the writer discipline",
-            code="not_a_writer",
-        )
-    if person["status"] != "active":
-        raise StateError(f"person {person['code']} is inactive", code="person_inactive")
     with mutate(conn):
+        person = people.get_person(conn, person_code)
+        if "writer" not in person["disciplines"]:
+            raise ValidationError(
+                f"person {person['code']} does not carry the writer discipline",
+                code="not_a_writer",
+            )
+        if person["status"] != "active":
+            raise StateError(f"person {person['code']} is inactive", code="person_inactive")
         if conn.execute(
             "SELECT id FROM literary_writers WHERE person_id = ?", (person["id"],)
         ).fetchone():
@@ -226,10 +226,12 @@ def set_writer_status(
 ) -> dict[str, Any]:
     """Activate/deactivate a writer; live work blocks deactivation."""
     _choice(status, WRITER_STATUSES, "status")
-    writer = _writer_row(conn, person_code)
-    if writer["status"] == status:
-        raise StateError(f"writer {writer['person_code']} is already {status}", code="no_change")
     with mutate(conn):
+        writer = _writer_row(conn, person_code)
+        if writer["status"] == status:
+            raise StateError(
+                f"writer {writer['person_code']} is already {status}", code="no_change"
+            )
         if status == "inactive":
             live = conn.execute(
                 "SELECT"
@@ -320,13 +322,13 @@ def add_submission(
     turnaround_target_days: int = DEFAULT_TURNAROUND_DAYS,
 ) -> dict[str, Any]:
     """Log a script submission from a registered writer."""
-    writer = _require_active_writer(conn, writer_code)
-    received = parse_date(received_on, "received_on")
-    bounded_int(page_count, "page_count", minimum=0, maximum=2000)
-    bounded_int(cast_size, "cast_size", minimum=0, maximum=500)
-    bounded_int(turnaround_target_days, "turnaround_target_days", minimum=1, maximum=730)
-    clean_title = clean_text(title, "title", max_length=200)
     with mutate(conn):
+        writer = _require_active_writer(conn, writer_code)
+        received = parse_date(received_on, "received_on")
+        bounded_int(page_count, "page_count", minimum=0, maximum=2000)
+        bounded_int(cast_size, "cast_size", minimum=0, maximum=500)
+        bounded_int(turnaround_target_days, "turnaround_target_days", minimum=1, maximum=730)
+        clean_title = clean_text(title, "title", max_length=200)
         live = conn.execute(
             "SELECT id FROM literary_submissions WHERE writer_id = ?"
             " AND lower(title) = lower(?)"
@@ -388,18 +390,18 @@ def start_reading(
     conn: sqlite3.Connection, actor: str, submission_id: int, *, started_on: str
 ) -> dict[str, Any]:
     """Move a received submission into reading."""
-    submission = _submission_view(conn, submission_id)
-    started = parse_date(started_on, "started_on")
-    if submission["status"] != "received":
-        raise StateError(
-            f"submission {submission_id} is {submission['status']}, not received",
-            code="bad_transition",
-        )
-    if started < parse_date(str(submission["received_on"]), "received_on"):
-        raise ValidationError(
-            "started_on is before the submission was received", code="bad_date_range"
-        )
     with mutate(conn):
+        submission = _submission_view(conn, submission_id)
+        started = parse_date(started_on, "started_on")
+        if submission["status"] != "received":
+            raise StateError(
+                f"submission {submission_id} is {submission['status']}, not received",
+                code="bad_transition",
+            )
+        if started < parse_date(str(submission["received_on"]), "received_on"):
+            raise ValidationError(
+                "started_on is before the submission was received", code="bad_date_range"
+            )
         conn.execute(
             "UPDATE literary_submissions SET status = 'in_reading',"
             " reading_started_on = ? WHERE id = ?",
@@ -430,25 +432,25 @@ def add_reader_report(
     """Record one reader's report; one report per reader per script."""
     _choice(recommendation, RECOMMENDATIONS, "recommendation")
     bounded_int(score, "score", minimum=1, maximum=10)
-    submission = _submission_view(conn, submission_id)
-    if submission["status"] != "in_reading":
-        raise StateError(
-            f"submission {submission_id} is {submission['status']};"
-            " reader reports need it in_reading",
-            code="bad_transition",
-        )
-    reader_name = clean_text(reader, "reader", max_length=120)
-    writer = _writer_by_id(conn, int(submission["writer_id"]))
-    if _same_name(reader_name, str(writer["person_name"])) or (
-        writer["pen_name"] and _same_name(reader_name, str(writer["pen_name"]))
-    ):
-        raise StateError("a writer cannot report on their own script", code="reader_is_writer")
-    reported = parse_date(reported_on, "reported_on")
-    if reported < parse_date(str(submission["received_on"]), "received_on"):
-        raise ValidationError(
-            "reported_on is before the submission was received", code="bad_date_range"
-        )
     with mutate(conn):
+        submission = _submission_view(conn, submission_id)
+        if submission["status"] != "in_reading":
+            raise StateError(
+                f"submission {submission_id} is {submission['status']};"
+                " reader reports need it in_reading",
+                code="bad_transition",
+            )
+        reader_name = clean_text(reader, "reader", max_length=120)
+        writer = _writer_by_id(conn, int(submission["writer_id"]))
+        if _same_name(reader_name, str(writer["person_name"])) or (
+            writer["pen_name"] and _same_name(reader_name, str(writer["pen_name"]))
+        ):
+            raise StateError("a writer cannot report on their own script", code="reader_is_writer")
+        reported = parse_date(reported_on, "reported_on")
+        if reported < parse_date(str(submission["received_on"]), "received_on"):
+            raise ValidationError(
+                "reported_on is before the submission was received", code="bad_date_range"
+            )
         if conn.execute(
             "SELECT id FROM literary_reader_reports WHERE submission_id = ?"
             " AND lower(reader_name) = lower(?)",
@@ -494,13 +496,13 @@ def _decide_submission(
     rejection_category: str = "",
     rejection_note: str = "",
 ) -> dict[str, Any]:
-    submission = _submission_view(conn, submission_id)
-    decided = parse_date(decided_on, "decided_on")
-    if decided < parse_date(str(submission["received_on"]), "received_on"):
-        raise ValidationError(
-            "decided_on is before the submission was received", code="bad_date_range"
-        )
     with mutate(conn):
+        submission = _submission_view(conn, submission_id)
+        decided = parse_date(decided_on, "decided_on")
+        if decided < parse_date(str(submission["received_on"]), "received_on"):
+            raise ValidationError(
+                "decided_on is before the submission was received", code="bad_date_range"
+            )
         conn.execute(
             "UPDATE literary_submissions SET status = ?, decided_on = ?,"
             " rejection_category = ?, rejection_note = ? WHERE id = ?",
@@ -677,64 +679,64 @@ def add_commission(
     remainder). Draft deadlines must run in order after signing.
     """
     commission_code = clean_code(code, "commission code")
-    writer = _require_active_writer(conn, writer_code)
-    bounded_int(fee_cents, "fee_cents", minimum=1, maximum=MAX_FEE_CENTS)
-    splits = {
-        "signing": signing_bp,
-        "first_draft": first_draft_bp,
-        "second_draft": second_draft_bp,
-        "final": final_bp,
-    }
-    for kind, bp in splits.items():
-        bounded_int(bp, f"{kind}_bp", minimum=1, maximum=10_000)
-    if sum(splits.values()) != 10_000:
-        raise ValidationError(
-            f"milestone percentages sum to {sum(splits.values())}bp, not 10000bp (100%)",
-            code="split_must_sum_100",
-        )
-    signed = parse_date(contract_signed_on, "contract_signed_on")
-    dues = {
-        "signing": signed,
-        "first_draft": parse_date(first_draft_due_on, "first_draft_due_on"),
-        "second_draft": parse_date(second_draft_due_on, "second_draft_due_on"),
-        "final": parse_date(final_due_on, "final_due_on"),
-    }
-    ordered = [dues[kind] for kind in MILESTONE_KINDS]
-    if ordered != sorted(ordered):
-        raise ValidationError(
-            "milestone deadlines must run signing <= first draft <=" " second draft <= final",
-            code="bad_date_range",
-        )
-    editor_name = clean_text(editor, "editor", max_length=120)
-    if _same_name(editor_name, str(writer["person_name"])) or (
-        writer["pen_name"] and _same_name(editor_name, str(writer["pen_name"]))
-    ):
-        raise ValidationError("the editor cannot be the writer", code="editor_is_writer")
-    submission = None
-    if submission_id is not None:
-        submission = _submission_view(conn, submission_id)
-        if int(submission["writer_id"]) != int(writer["id"]):
-            raise ValidationError(
-                "submission belongs to a different writer", code="writer_mismatch"
-            )
-        if submission["status"] not in ("shortlisted", "optioned"):
-            raise StateError(
-                f"submission {submission_id} is {submission['status']};"
-                " commission from a shortlisted or optioned script",
-                code="submission_not_ready",
-            )
-    amounts: dict[str, int] = {}
-    allocated = 0
-    for kind in MILESTONE_KINDS[:-1]:
-        amounts[kind] = apply_bp(fee_cents, splits[kind])
-        allocated += amounts[kind]
-    amounts["final"] = fee_cents - allocated
-    if amounts["final"] < 0:
-        raise ValidationError(
-            "fee is too small to allocate across these percentages",
-            code="fee_too_small",
-        )
     with mutate(conn):
+        writer = _require_active_writer(conn, writer_code)
+        bounded_int(fee_cents, "fee_cents", minimum=1, maximum=MAX_FEE_CENTS)
+        splits = {
+            "signing": signing_bp,
+            "first_draft": first_draft_bp,
+            "second_draft": second_draft_bp,
+            "final": final_bp,
+        }
+        for kind, bp in splits.items():
+            bounded_int(bp, f"{kind}_bp", minimum=1, maximum=10_000)
+        if sum(splits.values()) != 10_000:
+            raise ValidationError(
+                f"milestone percentages sum to {sum(splits.values())}bp, not 10000bp (100%)",
+                code="split_must_sum_100",
+            )
+        signed = parse_date(contract_signed_on, "contract_signed_on")
+        dues = {
+            "signing": signed,
+            "first_draft": parse_date(first_draft_due_on, "first_draft_due_on"),
+            "second_draft": parse_date(second_draft_due_on, "second_draft_due_on"),
+            "final": parse_date(final_due_on, "final_due_on"),
+        }
+        ordered = [dues[kind] for kind in MILESTONE_KINDS]
+        if ordered != sorted(ordered):
+            raise ValidationError(
+                "milestone deadlines must run signing <= first draft <=" " second draft <= final",
+                code="bad_date_range",
+            )
+        editor_name = clean_text(editor, "editor", max_length=120)
+        if _same_name(editor_name, str(writer["person_name"])) or (
+            writer["pen_name"] and _same_name(editor_name, str(writer["pen_name"]))
+        ):
+            raise ValidationError("the editor cannot be the writer", code="editor_is_writer")
+        submission = None
+        if submission_id is not None:
+            submission = _submission_view(conn, submission_id)
+            if int(submission["writer_id"]) != int(writer["id"]):
+                raise ValidationError(
+                    "submission belongs to a different writer", code="writer_mismatch"
+                )
+            if submission["status"] not in ("shortlisted", "optioned"):
+                raise StateError(
+                    f"submission {submission_id} is {submission['status']};"
+                    " commission from a shortlisted or optioned script",
+                    code="submission_not_ready",
+                )
+        amounts: dict[str, int] = {}
+        allocated = 0
+        for kind in MILESTONE_KINDS[:-1]:
+            amounts[kind] = apply_bp(fee_cents, splits[kind])
+            allocated += amounts[kind]
+        amounts["final"] = fee_cents - allocated
+        if amounts["final"] < 0:
+            raise ValidationError(
+                "fee is too small to allocate across these percentages",
+                code="fee_too_small",
+            )
         if conn.execute(
             "SELECT id FROM literary_commissions WHERE code = ?", (commission_code,)
         ).fetchone():
@@ -819,48 +821,52 @@ def accept_milestone(
     Draft milestones must have a delivered draft first; the signing
     milestone accepts against the signed contract.
     """
-    commission = _commission_row(conn, commission_code)
-    milestone = _milestone(commission, kind)
-    if commission["status"] != "active":
-        raise StateError(
-            f"commission {commission['code']} is {commission['status']}",
-            code="commission_not_active",
-        )
-    if milestone["status"] not in ("pending", "delivered"):
-        raise StateError(
-            f"milestone {kind} is {milestone['status']} and cannot be accepted",
-            code="bad_transition",
-        )
-    if kind in DRAFT_MILESTONE_KINDS and milestone["status"] != "delivered":
-        raise StateError(
-            f"milestone {kind} has no delivered draft to accept",
-            code="draft_required",
-        )
-    accepter = clean_text(accepted_by, "accepted_by", max_length=120)
-    if _same_name(accepter, str(commission["editor_name"])):
-        raise StateError(
-            "the writer's editor cannot accept their own milestone",
-            code="accepter_is_editor",
-        )
-    writer = _writer_by_id(conn, int(commission["writer_id"]))
-    if _same_name(accepter, str(writer["person_name"])) or (
-        writer["pen_name"] and _same_name(accepter, str(writer["pen_name"]))
-    ):
-        raise StateError("the writer cannot accept their own milestone", code="accepter_is_writer")
-    accepted = parse_date(accepted_on, "accepted_on")
-    if accepted < parse_date(str(commission["contract_signed_on"]), "contract_signed_on"):
-        raise ValidationError("accepted_on is before the contract", code="bad_date_range")
-    if kind in DRAFT_MILESTONE_KINDS:
-        draft = conn.execute(
-            "SELECT submitted_on FROM literary_drafts WHERE commission_id = ?"
-            " AND milestone_kind = ?",
-            (commission["id"], kind),
-        ).fetchone()
-        if draft is not None and accepted < parse_date(str(draft["submitted_on"]), "submitted_on"):
-            raise ValidationError(
-                "accepted_on is before the draft was submitted", code="bad_date_range"
-            )
     with mutate(conn):
+        commission = _commission_row(conn, commission_code)
+        milestone = _milestone(commission, kind)
+        if commission["status"] != "active":
+            raise StateError(
+                f"commission {commission['code']} is {commission['status']}",
+                code="commission_not_active",
+            )
+        if milestone["status"] not in ("pending", "delivered"):
+            raise StateError(
+                f"milestone {kind} is {milestone['status']} and cannot be accepted",
+                code="bad_transition",
+            )
+        if kind in DRAFT_MILESTONE_KINDS and milestone["status"] != "delivered":
+            raise StateError(
+                f"milestone {kind} has no delivered draft to accept",
+                code="draft_required",
+            )
+        accepter = clean_text(accepted_by, "accepted_by", max_length=120)
+        if _same_name(accepter, str(commission["editor_name"])):
+            raise StateError(
+                "the writer's editor cannot accept their own milestone",
+                code="accepter_is_editor",
+            )
+        writer = _writer_by_id(conn, int(commission["writer_id"]))
+        if _same_name(accepter, str(writer["person_name"])) or (
+            writer["pen_name"] and _same_name(accepter, str(writer["pen_name"]))
+        ):
+            raise StateError(
+                "the writer cannot accept their own milestone", code="accepter_is_writer"
+            )
+        accepted = parse_date(accepted_on, "accepted_on")
+        if accepted < parse_date(str(commission["contract_signed_on"]), "contract_signed_on"):
+            raise ValidationError("accepted_on is before the contract", code="bad_date_range")
+        if kind in DRAFT_MILESTONE_KINDS:
+            draft = conn.execute(
+                "SELECT submitted_on FROM literary_drafts WHERE commission_id = ?"
+                " AND milestone_kind = ?",
+                (commission["id"], kind),
+            ).fetchone()
+            if draft is not None and accepted < parse_date(
+                str(draft["submitted_on"]), "submitted_on"
+            ):
+                raise ValidationError(
+                    "accepted_on is before the draft was submitted", code="bad_date_range"
+                )
         conn.execute(
             "UPDATE literary_milestones SET status = 'accepted', accepted_by = ?,"
             " accepted_on = ? WHERE id = ?",
@@ -887,20 +893,20 @@ def pay_milestone(
     reference: str,
 ) -> dict[str, Any]:
     """Pay an accepted milestone, exactly once; last payment completes."""
-    commission = _commission_row(conn, commission_code)
-    milestone = _milestone(commission, kind)
-    if milestone["status"] == "paid":
-        raise StateError(f"milestone {kind} is already paid", code="already_paid")
-    if milestone["status"] != "accepted":
-        raise StateError(
-            f"milestone {kind} is {milestone['status']}; accept it before paying",
-            code="bad_transition",
-        )
-    paid = parse_date(paid_on, "paid_on")
-    if paid < parse_date(str(milestone["accepted_on"]), "accepted_on"):
-        raise ValidationError("paid_on is before acceptance", code="bad_date_range")
-    ref = clean_text(reference, "reference", max_length=120)
     with mutate(conn):
+        commission = _commission_row(conn, commission_code)
+        milestone = _milestone(commission, kind)
+        if milestone["status"] == "paid":
+            raise StateError(f"milestone {kind} is already paid", code="already_paid")
+        if milestone["status"] != "accepted":
+            raise StateError(
+                f"milestone {kind} is {milestone['status']}; accept it before paying",
+                code="bad_transition",
+            )
+        paid = parse_date(paid_on, "paid_on")
+        if paid < parse_date(str(milestone["accepted_on"]), "accepted_on"):
+            raise ValidationError("paid_on is before acceptance", code="bad_date_range")
+        ref = clean_text(reference, "reference", max_length=120)
         conn.execute(
             "UPDATE literary_milestones SET status = 'paid', paid_on = ?,"
             " payment_reference = ? WHERE id = ?",
@@ -945,18 +951,18 @@ def cancel_commission(
 ) -> dict[str, Any]:
     """Cancel a commission; kill fee is a percentage of the unpaid balance."""
     bounded_int(kill_fee_bp, "kill_fee_bp", minimum=0, maximum=10_000)
-    commission = _commission_row(conn, commission_code)
-    if commission["status"] != "active":
-        raise StateError(
-            f"commission {commission['code']} is {commission['status']}",
-            code="commission_not_active",
-        )
-    cancelled = parse_date(cancelled_on, "cancelled_on")
-    if cancelled < parse_date(str(commission["contract_signed_on"]), "contract_signed_on"):
-        raise ValidationError("cancelled_on is before the contract", code="bad_date_range")
-    unpaid = int(commission["fee_cents"]) - int(commission["paid_cents"])
-    kill_fee = apply_bp(unpaid, kill_fee_bp)
     with mutate(conn):
+        commission = _commission_row(conn, commission_code)
+        if commission["status"] != "active":
+            raise StateError(
+                f"commission {commission['code']} is {commission['status']}",
+                code="commission_not_active",
+            )
+        cancelled = parse_date(cancelled_on, "cancelled_on")
+        if cancelled < parse_date(str(commission["contract_signed_on"]), "contract_signed_on"):
+            raise ValidationError("cancelled_on is before the contract", code="bad_date_range")
+        unpaid = int(commission["fee_cents"]) - int(commission["paid_cents"])
+        kill_fee = apply_bp(unpaid, kill_fee_bp)
         conn.execute(
             "UPDATE literary_commissions SET status = 'cancelled', cancelled_on = ?,"
             " cancel_reason = ?, kill_fee_bp = ?, kill_fee_cents = ? WHERE id = ?",
@@ -993,21 +999,21 @@ def pay_kill_fee(
     reference: str,
 ) -> dict[str, Any]:
     """Pay a cancelled commission's kill fee, exactly once."""
-    commission = _commission_row(conn, commission_code)
-    if commission["status"] != "cancelled":
-        raise StateError(
-            f"commission {commission['code']} is {commission['status']};"
-            " kill fees belong to cancelled commissions",
-            code="bad_transition",
-        )
-    if int(commission["kill_fee_cents"]) <= 0:
-        raise StateError("this cancellation carries no kill fee", code="no_kill_fee")
-    if commission["kill_fee_paid_on"]:
-        raise StateError("kill fee is already paid", code="already_paid")
-    paid = parse_date(paid_on, "paid_on")
-    if paid < parse_date(str(commission["cancelled_on"]), "cancelled_on"):
-        raise ValidationError("paid_on is before cancellation", code="bad_date_range")
     with mutate(conn):
+        commission = _commission_row(conn, commission_code)
+        if commission["status"] != "cancelled":
+            raise StateError(
+                f"commission {commission['code']} is {commission['status']};"
+                " kill fees belong to cancelled commissions",
+                code="bad_transition",
+            )
+        if int(commission["kill_fee_cents"]) <= 0:
+            raise StateError("this cancellation carries no kill fee", code="no_kill_fee")
+        if commission["kill_fee_paid_on"]:
+            raise StateError("kill fee is already paid", code="already_paid")
+        paid = parse_date(paid_on, "paid_on")
+        if paid < parse_date(str(commission["cancelled_on"]), "cancelled_on"):
+            raise ValidationError("paid_on is before cancellation", code="bad_date_range")
         conn.execute(
             "UPDATE literary_commissions SET kill_fee_paid_on = ?,"
             " kill_fee_reference = ? WHERE id = ?",
@@ -1088,33 +1094,34 @@ def deliver_draft(
         _choice(milestone_kind, DRAFT_MILESTONE_KINDS, "milestone kind")
     bounded_int(page_count, "page_count", minimum=1, maximum=2000)
     bounded_int(word_count, "word_count", minimum=1, maximum=2_000_000)
-    commission = _commission_row(conn, commission_code)
-    if commission["status"] != "active":
-        raise StateError(
-            f"commission {commission['code']} is {commission['status']}",
-            code="commission_not_active",
-        )
-    submitted = parse_date(submitted_on, "submitted_on")
-    if submitted < parse_date(str(commission["contract_signed_on"]), "contract_signed_on"):
-        raise ValidationError("submitted_on is before the contract", code="bad_date_range")
-    deadline: date | None = None
-    milestone = None
-    if milestone_kind:
-        milestone = _milestone(commission, milestone_kind)
-        if milestone["status"] != "pending":
-            raise StateError(
-                f"milestone {milestone_kind} is {milestone['status']};" " its draft is already in",
-                code="bad_transition",
-            )
-        deadline = parse_date(str(milestone["due_on"]), "due_on")
-        if deadline_on and parse_date(deadline_on, "deadline_on") != deadline:
-            raise ValidationError(
-                "deadline_on disagrees with the milestone deadline",
-                code="deadline_mismatch",
-            )
-    elif deadline_on:
-        deadline = parse_date(deadline_on, "deadline_on")
     with mutate(conn):
+        commission = _commission_row(conn, commission_code)
+        if commission["status"] != "active":
+            raise StateError(
+                f"commission {commission['code']} is {commission['status']}",
+                code="commission_not_active",
+            )
+        submitted = parse_date(submitted_on, "submitted_on")
+        if submitted < parse_date(str(commission["contract_signed_on"]), "contract_signed_on"):
+            raise ValidationError("submitted_on is before the contract", code="bad_date_range")
+        deadline: date | None = None
+        milestone = None
+        if milestone_kind:
+            milestone = _milestone(commission, milestone_kind)
+            if milestone["status"] != "pending":
+                raise StateError(
+                    f"milestone {milestone_kind} is {milestone['status']};"
+                    " its draft is already in",
+                    code="bad_transition",
+                )
+            deadline = parse_date(str(milestone["due_on"]), "due_on")
+            if deadline_on and parse_date(deadline_on, "deadline_on") != deadline:
+                raise ValidationError(
+                    "deadline_on disagrees with the milestone deadline",
+                    code="deadline_mismatch",
+                )
+        elif deadline_on:
+            deadline = parse_date(deadline_on, "deadline_on")
         number = int(
             conn.execute(
                 "SELECT COALESCE(MAX(draft_number), 0) + 1 AS n FROM literary_drafts"
@@ -1174,18 +1181,18 @@ def add_draft_note(
 ) -> dict[str, Any]:
     """A reader/dramaturg note with a verdict on a delivered draft."""
     _choice(verdict, NOTE_VERDICTS, "verdict")
-    draft = _draft_view(conn, draft_id)
-    author_name = clean_text(author, "author", max_length=120)
-    commission = _commission_row(conn, str(draft["commission_code"]))
-    writer = _writer_by_id(conn, int(commission["writer_id"]))
-    if _same_name(author_name, str(writer["person_name"])) or (
-        writer["pen_name"] and _same_name(author_name, str(writer["pen_name"]))
-    ):
-        raise StateError("the writer cannot note their own draft", code="author_is_writer")
-    noted = parse_date(noted_on, "noted_on")
-    if noted < parse_date(str(draft["submitted_on"]), "submitted_on"):
-        raise ValidationError("noted_on is before the draft arrived", code="bad_date_range")
     with mutate(conn):
+        draft = _draft_view(conn, draft_id)
+        author_name = clean_text(author, "author", max_length=120)
+        commission = _commission_row(conn, str(draft["commission_code"]))
+        writer = _writer_by_id(conn, int(commission["writer_id"]))
+        if _same_name(author_name, str(writer["person_name"])) or (
+            writer["pen_name"] and _same_name(author_name, str(writer["pen_name"]))
+        ):
+            raise StateError("the writer cannot note their own draft", code="author_is_writer")
+        noted = parse_date(noted_on, "noted_on")
+        if noted < parse_date(str(draft["submitted_on"]), "submitted_on"):
+            raise ValidationError("noted_on is before the draft arrived", code="bad_date_range")
         cursor = conn.execute(
             "INSERT INTO literary_draft_notes (draft_id, author_name, verdict, note,"
             " noted_on) VALUES (?, ?, ?, ?, ?)",
@@ -1246,19 +1253,19 @@ def schedule_reading(
     _choice(kind, READING_KINDS, "kind")
     bounded_int(cast_size, "cast_size", minimum=1, maximum=500)
     bounded_int(cost_cents, "cost_cents", minimum=0, maximum=MAX_FEE_CENTS)
-    draft = _draft_view(conn, draft_id)
-    commission = _commission_row(conn, str(draft["commission_code"]))
-    if commission["status"] == "cancelled":
-        raise StateError(
-            f"commission {commission['code']} is cancelled", code="commission_not_active"
-        )
-    scheduled = parse_date(scheduled_on, "scheduled_on")
-    if scheduled < parse_date(str(draft["submitted_on"]), "submitted_on"):
-        raise ValidationError(
-            "a reading cannot be scheduled before its draft was submitted",
-            code="reading_before_draft",
-        )
     with mutate(conn):
+        draft = _draft_view(conn, draft_id)
+        commission = _commission_row(conn, str(draft["commission_code"]))
+        if commission["status"] == "cancelled":
+            raise StateError(
+                f"commission {commission['code']} is cancelled", code="commission_not_active"
+            )
+        scheduled = parse_date(scheduled_on, "scheduled_on")
+        if scheduled < parse_date(str(draft["submitted_on"]), "submitted_on"):
+            raise ValidationError(
+                "a reading cannot be scheduled before its draft was submitted",
+                code="reading_before_draft",
+            )
         clash = conn.execute(
             "SELECT id FROM literary_readings WHERE draft_id = ? AND kind = ?"
             " AND scheduled_on = ? AND status = 'scheduled'",
@@ -1305,19 +1312,19 @@ def complete_reading(
     """Complete a workshop/reading and record its outcome."""
     _choice(outcome, READING_OUTCOMES, "outcome")
     bounded_int(audience_size, "audience_size", minimum=0, maximum=100_000)
-    reading = _reading_view(conn, reading_id)
-    if reading["status"] != "scheduled":
-        raise StateError(f"reading {reading_id} is {reading['status']}", code="bad_transition")
-    completed = (
-        parse_date(completed_on, "completed_on")
-        if completed_on
-        else parse_date(str(reading["scheduled_on"]), "scheduled_on")
-    )
-    if completed < parse_date(str(reading["draft_submitted_on"]), "submitted_on"):
-        raise ValidationError(
-            "completed_on is before the draft was submitted", code="bad_date_range"
-        )
     with mutate(conn):
+        reading = _reading_view(conn, reading_id)
+        if reading["status"] != "scheduled":
+            raise StateError(f"reading {reading_id} is {reading['status']}", code="bad_transition")
+        completed = (
+            parse_date(completed_on, "completed_on")
+            if completed_on
+            else parse_date(str(reading["scheduled_on"]), "scheduled_on")
+        )
+        if completed < parse_date(str(reading["draft_submitted_on"]), "submitted_on"):
+            raise ValidationError(
+                "completed_on is before the draft was submitted", code="bad_date_range"
+            )
         conn.execute(
             "UPDATE literary_readings SET status = 'completed', outcome = ?,"
             " completed_on = ?, audience_size = ?, notes = ? WHERE id = ?",
@@ -1344,10 +1351,10 @@ def cancel_reading(
     conn: sqlite3.Connection, actor: str, reading_id: int, *, reason: str
 ) -> dict[str, Any]:
     """Cancel a scheduled workshop/reading."""
-    reading = _reading_view(conn, reading_id)
-    if reading["status"] != "scheduled":
-        raise StateError(f"reading {reading_id} is {reading['status']}", code="bad_transition")
     with mutate(conn):
+        reading = _reading_view(conn, reading_id)
+        if reading["status"] != "scheduled":
+            raise StateError(f"reading {reading_id} is {reading['status']}", code="bad_transition")
         conn.execute(
             "UPDATE literary_readings SET status = 'cancelled', cancel_reason = ?" " WHERE id = ?",
             (clean_text(reason, "reason", max_length=1000), reading_id),
@@ -1439,45 +1446,45 @@ def add_option(
     source. Optioning a submission moves it to ``optioned``.
     """
     option_code = clean_code(code, "option code")
-    writer = _require_active_writer(conn, writer_code)
-    bounded_int(fee_cents, "fee_cents", minimum=0, maximum=MAX_FEE_CENTS)
-    bounded_int(period_months, "period_months", minimum=1, maximum=120)
-    if (submission_id is None) == (not commission_code):
-        raise ValidationError(
-            "give exactly one of submission_id or commission_code",
-            code="option_source_required",
-        )
-    starts = parse_date(starts_on, "starts_on")
-    expires = _add_months(starts, period_months)
-    commission_id: int | None = None
-    option_title = clean_text(title, "title", max_length=200, allow_empty=True)
-    if submission_id is not None:
-        submission = _submission_view(conn, submission_id)
-        if int(submission["writer_id"]) != int(writer["id"]):
-            raise ValidationError(
-                "submission belongs to a different writer", code="writer_mismatch"
-            )
-        if submission["status"] != "shortlisted":
-            raise StateError(
-                f"submission {submission_id} is {submission['status']};"
-                " only a shortlisted script can be optioned",
-                code="submission_not_ready",
-            )
-        option_title = option_title or str(submission["title"])
-    else:
-        commission = _commission_row(conn, commission_code)
-        if int(commission["writer_id"]) != int(writer["id"]):
-            raise ValidationError(
-                "commission belongs to a different writer", code="writer_mismatch"
-            )
-        if commission["status"] == "cancelled":
-            raise StateError(
-                f"commission {commission['code']} is cancelled",
-                code="commission_not_active",
-            )
-        commission_id = int(commission["id"])
-        option_title = option_title or str(commission["working_title"])
     with mutate(conn):
+        writer = _require_active_writer(conn, writer_code)
+        bounded_int(fee_cents, "fee_cents", minimum=0, maximum=MAX_FEE_CENTS)
+        bounded_int(period_months, "period_months", minimum=1, maximum=120)
+        if (submission_id is None) == (not commission_code):
+            raise ValidationError(
+                "give exactly one of submission_id or commission_code",
+                code="option_source_required",
+            )
+        starts = parse_date(starts_on, "starts_on")
+        expires = _add_months(starts, period_months)
+        commission_id: int | None = None
+        option_title = clean_text(title, "title", max_length=200, allow_empty=True)
+        if submission_id is not None:
+            submission = _submission_view(conn, submission_id)
+            if int(submission["writer_id"]) != int(writer["id"]):
+                raise ValidationError(
+                    "submission belongs to a different writer", code="writer_mismatch"
+                )
+            if submission["status"] != "shortlisted":
+                raise StateError(
+                    f"submission {submission_id} is {submission['status']};"
+                    " only a shortlisted script can be optioned",
+                    code="submission_not_ready",
+                )
+            option_title = option_title or str(submission["title"])
+        else:
+            commission = _commission_row(conn, commission_code)
+            if int(commission["writer_id"]) != int(writer["id"]):
+                raise ValidationError(
+                    "commission belongs to a different writer", code="writer_mismatch"
+                )
+            if commission["status"] == "cancelled":
+                raise StateError(
+                    f"commission {commission['code']} is cancelled",
+                    code="commission_not_active",
+                )
+            commission_id = int(commission["id"])
+            option_title = option_title or str(commission["working_title"])
         if conn.execute(
             "SELECT id FROM literary_options WHERE code = ?", (option_code,)
         ).fetchone():
@@ -1549,21 +1556,23 @@ def renew_option(
     """Extend a live option from its current expiry, for a further fee."""
     bounded_int(extra_months, "extra_months", minimum=1, maximum=120)
     bounded_int(fee_cents, "fee_cents", minimum=0, maximum=MAX_FEE_CENTS)
-    option = _option_row(conn, code)
-    if option["status"] != "active":
-        raise StateError(f"option {option['code']} is {option['status']}", code="bad_transition")
-    renewed = parse_date(renewed_on, "renewed_on")
-    expires = parse_date(str(option["expires_on"]), "expires_on")
-    if renewed < parse_date(str(option["starts_on"]), "starts_on"):
-        raise ValidationError("renewed_on is before the option starts", code="bad_date_range")
-    if renewed > expires:
-        raise StateError(
-            f"option {option['code']} expired on {option['expires_on']};"
-            " an expired option cannot be renewed",
-            code="option_expired",
-        )
-    new_expires = _add_months(expires, extra_months)
     with mutate(conn):
+        option = _option_row(conn, code)
+        if option["status"] != "active":
+            raise StateError(
+                f"option {option['code']} is {option['status']}", code="bad_transition"
+            )
+        renewed = parse_date(renewed_on, "renewed_on")
+        expires = parse_date(str(option["expires_on"]), "expires_on")
+        if renewed < parse_date(str(option["starts_on"]), "starts_on"):
+            raise ValidationError("renewed_on is before the option starts", code="bad_date_range")
+        if renewed > expires:
+            raise StateError(
+                f"option {option['code']} expired on {option['expires_on']};"
+                " an expired option cannot be renewed",
+                code="option_expired",
+            )
+        new_expires = _add_months(expires, extra_months)
         conn.execute(
             "INSERT INTO literary_option_renewals (option_id, renewed_on,"
             " extra_months, fee_cents, new_expires_on) VALUES (?, ?, ?, ?, ?)",
@@ -1597,25 +1606,27 @@ def exercise_option(
     exercised_on: str,
 ) -> dict[str, Any]:
     """Exercise a live option into a real production, before expiry."""
-    option = _option_row(conn, code)
-    if option["status"] != "active":
-        raise StateError(f"option {option['code']} is {option['status']}", code="bad_transition")
-    exercised = parse_date(exercised_on, "exercised_on")
-    if exercised < parse_date(str(option["starts_on"]), "starts_on"):
-        raise ValidationError("exercised_on is before the option starts", code="bad_date_range")
-    if exercised > parse_date(str(option["expires_on"]), "expires_on"):
-        raise StateError(
-            f"option {option['code']} expired on {option['expires_on']};"
-            " an expired option cannot be exercised",
-            code="option_expired",
-        )
-    production = productions.get_production(conn, production_code)
-    if production["status"] in productions.FROZEN:
-        raise StateError(
-            f"production {production['code']} is {production['status']}",
-            code="production_frozen",
-        )
     with mutate(conn):
+        option = _option_row(conn, code)
+        if option["status"] != "active":
+            raise StateError(
+                f"option {option['code']} is {option['status']}", code="bad_transition"
+            )
+        exercised = parse_date(exercised_on, "exercised_on")
+        if exercised < parse_date(str(option["starts_on"]), "starts_on"):
+            raise ValidationError("exercised_on is before the option starts", code="bad_date_range")
+        if exercised > parse_date(str(option["expires_on"]), "expires_on"):
+            raise StateError(
+                f"option {option['code']} expired on {option['expires_on']};"
+                " an expired option cannot be exercised",
+                code="option_expired",
+            )
+        production = productions.get_production(conn, production_code)
+        if production["status"] in productions.FROZEN:
+            raise StateError(
+                f"production {production['code']} is {production['status']}",
+                code="production_frozen",
+            )
         conn.execute(
             "UPDATE literary_options SET status = 'exercised', production_id = ?,"
             " exercised_on = ? WHERE id = ?",
@@ -1636,13 +1647,15 @@ def lapse_option(
     conn: sqlite3.Connection, actor: str, code: str, *, lapsed_on: str
 ) -> dict[str, Any]:
     """Let an option lapse; an optioned script returns to the shortlist."""
-    option = _option_row(conn, code)
-    if option["status"] != "active":
-        raise StateError(f"option {option['code']} is {option['status']}", code="bad_transition")
-    lapsed = parse_date(lapsed_on, "lapsed_on")
-    if lapsed < parse_date(str(option["starts_on"]), "starts_on"):
-        raise ValidationError("lapsed_on is before the option starts", code="bad_date_range")
     with mutate(conn):
+        option = _option_row(conn, code)
+        if option["status"] != "active":
+            raise StateError(
+                f"option {option['code']} is {option['status']}", code="bad_transition"
+            )
+        lapsed = parse_date(lapsed_on, "lapsed_on")
+        if lapsed < parse_date(str(option["starts_on"]), "starts_on"):
+            raise ValidationError("lapsed_on is before the option starts", code="bad_date_range")
         conn.execute(
             "UPDATE literary_options SET status = 'lapsed', lapsed_on = ? WHERE id = ?",
             (lapsed.isoformat(), option["id"]),

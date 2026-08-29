@@ -217,16 +217,16 @@ def apply_licence(
     """Record an application for a venue licence."""
     licence_code = clean_code(code, "licence code")
     kind = _choice(kind, LICENCE_KINDS, "kind")
-    venue = venues.get_venue(conn, venue_code)
-    applied = parse_date(applied_on, "applied_on")
-    capacity = (
-        bounded_int(capacity_limit, "capacity_limit", minimum=1, maximum=100_000)
-        if capacity_limit is not None
-        else None
-    )
-    opens, closes, next_day = _hours(opens_at, closes_at, closes_next_day)
-    fee = bounded_int(fee_due_cents, "fee_due_cents", minimum=0, maximum=100_000_000)
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
+        applied = parse_date(applied_on, "applied_on")
+        capacity = (
+            bounded_int(capacity_limit, "capacity_limit", minimum=1, maximum=100_000)
+            if capacity_limit is not None
+            else None
+        )
+        opens, closes, next_day = _hours(opens_at, closes_at, closes_next_day)
+        fee = bounded_int(fee_due_cents, "fee_due_cents", minimum=0, maximum=100_000_000)
         if conn.execute(
             "SELECT id FROM licensing_licences WHERE code = ?", (licence_code,)
         ).fetchone():
@@ -320,34 +320,34 @@ def grant_licence(
     licence_number: str | None = None,
 ) -> dict[str, Any]:
     """Grant an applied licence; fee paid and number required."""
-    licence = get_licence(conn, code)
-    if licence["status"] != "applied":
-        raise StateError(
-            f"{licence['code']} is {licence['status']}; only an application" " can be granted",
-            code="bad_transition",
-        )
-    granted = parse_date(granted_on, "granted_on")
-    expires = parse_date(expires_on, "expires_on")
-    if granted.isoformat() < licence["applied_on"]:
-        raise ValidationError("grant cannot precede the application", code="bad_range")
-    if expires < granted:
-        raise ValidationError("expiry cannot precede the grant", code="bad_range")
-    if (expires - granted).days > MAX_TERM_DAYS:
-        raise ValidationError("a licence term may not exceed ten years", code="bad_range")
-    number = clean_text(
-        licence_number if licence_number is not None else str(licence["licence_number"]),
-        "licence_number",
-        max_length=60,
-    )
-    if int(licence["fee_outstanding_cents"]) > 0:
-        raise StateError(
-            f"{licence['code']} still owes {licence['fee_outstanding_cents']}"
-            " cents of its initial fee",
-            code="fee_unpaid",
-        )
-    _check_number_free(conn, licence, number)
-    _check_no_overlap(conn, licence, granted, expires)
     with mutate(conn):
+        licence = get_licence(conn, code)
+        if licence["status"] != "applied":
+            raise StateError(
+                f"{licence['code']} is {licence['status']}; only an application" " can be granted",
+                code="bad_transition",
+            )
+        granted = parse_date(granted_on, "granted_on")
+        expires = parse_date(expires_on, "expires_on")
+        if granted.isoformat() < licence["applied_on"]:
+            raise ValidationError("grant cannot precede the application", code="bad_range")
+        if expires < granted:
+            raise ValidationError("expiry cannot precede the grant", code="bad_range")
+        if (expires - granted).days > MAX_TERM_DAYS:
+            raise ValidationError("a licence term may not exceed ten years", code="bad_range")
+        number = clean_text(
+            licence_number if licence_number is not None else str(licence["licence_number"]),
+            "licence_number",
+            max_length=60,
+        )
+        if int(licence["fee_outstanding_cents"]) > 0:
+            raise StateError(
+                f"{licence['code']} still owes {licence['fee_outstanding_cents']}"
+                " cents of its initial fee",
+                code="fee_unpaid",
+            )
+        _check_number_free(conn, licence, number)
+        _check_no_overlap(conn, licence, granted, expires)
         conn.execute(
             "UPDATE licensing_licences SET status = 'active', licence_number = ?,"
             " granted_on = ?, current_term_starts_on = ?, expires_on = ?,"
@@ -383,16 +383,16 @@ def _set_licence_status(
     note: str,
     action: str,
 ) -> dict[str, Any]:
-    licence = get_licence(conn, code)
-    if licence["status"] not in allowed_from:
-        raise StateError(
-            f"{licence['code']} is {licence['status']}; it cannot become {status}",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
-    if day.isoformat() < licence["applied_on"]:
-        raise ValidationError("status date cannot precede the application", code="bad_range")
     with mutate(conn):
+        licence = get_licence(conn, code)
+        if licence["status"] not in allowed_from:
+            raise StateError(
+                f"{licence['code']} is {licence['status']}; it cannot become {status}",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
+        if day.isoformat() < licence["applied_on"]:
+            raise ValidationError("status date cannot precede the application", code="bad_range")
         conn.execute(
             "UPDATE licensing_licences SET status = ?, status_on = ?,"
             " status_note = ? WHERE id = ?",
@@ -594,63 +594,65 @@ def pay_fee(
 ) -> dict[str, Any]:
     """Pay an initial, renewal or variation fee, never beyond what is owed."""
     kind = _choice(kind, FEE_KINDS, "kind")
-    licence = get_licence(conn, licence_code)
-    amount = bounded_int(amount_cents, "amount_cents", minimum=1, maximum=100_000_000)
-    paid = parse_date(paid_on, "paid_on")
-    if kind == "initial":
-        if renewal_id is not None or variation_id is not None:
-            raise ValidationError(
-                "an initial fee takes no renewal or variation", code="bad_fee_target"
-            )
-        if licence["status"] in ("refused", "surrendered", "revoked"):
-            raise StateError(
-                f"{licence['code']} is {licence['status']}; no fee is payable",
-                code="bad_transition",
-            )
-        due = int(licence["fee_outstanding_cents"])
-        applied_on = str(licence["applied_on"])
-    elif kind == "renewal":
-        if renewal_id is None or variation_id is not None:
-            raise ValidationError("a renewal fee needs exactly a renewal id", code="bad_fee_target")
-        renewal = _renewal_view(conn, renewal_id)
-        if int(renewal["licence_id"]) != int(licence["id"]):
-            raise ValidationError(
-                f"renewal #{renewal_id} belongs to {renewal['licence_code']}",
-                code="fee_target_mismatch",
-            )
-        if renewal["status"] != "applied":
-            raise StateError(
-                f"renewal #{renewal_id} is {renewal['status']}; its fee is settled",
-                code="bad_transition",
-            )
-        due = int(renewal["fee_outstanding_cents"])
-        applied_on = str(renewal["applied_on"])
-    else:
-        if variation_id is None or renewal_id is not None:
-            raise ValidationError(
-                "a variation fee needs exactly a variation id", code="bad_fee_target"
-            )
-        variation = _variation_view(conn, variation_id)
-        if int(variation["licence_id"]) != int(licence["id"]):
-            raise ValidationError(
-                f"variation #{variation_id} belongs to {variation['licence_code']}",
-                code="fee_target_mismatch",
-            )
-        if variation["status"] != "applied":
-            raise StateError(
-                f"variation #{variation_id} is {variation['status']};" " its fee is settled",
-                code="bad_transition",
-            )
-        due = int(variation["fee_outstanding_cents"])
-        applied_on = str(variation["applied_on"])
-    if amount > due:
-        raise ValidationError(
-            f"payment exceeds the {due} cents owed on this {kind} fee",
-            code="overpayment",
-        )
-    if paid.isoformat() < applied_on:
-        raise ValidationError("payment cannot precede the application", code="bad_range")
     with mutate(conn):
+        licence = get_licence(conn, licence_code)
+        amount = bounded_int(amount_cents, "amount_cents", minimum=1, maximum=100_000_000)
+        paid = parse_date(paid_on, "paid_on")
+        if kind == "initial":
+            if renewal_id is not None or variation_id is not None:
+                raise ValidationError(
+                    "an initial fee takes no renewal or variation", code="bad_fee_target"
+                )
+            if licence["status"] in ("refused", "surrendered", "revoked"):
+                raise StateError(
+                    f"{licence['code']} is {licence['status']}; no fee is payable",
+                    code="bad_transition",
+                )
+            due = int(licence["fee_outstanding_cents"])
+            applied_on = str(licence["applied_on"])
+        elif kind == "renewal":
+            if renewal_id is None or variation_id is not None:
+                raise ValidationError(
+                    "a renewal fee needs exactly a renewal id", code="bad_fee_target"
+                )
+            renewal = _renewal_view(conn, renewal_id)
+            if int(renewal["licence_id"]) != int(licence["id"]):
+                raise ValidationError(
+                    f"renewal #{renewal_id} belongs to {renewal['licence_code']}",
+                    code="fee_target_mismatch",
+                )
+            if renewal["status"] != "applied":
+                raise StateError(
+                    f"renewal #{renewal_id} is {renewal['status']}; its fee is settled",
+                    code="bad_transition",
+                )
+            due = int(renewal["fee_outstanding_cents"])
+            applied_on = str(renewal["applied_on"])
+        else:
+            if variation_id is None or renewal_id is not None:
+                raise ValidationError(
+                    "a variation fee needs exactly a variation id", code="bad_fee_target"
+                )
+            variation = _variation_view(conn, variation_id)
+            if int(variation["licence_id"]) != int(licence["id"]):
+                raise ValidationError(
+                    f"variation #{variation_id} belongs to {variation['licence_code']}",
+                    code="fee_target_mismatch",
+                )
+            if variation["status"] != "applied":
+                raise StateError(
+                    f"variation #{variation_id} is {variation['status']};" " its fee is settled",
+                    code="bad_transition",
+                )
+            due = int(variation["fee_outstanding_cents"])
+            applied_on = str(variation["applied_on"])
+        if amount > due:
+            raise ValidationError(
+                f"payment exceeds the {due} cents owed on this {kind} fee",
+                code="overpayment",
+            )
+        if paid.isoformat() < applied_on:
+            raise ValidationError("payment cannot precede the application", code="bad_range")
         cursor = conn.execute(
             "INSERT INTO licensing_fee_payments (licence_id, renewal_id,"
             " variation_id, kind, amount_cents, paid_on, reference)"
@@ -720,14 +722,14 @@ def add_condition(
 ) -> dict[str, Any]:
     """Attach a tracked condition to a licence."""
     kind = _choice(kind, CONDITION_KINDS, "kind")
-    licence = get_licence(conn, licence_code)
-    if licence["status"] in ("refused", "surrendered", "revoked"):
-        raise StateError(
-            f"{licence['code']} is {licence['status']}; conditions are closed",
-            code="bad_transition",
-        )
-    due = parse_date(due_on, "due_on") if due_on is not None else None
     with mutate(conn):
+        licence = get_licence(conn, licence_code)
+        if licence["status"] in ("refused", "surrendered", "revoked"):
+            raise StateError(
+                f"{licence['code']} is {licence['status']}; conditions are closed",
+                code="bad_transition",
+            )
+        due = parse_date(due_on, "due_on") if due_on is not None else None
         cursor = conn.execute(
             "INSERT INTO licensing_conditions (licence_id, kind, title,"
             " detail, status, due_on) VALUES (?, ?, ?, ?, 'open', ?)",
@@ -763,14 +765,15 @@ def _set_condition(
     evidence: str = "",
     action: str,
 ) -> dict[str, Any]:
-    condition = _condition_view(conn, condition_id)
-    if condition["status"] not in allowed_from:
-        raise StateError(
-            f"condition #{condition_id} is {condition['status']};" f" it cannot become {status}",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
     with mutate(conn):
+        condition = _condition_view(conn, condition_id)
+        if condition["status"] not in allowed_from:
+            raise StateError(
+                f"condition #{condition_id} is {condition['status']};"
+                f" it cannot become {status}",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
         conn.execute(
             "UPDATE licensing_conditions SET status = ?,"
             " met_on = CASE WHEN ? = 'met' THEN ? ELSE met_on END,"
@@ -888,38 +891,39 @@ def apply_renewal(
     new_licence_number: str = "",
 ) -> dict[str, Any]:
     """Apply to renew a licence for a term after the current one."""
-    licence = get_licence(conn, licence_code)
-    if licence["status"] not in ("active", "suspended"):
-        raise StateError(
-            f"{licence['code']} is {licence['status']}; only a live licence renews",
-            code="bad_transition",
-        )
-    applied = parse_date(applied_on, "applied_on")
-    starts = parse_date(term_starts_on, "term_starts_on")
-    expires = parse_date(term_expires_on, "term_expires_on")
-    fee = bounded_int(fee_due_cents, "fee_due_cents", minimum=1, maximum=100_000_000)
-    current_expiry = parse_date(str(licence["expires_on"]), "expires_on")
-    if starts <= current_expiry:
-        raise ConflictError(
-            f"renewal term overlaps the current term, which runs to" f" {licence['expires_on']}",
-            code="renewal_overlap",
-        )
-    if (starts - current_expiry).days > MAX_RENEWAL_GAP_DAYS:
-        raise ValidationError(
-            "renewal starts over a year after expiry; apply afresh",
-            code="renewal_gap",
-        )
-    if expires < starts or (expires - starts).days > MAX_TERM_DAYS:
-        raise ValidationError(
-            "renewal term must end after it starts, within ten years",
-            code="bad_range",
-        )
-    if int(licence["pending_renewals"]) > 0:
-        raise ConflictError(
-            f"{licence['code']} already has a renewal awaiting decision",
-            code="renewal_pending",
-        )
     with mutate(conn):
+        licence = get_licence(conn, licence_code)
+        if licence["status"] not in ("active", "suspended"):
+            raise StateError(
+                f"{licence['code']} is {licence['status']}; only a live licence renews",
+                code="bad_transition",
+            )
+        applied = parse_date(applied_on, "applied_on")
+        starts = parse_date(term_starts_on, "term_starts_on")
+        expires = parse_date(term_expires_on, "term_expires_on")
+        fee = bounded_int(fee_due_cents, "fee_due_cents", minimum=1, maximum=100_000_000)
+        current_expiry = parse_date(str(licence["expires_on"]), "expires_on")
+        if starts <= current_expiry:
+            raise ConflictError(
+                f"renewal term overlaps the current term, which runs to"
+                f" {licence['expires_on']}",
+                code="renewal_overlap",
+            )
+        if (starts - current_expiry).days > MAX_RENEWAL_GAP_DAYS:
+            raise ValidationError(
+                "renewal starts over a year after expiry; apply afresh",
+                code="renewal_gap",
+            )
+        if expires < starts or (expires - starts).days > MAX_TERM_DAYS:
+            raise ValidationError(
+                "renewal term must end after it starts, within ten years",
+                code="bad_range",
+            )
+        if int(licence["pending_renewals"]) > 0:
+            raise ConflictError(
+                f"{licence['code']} already has a renewal awaiting decision",
+                code="renewal_pending",
+            )
         cursor = conn.execute(
             "INSERT INTO licensing_renewals (licence_id, status, applied_on,"
             " term_starts_on, term_expires_on, fee_due_cents,"
@@ -951,44 +955,44 @@ def approve_renewal(
     conn: sqlite3.Connection, actor: str, renewal_id: int, *, decided_on: str
 ) -> dict[str, Any]:
     """Approve a renewal once its fee is paid; the term rolls forward."""
-    renewal = _renewal_view(conn, renewal_id)
-    if renewal["status"] != "applied":
-        raise StateError(
-            f"renewal #{renewal_id} is {renewal['status']}; it cannot be approved",
-            code="bad_transition",
-        )
-    licence = _licence_view(conn, int(renewal["licence_id"]))
-    if licence["status"] not in ("active", "suspended"):
-        raise StateError(
-            f"{licence['code']} is {licence['status']}; the renewal cannot land",
-            code="bad_transition",
-        )
-    if int(renewal["fee_outstanding_cents"]) > 0:
-        raise StateError(
-            f"renewal #{renewal_id} still owes"
-            f" {renewal['fee_outstanding_cents']} cents of its fee",
-            code="fee_unpaid",
-        )
-    decided = parse_date(decided_on, "decided_on")
-    if decided.isoformat() < renewal["applied_on"]:
-        raise ValidationError("decision cannot precede the application", code="bad_range")
-    starts = parse_date(str(renewal["term_starts_on"]), "term_starts_on")
-    expires = parse_date(str(renewal["term_expires_on"]), "term_expires_on")
-    if starts.isoformat() <= str(licence["expires_on"]):
-        raise ConflictError(
-            "renewal term now overlaps the licence's current term",
-            code="renewal_overlap",
-        )
-    number = str(renewal["new_licence_number"]) or str(licence["licence_number"])
-    _check_number_free(conn, licence, number)
-    _check_no_overlap(conn, licence, starts, expires)
-    old_expiry = parse_date(str(licence["expires_on"]), "expires_on")
-    gap_from = (
-        (old_expiry + timedelta(days=1)).isoformat()
-        if starts > old_expiry + timedelta(days=1)
-        else None
-    )
     with mutate(conn):
+        renewal = _renewal_view(conn, renewal_id)
+        if renewal["status"] != "applied":
+            raise StateError(
+                f"renewal #{renewal_id} is {renewal['status']}; it cannot be approved",
+                code="bad_transition",
+            )
+        licence = _licence_view(conn, int(renewal["licence_id"]))
+        if licence["status"] not in ("active", "suspended"):
+            raise StateError(
+                f"{licence['code']} is {licence['status']}; the renewal cannot land",
+                code="bad_transition",
+            )
+        if int(renewal["fee_outstanding_cents"]) > 0:
+            raise StateError(
+                f"renewal #{renewal_id} still owes"
+                f" {renewal['fee_outstanding_cents']} cents of its fee",
+                code="fee_unpaid",
+            )
+        decided = parse_date(decided_on, "decided_on")
+        if decided.isoformat() < renewal["applied_on"]:
+            raise ValidationError("decision cannot precede the application", code="bad_range")
+        starts = parse_date(str(renewal["term_starts_on"]), "term_starts_on")
+        expires = parse_date(str(renewal["term_expires_on"]), "term_expires_on")
+        if starts.isoformat() <= str(licence["expires_on"]):
+            raise ConflictError(
+                "renewal term now overlaps the licence's current term",
+                code="renewal_overlap",
+            )
+        number = str(renewal["new_licence_number"]) or str(licence["licence_number"])
+        _check_number_free(conn, licence, number)
+        _check_no_overlap(conn, licence, starts, expires)
+        old_expiry = parse_date(str(licence["expires_on"]), "expires_on")
+        gap_from = (
+            (old_expiry + timedelta(days=1)).isoformat()
+            if starts > old_expiry + timedelta(days=1)
+            else None
+        )
         conn.execute(
             "UPDATE licensing_renewals SET status = 'approved', decided_on = ?,"
             " gap_from_on = ? WHERE id = ?",
@@ -1025,20 +1029,20 @@ def _close_application(
     records.require_identifier(
         table, frozenset({"licensing_renewals", "licensing_variations"}), "table"
     )
-    view = (
-        _renewal_view(conn, row_id)
-        if table == "licensing_renewals"
-        else _variation_view(conn, row_id)
-    )
-    if view["status"] != "applied":
-        raise StateError(
-            f"{entity} #{row_id} is {view['status']}; it cannot become {status}",
-            code="bad_transition",
-        )
-    decided = parse_date(decided_on, "decided_on")
-    if decided.isoformat() < view["applied_on"]:
-        raise ValidationError("decision cannot precede the application", code="bad_range")
     with mutate(conn):
+        view = (
+            _renewal_view(conn, row_id)
+            if table == "licensing_renewals"
+            else _variation_view(conn, row_id)
+        )
+        if view["status"] != "applied":
+            raise StateError(
+                f"{entity} #{row_id} is {view['status']}; it cannot become {status}",
+                code="bad_transition",
+            )
+        decided = parse_date(decided_on, "decided_on")
+        if decided.isoformat() < view["applied_on"]:
+            raise ValidationError("decision cannot precede the application", code="bad_range")
         conn.execute(
             f"UPDATE {table} SET status = ?, decided_on = ?, decision_note = ?" " WHERE id = ?",
             (
@@ -1133,66 +1137,73 @@ def apply_variation(
 ) -> dict[str, Any]:
     """Apply to vary a licence; nothing changes until approval."""
     kind = _choice(kind, VARIATION_KINDS, "kind")
-    licence = get_licence(conn, licence_code)
-    if licence["status"] != "active":
-        raise StateError(
-            f"{licence['code']} is {licence['status']}; only an active" " licence can be varied",
-            code="bad_transition",
-        )
-    applied = parse_date(applied_on, "applied_on")
-    effective = parse_date(effective_on, "effective_on")
-    if effective < applied:
-        raise ValidationError("variation cannot take effect before applying", code="bad_range")
-    if not (str(licence["granted_on"]) <= effective.isoformat() <= str(licence["expires_on"])):
-        raise ValidationError(
-            "variation must take effect inside the licence term", code="bad_range"
-        )
-    fee = bounded_int(fee_due_cents, "fee_due_cents", minimum=0, maximum=100_000_000)
-    capacity: int | None = None
-    opens: str | None = None
-    closes: str | None = None
-    next_day = 0
-    holder = ""
-    if kind == "capacity":
-        if proposed_capacity is None:
-            raise ValidationError(
-                "a capacity variation needs a proposed capacity", code="bad_variation"
-            )
-        capacity = bounded_int(proposed_capacity, "proposed_capacity", minimum=1, maximum=100_000)
-        if capacity == licence["capacity_limit"]:
-            raise ValidationError(
-                "proposed capacity matches the licence as it stands",
-                code="no_change",
-            )
-    elif kind == "hours":
-        opens, closes, next_day = _hours(
-            proposed_opens_at, proposed_closes_at, proposed_closes_next_day
-        )
-        if opens is None:
-            raise ValidationError("an hours variation needs proposed hours", code="bad_variation")
-        if (opens, closes, next_day) == (
-            licence["opens_at"],
-            licence["closes_at"],
-            int(bool(licence["closes_next_day"])),
-        ):
-            raise ValidationError("proposed hours match the licence as it stands", code="no_change")
-    elif kind == "holder":
-        holder = clean_text(proposed_holder, "proposed_holder", max_length=120)
-        if holder == licence["holder_name"]:
-            raise ValidationError(
-                "proposed holder matches the licence as it stands", code="no_change"
-            )
-    pending = conn.execute(
-        "SELECT id FROM licensing_variations"
-        " WHERE licence_id = ? AND kind = ? AND status = 'applied'",
-        (licence["id"], kind),
-    ).fetchone()
-    if pending is not None:
-        raise ConflictError(
-            f"{licence['code']} already has a {kind} variation awaiting decision",
-            code="variation_pending",
-        )
     with mutate(conn):
+        licence = get_licence(conn, licence_code)
+        if licence["status"] != "active":
+            raise StateError(
+                f"{licence['code']} is {licence['status']}; only an active"
+                " licence can be varied",
+                code="bad_transition",
+            )
+        applied = parse_date(applied_on, "applied_on")
+        effective = parse_date(effective_on, "effective_on")
+        if effective < applied:
+            raise ValidationError("variation cannot take effect before applying", code="bad_range")
+        if not (str(licence["granted_on"]) <= effective.isoformat() <= str(licence["expires_on"])):
+            raise ValidationError(
+                "variation must take effect inside the licence term", code="bad_range"
+            )
+        fee = bounded_int(fee_due_cents, "fee_due_cents", minimum=0, maximum=100_000_000)
+        capacity: int | None = None
+        opens: str | None = None
+        closes: str | None = None
+        next_day = 0
+        holder = ""
+        if kind == "capacity":
+            if proposed_capacity is None:
+                raise ValidationError(
+                    "a capacity variation needs a proposed capacity", code="bad_variation"
+                )
+            capacity = bounded_int(
+                proposed_capacity, "proposed_capacity", minimum=1, maximum=100_000
+            )
+            if capacity == licence["capacity_limit"]:
+                raise ValidationError(
+                    "proposed capacity matches the licence as it stands",
+                    code="no_change",
+                )
+        elif kind == "hours":
+            opens, closes, next_day = _hours(
+                proposed_opens_at, proposed_closes_at, proposed_closes_next_day
+            )
+            if opens is None:
+                raise ValidationError(
+                    "an hours variation needs proposed hours", code="bad_variation"
+                )
+            if (opens, closes, next_day) == (
+                licence["opens_at"],
+                licence["closes_at"],
+                int(bool(licence["closes_next_day"])),
+            ):
+                raise ValidationError(
+                    "proposed hours match the licence as it stands", code="no_change"
+                )
+        elif kind == "holder":
+            holder = clean_text(proposed_holder, "proposed_holder", max_length=120)
+            if holder == licence["holder_name"]:
+                raise ValidationError(
+                    "proposed holder matches the licence as it stands", code="no_change"
+                )
+        pending = conn.execute(
+            "SELECT id FROM licensing_variations"
+            " WHERE licence_id = ? AND kind = ? AND status = 'applied'",
+            (licence["id"], kind),
+        ).fetchone()
+        if pending is not None:
+            raise ConflictError(
+                f"{licence['code']} already has a {kind} variation awaiting decision",
+                code="variation_pending",
+            )
         cursor = conn.execute(
             "INSERT INTO licensing_variations (licence_id, kind, description,"
             " status, applied_on, effective_on, fee_due_cents,"
@@ -1229,39 +1240,39 @@ def approve_variation(
     conn: sqlite3.Connection, actor: str, variation_id: int, *, decided_on: str
 ) -> dict[str, Any]:
     """Approve a variation once its fee is paid; the licence changes."""
-    variation = _variation_view(conn, variation_id)
-    if variation["status"] != "applied":
-        raise StateError(
-            f"variation #{variation_id} is {variation['status']};" " it cannot be approved",
-            code="bad_transition",
-        )
-    licence = _licence_view(conn, int(variation["licence_id"]))
-    if licence["status"] != "active":
-        raise StateError(
-            f"{licence['code']} is {licence['status']}; the variation cannot land",
-            code="bad_transition",
-        )
-    if int(variation["fee_outstanding_cents"]) > 0:
-        raise StateError(
-            f"variation #{variation_id} still owes"
-            f" {variation['fee_outstanding_cents']} cents of its fee",
-            code="fee_unpaid",
-        )
-    decided = parse_date(decided_on, "decided_on")
-    if decided.isoformat() < variation["applied_on"]:
-        raise ValidationError("decision cannot precede the application", code="bad_range")
-    updates: dict[str, Any] = {}
-    if variation["kind"] == "capacity":
-        if variation["proposed_capacity"] == licence["capacity_limit"]:
-            raise StateError("capacity already matches the variation", code="no_change")
-        updates["capacity_limit"] = variation["proposed_capacity"]
-    elif variation["kind"] == "hours":
-        updates["opens_at"] = variation["proposed_opens_at"]
-        updates["closes_at"] = variation["proposed_closes_at"]
-        updates["closes_next_day"] = int(bool(variation["proposed_closes_next_day"]))
-    elif variation["kind"] == "holder":
-        updates["holder_name"] = variation["proposed_holder"]
     with mutate(conn):
+        variation = _variation_view(conn, variation_id)
+        if variation["status"] != "applied":
+            raise StateError(
+                f"variation #{variation_id} is {variation['status']};" " it cannot be approved",
+                code="bad_transition",
+            )
+        licence = _licence_view(conn, int(variation["licence_id"]))
+        if licence["status"] != "active":
+            raise StateError(
+                f"{licence['code']} is {licence['status']}; the variation cannot land",
+                code="bad_transition",
+            )
+        if int(variation["fee_outstanding_cents"]) > 0:
+            raise StateError(
+                f"variation #{variation_id} still owes"
+                f" {variation['fee_outstanding_cents']} cents of its fee",
+                code="fee_unpaid",
+            )
+        decided = parse_date(decided_on, "decided_on")
+        if decided.isoformat() < variation["applied_on"]:
+            raise ValidationError("decision cannot precede the application", code="bad_range")
+        updates: dict[str, Any] = {}
+        if variation["kind"] == "capacity":
+            if variation["proposed_capacity"] == licence["capacity_limit"]:
+                raise StateError("capacity already matches the variation", code="no_change")
+            updates["capacity_limit"] = variation["proposed_capacity"]
+        elif variation["kind"] == "hours":
+            updates["opens_at"] = variation["proposed_opens_at"]
+            updates["closes_at"] = variation["proposed_closes_at"]
+            updates["closes_next_day"] = int(bool(variation["proposed_closes_next_day"]))
+        elif variation["kind"] == "holder":
+            updates["holder_name"] = variation["proposed_holder"]
         conn.execute(
             "UPDATE licensing_variations SET status = 'approved', decided_on = ?" " WHERE id = ?",
             (decided.isoformat(), variation_id),
@@ -1408,10 +1419,10 @@ def record_inspection(
     """Record an authority inspection visit to a venue."""
     kind = _choice(kind, INSPECTION_KINDS, "kind")
     outcome = _choice(outcome, INSPECTION_OUTCOMES, "outcome")
-    venue = venues.get_venue(conn, venue_code)
-    licence = _venue_licence(conn, venue, licence_code)
-    visited = parse_date(visited_on, "visited_on")
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
+        licence = _venue_licence(conn, venue, licence_code)
+        visited = parse_date(visited_on, "visited_on")
         cursor = conn.execute(
             "INSERT INTO licensing_inspections (venue_id, licence_id,"
             " authority, inspector, kind, outcome, status, visited_on,"
@@ -1443,31 +1454,33 @@ def close_inspection(
     conn: sqlite3.Connection, actor: str, inspection_id: int, *, closed_on: str
 ) -> dict[str, Any]:
     """Close an inspection once serious actions are settled."""
-    inspection = _inspection_view(conn, inspection_id)
-    if inspection["status"] != "open":
-        raise StateError(f"inspection #{inspection_id} is already closed", code="bad_transition")
-    if int(inspection["open_serious_actions"]) > 0:
-        raise StateError(
-            f"inspection #{inspection_id} still has"
-            f" {inspection['open_serious_actions']} open high/critical action(s)",
-            code="actions_open",
-        )
-    total = conn.execute(
-        "SELECT COUNT(*) AS n FROM licensing_inspection_actions" " WHERE inspection_id = ?",
-        (inspection_id,),
-    ).fetchone()
-    if inspection["outcome"] in ("major_issues", "prohibition_recommended") and (
-        total is None or int(total["n"]) == 0
-    ):
-        raise StateError(
-            f"inspection #{inspection_id} found {inspection['outcome']}"
-            " but raised no actions to track",
-            code="actions_missing",
-        )
-    closed = parse_date(closed_on, "closed_on")
-    if closed.isoformat() < inspection["visited_on"]:
-        raise ValidationError("closure cannot precede the visit", code="bad_range")
     with mutate(conn):
+        inspection = _inspection_view(conn, inspection_id)
+        if inspection["status"] != "open":
+            raise StateError(
+                f"inspection #{inspection_id} is already closed", code="bad_transition"
+            )
+        if int(inspection["open_serious_actions"]) > 0:
+            raise StateError(
+                f"inspection #{inspection_id} still has"
+                f" {inspection['open_serious_actions']} open high/critical action(s)",
+                code="actions_open",
+            )
+        total = conn.execute(
+            "SELECT COUNT(*) AS n FROM licensing_inspection_actions" " WHERE inspection_id = ?",
+            (inspection_id,),
+        ).fetchone()
+        if inspection["outcome"] in ("major_issues", "prohibition_recommended") and (
+            total is None or int(total["n"]) == 0
+        ):
+            raise StateError(
+                f"inspection #{inspection_id} found {inspection['outcome']}"
+                " but raised no actions to track",
+                code="actions_missing",
+            )
+        closed = parse_date(closed_on, "closed_on")
+        if closed.isoformat() < inspection["visited_on"]:
+            raise ValidationError("closure cannot precede the visit", code="bad_range")
         conn.execute(
             "UPDATE licensing_inspections SET status = 'closed', closed_on = ?" " WHERE id = ?",
             (closed.isoformat(), inspection_id),
@@ -1545,16 +1558,16 @@ def add_inspection_action(
 ) -> dict[str, Any]:
     """Raise a required action from an open inspection."""
     severity = _choice(severity, ACTION_SEVERITIES, "severity")
-    inspection = _inspection_view(conn, inspection_id)
-    if inspection["status"] != "open":
-        raise StateError(
-            f"inspection #{inspection_id} is closed; actions are settled",
-            code="bad_transition",
-        )
-    due = parse_date(due_on, "due_on")
-    if due.isoformat() < inspection["visited_on"]:
-        raise ValidationError("action deadline cannot precede the visit", code="bad_range")
     with mutate(conn):
+        inspection = _inspection_view(conn, inspection_id)
+        if inspection["status"] != "open":
+            raise StateError(
+                f"inspection #{inspection_id} is closed; actions are settled",
+                code="bad_transition",
+            )
+        due = parse_date(due_on, "due_on")
+        if due.isoformat() < inspection["visited_on"]:
+            raise ValidationError("action deadline cannot precede the visit", code="bad_range")
         cursor = conn.execute(
             "INSERT INTO licensing_inspection_actions (inspection_id, title,"
             " detail, severity, status, due_on)"
@@ -1589,16 +1602,16 @@ def _set_action(
     evidence: str = "",
     note: str = "",
 ) -> dict[str, Any]:
-    action = _action_view(conn, action_id)
-    if action["status"] != "open":
-        raise StateError(
-            f"action #{action_id} is {action['status']}; it cannot become {status}",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
-    if day.isoformat() < action["visited_on"]:
-        raise ValidationError("action cannot settle before the visit", code="bad_range")
     with mutate(conn):
+        action = _action_view(conn, action_id)
+        if action["status"] != "open":
+            raise StateError(
+                f"action #{action_id} is {action['status']}; it cannot become {status}",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
+        if day.isoformat() < action["visited_on"]:
+            raise ValidationError("action cannot settle before the visit", code="bad_range")
         conn.execute(
             "UPDATE licensing_inspection_actions SET status = ?,"
             " completed_on = CASE WHEN ? = 'completed' THEN ? ELSE NULL END,"
@@ -1724,24 +1737,24 @@ def issue_notice(
 ) -> dict[str, Any]:
     """Record an improvement or prohibition notice against a venue."""
     kind = _choice(kind, NOTICE_KINDS, "kind")
-    venue = venues.get_venue(conn, venue_code)
-    licence = _venue_licence(conn, venue, licence_code)
-    issued = parse_date(issued_on, "issued_on")
-    effective = parse_date(effective_on, "effective_on")
-    if effective < issued:
-        raise ValidationError("notice cannot bite before it is issued", code="bad_range")
-    due = parse_date(compliance_due_on, "compliance_due_on") if compliance_due_on else None
-    if kind == "improvement" and due is None:
-        raise ValidationError(
-            "an improvement notice needs a compliance deadline", code="bad_notice"
-        )
-    if due is not None and due < effective:
-        raise ValidationError(
-            "compliance deadline cannot precede the notice taking effect",
-            code="bad_range",
-        )
-    ref = clean_text(reference, "reference", max_length=60)
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
+        licence = _venue_licence(conn, venue, licence_code)
+        issued = parse_date(issued_on, "issued_on")
+        effective = parse_date(effective_on, "effective_on")
+        if effective < issued:
+            raise ValidationError("notice cannot bite before it is issued", code="bad_range")
+        due = parse_date(compliance_due_on, "compliance_due_on") if compliance_due_on else None
+        if kind == "improvement" and due is None:
+            raise ValidationError(
+                "an improvement notice needs a compliance deadline", code="bad_notice"
+            )
+        if due is not None and due < effective:
+            raise ValidationError(
+                "compliance deadline cannot precede the notice taking effect",
+                code="bad_range",
+            )
+        ref = clean_text(reference, "reference", max_length=60)
         if conn.execute("SELECT id FROM licensing_notices WHERE reference = ?", (ref,)).fetchone():
             raise ConflictError(f"notice reference {ref} already exists", code="notice_exists")
         cursor = conn.execute(
@@ -1785,16 +1798,18 @@ def _set_notice(
     note: str,
     action: str,
 ) -> dict[str, Any]:
-    notice = _notice_view(conn, notice_id)
-    if notice["status"] not in allowed_from:
-        raise StateError(
-            f"notice #{notice_id} is {notice['status']}; it cannot become {status}",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
-    if day.isoformat() < notice["effective_on"]:
-        raise ValidationError("notice cannot change state before it takes effect", code="bad_range")
     with mutate(conn):
+        notice = _notice_view(conn, notice_id)
+        if notice["status"] not in allowed_from:
+            raise StateError(
+                f"notice #{notice_id} is {notice['status']}; it cannot become {status}",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
+        if day.isoformat() < notice["effective_on"]:
+            raise ValidationError(
+                "notice cannot change state before it takes effect", code="bad_range"
+            )
         conn.execute(
             "UPDATE licensing_notices SET status = ?,"
             " lifted_on = CASE WHEN ? IN ('lifted', 'withdrawn')"

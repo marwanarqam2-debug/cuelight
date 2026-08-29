@@ -120,12 +120,12 @@ def add_campaign(
     ends = parse_date(ends_on, "ends_on")
     if ends < starts:
         raise ValidationError("ends_on is before starts_on", code="bad_date_range")
-    production_id = (
-        int(productions.get_production(conn, production_code)["id"])
-        if production_code is not None
-        else None
-    )
     with mutate(conn):
+        production_id = (
+            int(productions.get_production(conn, production_code)["id"])
+            if production_code is not None
+            else None
+        )
         clash = conn.execute(
             "SELECT id FROM marketing_campaigns WHERE code = ?", (campaign_code,)
         ).fetchone()
@@ -163,19 +163,19 @@ def set_campaign_status(
 ) -> dict[str, Any]:
     """Move a campaign draft -> active -> completed, or cancel it."""
     _choice(status, CAMPAIGN_STATUSES, "status")
-    campaign = get_campaign(conn, code)
-    allowed: dict[str, tuple[str, ...]] = {
-        "draft": ("active", "cancelled"),
-        "active": ("completed", "cancelled"),
-        "completed": (),
-        "cancelled": (),
-    }
-    if status not in allowed[str(campaign["status"])]:
-        raise StateError(
-            f"campaign {code} is {campaign['status']}; cannot become {status}",
-            code="bad_transition",
-        )
     with mutate(conn):
+        campaign = get_campaign(conn, code)
+        allowed: dict[str, tuple[str, ...]] = {
+            "draft": ("active", "cancelled"),
+            "active": ("completed", "cancelled"),
+            "completed": (),
+            "cancelled": (),
+        }
+        if status not in allowed[str(campaign["status"])]:
+            raise StateError(
+                f"campaign {code} is {campaign['status']}; cannot become {status}",
+                code="bad_transition",
+            )
         conn.execute(
             "UPDATE marketing_campaigns SET status = ? WHERE id = ?",
             (status, int(campaign["id"])),
@@ -219,15 +219,15 @@ def add_spend(
     _choice(channel, CHANNELS, "channel")
     bounded_int(amount_cents, "amount", minimum=1, maximum=10_000_000_000)
     day = parse_date(spent_on, "spent_on")
-    campaign = get_campaign(conn, campaign_code)
-    if campaign["status"] in ("completed", "cancelled"):
-        raise StateError(
-            f"campaign {campaign_code} is {campaign['status']}; spend is closed",
-            code="campaign_closed",
-        )
-    if amount_cents > int(campaign["budget_remaining_cents"]):
-        raise ConflictError("spend exceeds the remaining campaign budget", code="over_budget")
     with mutate(conn):
+        campaign = get_campaign(conn, campaign_code)
+        if campaign["status"] in ("completed", "cancelled"):
+            raise StateError(
+                f"campaign {campaign_code} is {campaign['status']}; spend is closed",
+                code="campaign_closed",
+            )
+        if amount_cents > int(campaign["budget_remaining_cents"]):
+            raise ConflictError("spend exceeds the remaining campaign budget", code="over_budget")
         cursor = conn.execute(
             "INSERT INTO marketing_spend (campaign_id, channel, amount_cents, spent_on,"
             " description, supplier) VALUES (?, ?, ?, ?, ?, ?)",
@@ -334,15 +334,15 @@ def add_promo(
     ends = parse_date(valid_until, "valid_until") if valid_until else None
     if starts and ends and ends < starts:
         raise ValidationError("valid_until is before valid_from", code="bad_date_range")
-    campaign_id = (
-        int(get_campaign(conn, campaign_code)["id"]) if campaign_code is not None else None
-    )
-    production_id = (
-        int(productions.get_production(conn, production_code)["id"])
-        if production_code is not None
-        else None
-    )
     with mutate(conn):
+        campaign_id = (
+            int(get_campaign(conn, campaign_code)["id"]) if campaign_code is not None else None
+        )
+        production_id = (
+            int(productions.get_production(conn, production_code)["id"])
+            if production_code is not None
+            else None
+        )
         clash = conn.execute("SELECT id FROM promo_codes WHERE code = ?", (promo_code,)).fetchone()
         if clash is not None:
             raise ConflictError(f"promo code {promo_code} already exists", code="promo_exists")
@@ -376,8 +376,8 @@ def set_promo_status(
 ) -> dict[str, Any]:
     """Activate or retire a promo code."""
     _choice(status, ("active", "retired"), "status")
-    promo = get_promo(conn, code)
     with mutate(conn):
+        promo = get_promo(conn, code)
         conn.execute("UPDATE promo_codes SET status = ? WHERE id = ?", (status, int(promo["id"])))
         audit.record(
             conn,
@@ -414,33 +414,33 @@ def redeem_promo(
     """Redeem a promo code against a basket, attributing the revenue."""
     bounded_int(basket_cents, "basket", minimum=1, maximum=10_000_000_000)
     day = parse_date(redeemed_on, "redeemed_on")
-    promo = get_promo(conn, code)
-    if promo["status"] != "active":
-        raise StateError(f"promo code {code} is retired", code="promo_retired")
-    if promo["valid_from"] and day.isoformat() < str(promo["valid_from"]):
-        raise StateError(f"promo code {code} is not valid yet", code="promo_not_started")
-    if promo["valid_until"] and day.isoformat() > str(promo["valid_until"]):
-        raise StateError(f"promo code {code} has expired", code="promo_expired")
-    if basket_cents < int(promo["min_basket_cents"]):
-        raise ConflictError("basket is below the promo minimum", code="basket_too_small")
-    if (
-        promo["production_code"] is not None
-        and production_code is not None
-        and clean_code(production_code, "production code") != promo["production_code"]
-    ):
-        raise ConflictError(
-            f"promo code {code} only applies to {promo['production_code']}",
-            code="promo_wrong_production",
-        )
-    if promo["max_redemptions"] is not None and int(promo["redemptions"]) >= int(
-        promo["max_redemptions"]
-    ):
-        raise ConflictError(
-            f"promo code {code} has reached its redemption limit",
-            code="promo_exhausted",
-        )
-    discount = quote_discount(promo, basket_cents)
     with mutate(conn):
+        promo = get_promo(conn, code)
+        if promo["status"] != "active":
+            raise StateError(f"promo code {code} is retired", code="promo_retired")
+        if promo["valid_from"] and day.isoformat() < str(promo["valid_from"]):
+            raise StateError(f"promo code {code} is not valid yet", code="promo_not_started")
+        if promo["valid_until"] and day.isoformat() > str(promo["valid_until"]):
+            raise StateError(f"promo code {code} has expired", code="promo_expired")
+        if basket_cents < int(promo["min_basket_cents"]):
+            raise ConflictError("basket is below the promo minimum", code="basket_too_small")
+        if (
+            promo["production_code"] is not None
+            and production_code is not None
+            and clean_code(production_code, "production code") != promo["production_code"]
+        ):
+            raise ConflictError(
+                f"promo code {code} only applies to {promo['production_code']}",
+                code="promo_wrong_production",
+            )
+        if promo["max_redemptions"] is not None and int(promo["redemptions"]) >= int(
+            promo["max_redemptions"]
+        ):
+            raise ConflictError(
+                f"promo code {code} has reached its redemption limit",
+                code="promo_exhausted",
+            )
+        discount = quote_discount(promo, basket_cents)
         cursor = conn.execute(
             "INSERT INTO promo_redemptions (promo_code_id, redeemed_on, basket_cents,"
             " discount_cents, order_reference) VALUES (?, ?, ?, ?, ?)",
@@ -521,8 +521,8 @@ def add_review(
     if stars < 0 or stars > 5 or abs(stars * 2 - stars_x2) > 1e-9:
         raise ValidationError("stars must be between 0 and 5 in half steps", code="bad_stars")
     day = parse_date(published_on, "published_on")
-    production = productions.get_production(conn, production_code)
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
         cursor = conn.execute(
             "INSERT INTO press_reviews (production_id, outlet, critic, stars_x2,"
             " published_on, quote, url) VALUES (?, ?, ?, ?, ?, ?, ?)",

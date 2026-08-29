@@ -210,24 +210,24 @@ def add_design(
     design_code = clean_code(code, "design code")
     bounded_int(application_minutes, "application_minutes", minimum=1, maximum=480)
     bounded_int(removal_minutes, "removal_minutes", minimum=0, maximum=480)
-    production = productions.get_production(conn, production_code)
-    if production["status"] in productions.FROZEN:
-        raise StateError(
-            f"production {production['code']} is {production['status']}",
-            code="production_frozen",
-        )
-    role_id: int | None = None
-    if role_code is not None:
-        role = productions.get_role(conn, production_code, role_code)
-        if role["status"] == "cut":
-            raise StateError(
-                f"role {role['code']} is cut from {production['code']}", code="role_cut"
-            )
-        role_id = int(role["id"])
-    designer_id: int | None = None
-    if designer_code is not None:
-        designer_id = int(active_person(conn, designer_code, "designer")["id"])
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        if production["status"] in productions.FROZEN:
+            raise StateError(
+                f"production {production['code']} is {production['status']}",
+                code="production_frozen",
+            )
+        role_id: int | None = None
+        if role_code is not None:
+            role = productions.get_role(conn, production_code, role_code)
+            if role["status"] == "cut":
+                raise StateError(
+                    f"role {role['code']} is cut from {production['code']}", code="role_cut"
+                )
+            role_id = int(role["id"])
+        designer_id: int | None = None
+        if designer_code is not None:
+            designer_id = int(active_person(conn, designer_code, "designer")["id"])
         if conn.execute(
             "SELECT id FROM makeup_ops_designs WHERE code = ?", (design_code,)
         ).fetchone():
@@ -304,21 +304,21 @@ def list_designs(
 def approve_design(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Approve a draft design; the designer cannot approve their own."""
     actor = require_actor(actor)
-    design = _design_record(conn, code)
-    if design["status"] != "draft":
-        raise StateError(
-            f"makeup design {design['code']} is {design['status']} and cannot be approved",
-            code="bad_design_transition",
-        )
-    if (
-        design["designer_name"]
-        and actor.strip().lower() == str(design["designer_name"]).strip().lower()
-    ):
-        raise StateError(
-            f"{actor} designed {design['code']}; approval needs a second pair of eyes",
-            code="design_self_approval",
-        )
     with mutate(conn):
+        design = _design_record(conn, code)
+        if design["status"] != "draft":
+            raise StateError(
+                f"makeup design {design['code']} is {design['status']} and cannot be approved",
+                code="bad_design_transition",
+            )
+        if (
+            design["designer_name"]
+            and actor.strip().lower() == str(design["designer_name"]).strip().lower()
+        ):
+            raise StateError(
+                f"{actor} designed {design['code']}; approval needs a second pair of eyes",
+                code="design_self_approval",
+            )
         conn.execute(
             "UPDATE makeup_ops_designs SET status = 'approved', approved_by = ? WHERE id = ?",
             (actor, design["id"]),
@@ -337,10 +337,12 @@ def approve_design(conn: sqlite3.Connection, actor: str, code: str) -> dict[str,
 def archive_design(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Archive a design; refused while live sessions use it."""
     actor = require_actor(actor)
-    design = _design_record(conn, code)
-    if design["status"] == "archived":
-        raise StateError(f"makeup design {design['code']} is already archived", code="no_change")
     with mutate(conn):
+        design = _design_record(conn, code)
+        if design["status"] == "archived":
+            raise StateError(
+                f"makeup design {design['code']} is already archived", code="no_change"
+            )
         live = conn.execute(
             "SELECT code FROM makeup_ops_sessions WHERE design_id = ?"
             " AND status IN ('scheduled', 'in_progress') ORDER BY starts_at LIMIT 1",
@@ -472,12 +474,12 @@ def list_products(
 def discontinue_product(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Discontinue a product line; existing batches stay on record."""
     actor = require_actor(actor)
-    product = _product_record(conn, code)
-    if product["status"] == "discontinued":
-        raise StateError(
-            f"makeup product {product['code']} is already discontinued", code="no_change"
-        )
     with mutate(conn):
+        product = _product_record(conn, code)
+        if product["status"] == "discontinued":
+            raise StateError(
+                f"makeup product {product['code']} is already discontinued", code="no_change"
+            )
         conn.execute(
             "UPDATE makeup_ops_products SET status = 'discontinued' WHERE id = ?", (product["id"],)
         )
@@ -514,13 +516,13 @@ def add_batch(
     expires = parse_date(expires_on, "expires_on")
     if expires < received:
         raise ValidationError("expires_on must not precede received_on", code="bad_batch_dates")
-    product = _product_record(conn, product_code)
-    if product["status"] == "discontinued":
-        raise StateError(
-            f"makeup product {product['code']} is discontinued", code="product_discontinued"
-        )
-    clean_lot = clean_text(lot, "lot", max_length=64)
     with mutate(conn):
+        product = _product_record(conn, product_code)
+        if product["status"] == "discontinued":
+            raise StateError(
+                f"makeup product {product['code']} is discontinued", code="product_discontinued"
+            )
+        clean_lot = clean_text(lot, "lot", max_length=64)
         if conn.execute(
             "SELECT id FROM makeup_ops_batches WHERE code = ?", (batch_code,)
         ).fetchone():
@@ -603,12 +605,12 @@ def set_batch_status(
     """
     actor = require_actor(actor)
     choice(status, BATCH_STATUSES, "status")
-    batch = _batch_record(conn, code)
-    if batch["status"] == "discarded":
-        raise StateError(f"makeup batch {batch['code']} is discarded", code="batch_discarded")
-    if batch["status"] == status:
-        raise StateError(f"makeup batch {batch['code']} is already {status}", code="no_change")
     with mutate(conn):
+        batch = _batch_record(conn, code)
+        if batch["status"] == "discarded":
+            raise StateError(f"makeup batch {batch['code']} is discarded", code="batch_discarded")
+        if batch["status"] == status:
+            raise StateError(f"makeup batch {batch['code']} is already {status}", code="no_change")
         if status == "discarded":
             conn.execute(
                 "UPDATE makeup_ops_batches SET status = 'discarded', quantity_on_hand = 0"
@@ -652,10 +654,10 @@ def record_patch_test(
     choice(result, PATCH_RESULTS, "result")
     bounded_int(valid_days, "valid_days", minimum=1, maximum=730)
     tested = parse_date(tested_on, "tested_on")
-    person = active_person(conn, person_code, "person")
-    product = _product_record(conn, product_code)
-    expires = tested + timedelta(days=valid_days)
     with mutate(conn):
+        person = active_person(conn, person_code, "person")
+        product = _product_record(conn, product_code)
+        expires = tested + timedelta(days=valid_days)
         if conn.execute(
             "SELECT id FROM makeup_ops_patch_tests WHERE code = ?", (test_code,)
         ).fetchone():
@@ -863,54 +865,54 @@ def add_session(
             "a makeup session may not exceed twelve hours", code="session_too_long"
         )
     clean_chair = clean_text(chair, "chair", max_length=60)
-    production = productions.get_production(conn, production_code)
-    if production["status"] in productions.FROZEN:
-        raise StateError(
-            f"production {production['code']} is {production['status']}",
-            code="production_frozen",
-        )
-    person = active_person(conn, person_code, "person")
-    artist = active_person(conn, artist_code, "artist")
-    if person["id"] == artist["id"]:
-        raise ValidationError(
-            "the artist cannot be their own subject in a booked session",
-            code="artist_is_subject",
-        )
-    design_id: int | None = None
-    if design_code is not None:
-        design = _design_record(conn, design_code)
-        if int(design["production_id"]) != int(production["id"]):
-            raise ValidationError(
-                f"design {design['code']} belongs to {design['production_code']},"
-                f" not {production['code']}",
-                code="design_production_mismatch",
-            )
-        if design["status"] != "approved":
-            raise StateError(
-                f"design {design['code']} is {design['status']}; only an approved"
-                " design may be booked",
-                code="design_not_approved",
-            )
-        design_id = int(design["id"])
-    if performance_id is not None:
-        performance = _performance(conn, performance_id)
-        if int(performance["production_id"]) != int(production["id"]):
-            raise ValidationError(
-                f"performance #{performance_id} is {performance['production_code']},"
-                f" not {production['code']}",
-                code="performance_production_mismatch",
-            )
-        if performance["status"] in ("cancelled", "postponed"):
-            raise StateError(
-                f"performance #{performance_id} is {performance['status']}",
-                code="performance_not_live",
-            )
-        if format_datetime(ends) > str(performance["starts_at"]):
-            raise ValidationError(
-                f"the session must end by curtain-up ({performance['starts_at']})",
-                code="session_after_curtain",
-            )
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        if production["status"] in productions.FROZEN:
+            raise StateError(
+                f"production {production['code']} is {production['status']}",
+                code="production_frozen",
+            )
+        person = active_person(conn, person_code, "person")
+        artist = active_person(conn, artist_code, "artist")
+        if person["id"] == artist["id"]:
+            raise ValidationError(
+                "the artist cannot be their own subject in a booked session",
+                code="artist_is_subject",
+            )
+        design_id: int | None = None
+        if design_code is not None:
+            design = _design_record(conn, design_code)
+            if int(design["production_id"]) != int(production["id"]):
+                raise ValidationError(
+                    f"design {design['code']} belongs to {design['production_code']},"
+                    f" not {production['code']}",
+                    code="design_production_mismatch",
+                )
+            if design["status"] != "approved":
+                raise StateError(
+                    f"design {design['code']} is {design['status']}; only an approved"
+                    " design may be booked",
+                    code="design_not_approved",
+                )
+            design_id = int(design["id"])
+        if performance_id is not None:
+            performance = _performance(conn, performance_id)
+            if int(performance["production_id"]) != int(production["id"]):
+                raise ValidationError(
+                    f"performance #{performance_id} is {performance['production_code']},"
+                    f" not {production['code']}",
+                    code="performance_production_mismatch",
+                )
+            if performance["status"] in ("cancelled", "postponed"):
+                raise StateError(
+                    f"performance #{performance_id} is {performance['status']}",
+                    code="performance_not_live",
+                )
+            if format_datetime(ends) > str(performance["starts_at"]):
+                raise ValidationError(
+                    f"the session must end by curtain-up ({performance['starts_at']})",
+                    code="session_after_curtain",
+                )
         if conn.execute(
             "SELECT id FROM makeup_ops_sessions WHERE code = ?", (session_code,)
         ).fetchone():
@@ -1036,13 +1038,13 @@ def start_session(conn: sqlite3.Connection, actor: str, code: str, *, at: str) -
     """Start a scheduled session (subject in the chair)."""
     actor = require_actor(actor)
     started = parse_datetime(at, "at")
-    session = _session_record(conn, code)
-    if session["status"] != "scheduled":
-        raise StateError(
-            f"makeup session {session['code']} is {session['status']} and cannot start",
-            code="bad_session_transition",
-        )
     with mutate(conn):
+        session = _session_record(conn, code)
+        if session["status"] != "scheduled":
+            raise StateError(
+                f"makeup session {session['code']} is {session['status']} and cannot start",
+                code="bad_session_transition",
+            )
         conn.execute(
             "UPDATE makeup_ops_sessions SET status = 'in_progress', started_at = ? WHERE id = ?",
             (format_datetime(started), session["id"]),
@@ -1062,15 +1064,15 @@ def complete_session(conn: sqlite3.Connection, actor: str, code: str, *, at: str
     """Complete a session; tools must all be back first."""
     actor = require_actor(actor)
     completed = parse_datetime(at, "at")
-    session = _session_record(conn, code)
-    if session["status"] != "in_progress":
-        raise StateError(
-            f"makeup session {session['code']} is {session['status']} and cannot complete",
-            code="bad_session_transition",
-        )
-    if format_datetime(completed) < str(session["started_at"]):
-        raise ValidationError("completion precedes the session start", code="bad_session_times")
     with mutate(conn):
+        session = _session_record(conn, code)
+        if session["status"] != "in_progress":
+            raise StateError(
+                f"makeup session {session['code']} is {session['status']} and cannot complete",
+                code="bad_session_transition",
+            )
+        if format_datetime(completed) < str(session["started_at"]):
+            raise ValidationError("completion precedes the session start", code="bad_session_times")
         out = conn.execute(
             "SELECT t.code FROM makeup_ops_tool_checkouts co"
             " JOIN makeup_ops_tools t ON t.id = co.tool_id"
@@ -1103,13 +1105,13 @@ def cancel_session(
     """Cancel a scheduled session, with a reason."""
     actor = require_actor(actor)
     clean_reason = clean_text(reason, "reason", max_length=500)
-    session = _session_record(conn, code)
-    if session["status"] != "scheduled":
-        raise StateError(
-            f"makeup session {session['code']} is {session['status']} and cannot be cancelled",
-            code="bad_session_transition",
-        )
     with mutate(conn):
+        session = _session_record(conn, code)
+        if session["status"] != "scheduled":
+            raise StateError(
+                f"makeup session {session['code']} is {session['status']} and cannot be cancelled",
+                code="bad_session_transition",
+            )
         conn.execute(
             "UPDATE makeup_ops_sessions SET status = 'cancelled', cancel_reason = ? WHERE id = ?",
             (clean_reason, session["id"]),
@@ -1128,13 +1130,13 @@ def cancel_session(
 def no_show_session(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Mark a scheduled session's subject as a no-show."""
     actor = require_actor(actor)
-    session = _session_record(conn, code)
-    if session["status"] != "scheduled":
-        raise StateError(
-            f"makeup session {session['code']} is {session['status']}",
-            code="bad_session_transition",
-        )
     with mutate(conn):
+        session = _session_record(conn, code)
+        if session["status"] != "scheduled":
+            raise StateError(
+                f"makeup session {session['code']} is {session['status']}",
+                code="bad_session_transition",
+            )
         conn.execute(
             "UPDATE makeup_ops_sessions SET status = 'no_show' WHERE id = ?", (session["id"],)
         )
@@ -1172,22 +1174,22 @@ def apply_product(
     actor = require_actor(actor)
     bounded_int(quantity, "quantity", minimum=1, maximum=100_000)
     applied = parse_datetime(at, "at")
-    session = _session_record(conn, session_code)
-    if session["status"] != "in_progress":
-        raise StateError(
-            f"makeup session {session['code']} is {session['status']};"
-            " product is applied only while it runs",
-            code="session_not_running",
-        )
-    product = _product_record(conn, product_code)
-    if product["status"] == "discontinued":
-        raise StateError(
-            f"makeup product {product['code']} is discontinued", code="product_discontinued"
-        )
-    person = {"id": session["person_id"], "code": session["person_code"]}
-    on = parse_datetime(str(session["starts_at"])).date()
-    patch_gate(conn, person, product, on)
     with mutate(conn):
+        session = _session_record(conn, session_code)
+        if session["status"] != "in_progress":
+            raise StateError(
+                f"makeup session {session['code']} is {session['status']};"
+                " product is applied only while it runs",
+                code="session_not_running",
+            )
+        product = _product_record(conn, product_code)
+        if product["status"] == "discontinued":
+            raise StateError(
+                f"makeup product {product['code']} is discontinued", code="product_discontinued"
+            )
+        person = {"id": session["person_id"], "code": session["person_code"]}
+        on = parse_datetime(str(session["starts_at"])).date()
+        patch_gate(conn, person, product, on)
         batches = conn.execute(
             "SELECT * FROM makeup_ops_batches WHERE product_id = ? AND status = 'active'"
             " AND expires_on >= ? AND quantity_on_hand > 0"
@@ -1260,20 +1262,21 @@ def return_product(
     """
     actor = require_actor(actor)
     bounded_int(quantity, "quantity", minimum=1, maximum=100_000)
-    session = _session_record(conn, session_code)
-    if session["status"] not in ("in_progress", "completed"):
-        raise StateError(
-            f"makeup session {session['code']} is {session['status']}",
-            code="session_not_running",
-        )
-    product = _product_record(conn, product_code)
-    if product["single_use"]:
-        raise StateError(
-            f"{product['code']} is single-use; applied quantity cannot be returned" " or reissued",
-            code="single_use_no_return",
-        )
-    on = parse_datetime(str(session["starts_at"])).date()
     with mutate(conn):
+        session = _session_record(conn, session_code)
+        if session["status"] not in ("in_progress", "completed"):
+            raise StateError(
+                f"makeup session {session['code']} is {session['status']}",
+                code="session_not_running",
+            )
+        product = _product_record(conn, product_code)
+        if product["single_use"]:
+            raise StateError(
+                f"{product['code']} is single-use; applied quantity cannot be returned"
+                " or reissued",
+                code="single_use_no_return",
+            )
+        on = parse_datetime(str(session["starts_at"])).date()
         rows = conn.execute(
             "SELECT ap.*, b.expires_on, b.status AS batch_status, b.code AS batch_code"
             " FROM makeup_ops_applications ap JOIN makeup_ops_batches b ON b.id = ap.batch_id"
@@ -1418,19 +1421,19 @@ def checkout_tool(
     """
     actor = require_actor(actor)
     checked = parse_datetime(at, "at")
-    session = _session_record(conn, session_code)
-    if session["status"] != "in_progress":
-        raise StateError(
-            f"makeup session {session['code']} is {session['status']}",
-            code="session_not_running",
-        )
-    tool = _tool_record(conn, tool_code)
-    if tool["status"] != "clean":
-        raise StateError(
-            f"tool {tool['code']} is {tool['status']}; only a clean tool may be issued",
-            code="tool_not_clean",
-        )
     with mutate(conn):
+        session = _session_record(conn, session_code)
+        if session["status"] != "in_progress":
+            raise StateError(
+                f"makeup session {session['code']} is {session['status']}",
+                code="session_not_running",
+            )
+        tool = _tool_record(conn, tool_code)
+        if tool["status"] != "clean":
+            raise StateError(
+                f"tool {tool['code']} is {tool['status']}; only a clean tool may be issued",
+                code="tool_not_clean",
+            )
         conn.execute(
             "INSERT INTO makeup_ops_tool_checkouts (tool_id, session_id, checked_out_at)"
             " VALUES (?, ?, ?)",
@@ -1467,9 +1470,9 @@ def return_tool(
     """
     actor = require_actor(actor)
     returned = parse_datetime(at, "at")
-    session = _session_record(conn, session_code)
-    tool = _tool_record(conn, tool_code)
     with mutate(conn):
+        session = _session_record(conn, session_code)
+        tool = _tool_record(conn, tool_code)
         row = conn.execute(
             "SELECT * FROM makeup_ops_tool_checkouts WHERE tool_id = ? AND session_id = ?"
             " AND returned_at IS NULL ORDER BY id DESC LIMIT 1",
@@ -1514,13 +1517,13 @@ def clean_tool(
     actor = require_actor(actor)
     choice(result, CLEANING_RESULTS, "result")
     cleaned = parse_datetime(at, "at")
-    tool = _tool_record(conn, tool_code)
-    if tool["status"] != "dirty":
-        raise StateError(
-            f"tool {tool['code']} is {tool['status']}; only a dirty tool is cleaned",
-            code="tool_not_dirty",
-        )
     with mutate(conn):
+        tool = _tool_record(conn, tool_code)
+        if tool["status"] != "dirty":
+            raise StateError(
+                f"tool {tool['code']} is {tool['status']}; only a dirty tool is cleaned",
+                code="tool_not_dirty",
+            )
         conn.execute(
             "INSERT INTO makeup_ops_cleaning_log (tool_id, cleaned_at, method, result,"
             " cleaned_by) VALUES (?, ?, ?, ?, ?)",
@@ -1551,12 +1554,12 @@ def clean_tool(
 def retire_tool(conn: sqlite3.Connection, actor: str, tool_code: str) -> dict[str, Any]:
     """Retire a tool; refused while it is checked out."""
     actor = require_actor(actor)
-    tool = _tool_record(conn, tool_code)
-    if tool["status"] in ("retired", "discarded"):
-        raise StateError(f"tool {tool['code']} is {tool['status']}", code="no_change")
-    if tool["status"] == "in_use":
-        raise StateError(f"tool {tool['code']} is checked out", code="tool_in_use")
     with mutate(conn):
+        tool = _tool_record(conn, tool_code)
+        if tool["status"] in ("retired", "discarded"):
+            raise StateError(f"tool {tool['code']} is {tool['status']}", code="no_change")
+        if tool["status"] == "in_use":
+            raise StateError(f"tool {tool['code']} is checked out", code="tool_in_use")
         conn.execute("UPDATE makeup_ops_tools SET status = 'retired' WHERE id = ?", (tool["id"],))
         audit.record(
             conn,
@@ -1591,22 +1594,22 @@ def add_quick_change(
     change_code = clean_code(code, "quick change code")
     bounded_int(available_seconds, "available_seconds", minimum=1, maximum=7200)
     starts = parse_datetime(starts_at, "starts_at")
-    production = productions.get_production(conn, production_code)
-    if production["status"] in productions.FROZEN:
-        raise StateError(
-            f"production {production['code']} is {production['status']}",
-            code="production_frozen",
-        )
-    person = active_person(conn, person_code, "person")
-    if performance_id is not None:
-        performance = _performance(conn, performance_id)
-        if int(performance["production_id"]) != int(production["id"]):
-            raise ValidationError(
-                f"performance #{performance_id} is {performance['production_code']},"
-                f" not {production['code']}",
-                code="performance_production_mismatch",
-            )
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        if production["status"] in productions.FROZEN:
+            raise StateError(
+                f"production {production['code']} is {production['status']}",
+                code="production_frozen",
+            )
+        person = active_person(conn, person_code, "person")
+        if performance_id is not None:
+            performance = _performance(conn, performance_id)
+            if int(performance["production_id"]) != int(production["id"]):
+                raise ValidationError(
+                    f"performance #{performance_id} is {performance['production_code']},"
+                    f" not {production['code']}",
+                    code="performance_production_mismatch",
+                )
         if conn.execute(
             "SELECT id FROM makeup_ops_quick_changes WHERE code = ?", (change_code,)
         ).fetchone():
@@ -1704,16 +1707,16 @@ def add_quick_change_step(
     actor = require_actor(actor)
     bounded_int(sequence, "sequence", minimum=1, maximum=200)
     bounded_int(seconds, "seconds", minimum=1, maximum=3600)
-    change = _change_record(conn, change_code)
-    if change["status"] != "planned":
-        raise StateError(
-            f"quick change {change['code']} is {change['status']}; its plot is fixed",
-            code="change_not_planned",
-        )
-    artist_id: int | None = None
-    if artist_code is not None:
-        artist_id = int(active_person(conn, artist_code, "artist")["id"])
     with mutate(conn):
+        change = _change_record(conn, change_code)
+        if change["status"] != "planned":
+            raise StateError(
+                f"quick change {change['code']} is {change['status']}; its plot is fixed",
+                code="change_not_planned",
+            )
+        artist_id: int | None = None
+        if artist_code is not None:
+            artist_id = int(active_person(conn, artist_code, "artist")["id"])
         clash = conn.execute(
             "SELECT id FROM makeup_ops_quick_change_steps WHERE change_id = ? AND sequence = ?",
             (change["id"], sequence),
@@ -1755,69 +1758,69 @@ def verify_quick_change(conn: sqlite3.Connection, actor: str, code: str) -> dict
     two places at once either.
     """
     actor = require_actor(actor)
-    change = get_quick_change(conn, code)
-    if change["status"] != "planned":
-        raise StateError(
-            f"quick change {change['code']} is {change['status']}",
-            code="bad_change_transition",
-        )
-    if not change["steps"]:
-        raise StateError(
-            f"quick change {change['code']} has no steps plotted", code="change_no_steps"
-        )
-    sequences = [int(step["sequence"]) for step in change["steps"]]
-    if sequences != list(range(1, len(sequences) + 1)):
-        raise StateError(
-            f"quick change {change['code']} steps are numbered {sequences};"
-            " the plot must run 1..n without gaps",
-            code="change_step_gap",
-        )
-    if change["margin_seconds"] < 0:
-        raise StateError(
-            f"quick change {change['code']} needs {change['required_seconds']}s"
-            f" in a {change['available_seconds']}s window"
-            f" (short {-int(change['margin_seconds'])}s)",
-            code="change_infeasible",
-        )
-    starts = parse_datetime(str(change["starts_at"]))
-    ends = starts + timedelta(seconds=int(change["available_seconds"]))
-    artist_ids = {
-        int(step["artist_id"]) for step in change["steps"] if step["artist_id"] is not None
-    }
-    others = conn.execute(
-        "SELECT q.*, p.code AS person_code FROM makeup_ops_quick_changes q"
-        " JOIN people p ON p.id = q.person_id"
-        " WHERE q.status = 'verified' AND q.id <> ? ORDER BY q.starts_at, q.code",
-        (change["id"],),
-    ).fetchall()
-    for row in others:
-        other = dict(row)
-        other_start = parse_datetime(str(other["starts_at"]))
-        other_end = other_start + timedelta(seconds=int(other["available_seconds"]))
-        if not (starts < other_end and other_start < ends):
-            continue
-        if int(other["person_id"]) == int(change["person_id"]):
-            raise ConflictError(
-                f"{change['person_code']} already has verified change"
-                f" {other['code']} overlapping this window",
-                code="subject_double_booked",
-            )
-        other_artists = {
-            int(step["artist_id"])
-            for step in _change_steps(conn, int(other["id"]))
-            if step["artist_id"] is not None
-        }
-        shared = artist_ids & other_artists
-        if shared:
-            artist = conn.execute(
-                "SELECT code FROM people WHERE id = ?", (sorted(shared)[0],)
-            ).fetchone()
-            raise ConflictError(
-                f"artist {artist['code']} is already committed to verified"
-                f" change {other['code']} in this window",
-                code="artist_double_booked",
-            )
     with mutate(conn):
+        change = get_quick_change(conn, code)
+        if change["status"] != "planned":
+            raise StateError(
+                f"quick change {change['code']} is {change['status']}",
+                code="bad_change_transition",
+            )
+        if not change["steps"]:
+            raise StateError(
+                f"quick change {change['code']} has no steps plotted", code="change_no_steps"
+            )
+        sequences = [int(step["sequence"]) for step in change["steps"]]
+        if sequences != list(range(1, len(sequences) + 1)):
+            raise StateError(
+                f"quick change {change['code']} steps are numbered {sequences};"
+                " the plot must run 1..n without gaps",
+                code="change_step_gap",
+            )
+        if change["margin_seconds"] < 0:
+            raise StateError(
+                f"quick change {change['code']} needs {change['required_seconds']}s"
+                f" in a {change['available_seconds']}s window"
+                f" (short {-int(change['margin_seconds'])}s)",
+                code="change_infeasible",
+            )
+        starts = parse_datetime(str(change["starts_at"]))
+        ends = starts + timedelta(seconds=int(change["available_seconds"]))
+        artist_ids = {
+            int(step["artist_id"]) for step in change["steps"] if step["artist_id"] is not None
+        }
+        others = conn.execute(
+            "SELECT q.*, p.code AS person_code FROM makeup_ops_quick_changes q"
+            " JOIN people p ON p.id = q.person_id"
+            " WHERE q.status = 'verified' AND q.id <> ? ORDER BY q.starts_at, q.code",
+            (change["id"],),
+        ).fetchall()
+        for row in others:
+            other = dict(row)
+            other_start = parse_datetime(str(other["starts_at"]))
+            other_end = other_start + timedelta(seconds=int(other["available_seconds"]))
+            if not (starts < other_end and other_start < ends):
+                continue
+            if int(other["person_id"]) == int(change["person_id"]):
+                raise ConflictError(
+                    f"{change['person_code']} already has verified change"
+                    f" {other['code']} overlapping this window",
+                    code="subject_double_booked",
+                )
+            other_artists = {
+                int(step["artist_id"])
+                for step in _change_steps(conn, int(other["id"]))
+                if step["artist_id"] is not None
+            }
+            shared = artist_ids & other_artists
+            if shared:
+                artist = conn.execute(
+                    "SELECT code FROM people WHERE id = ?", (sorted(shared)[0],)
+                ).fetchone()
+                raise ConflictError(
+                    f"artist {artist['code']} is already committed to verified"
+                    f" change {other['code']} in this window",
+                    code="artist_double_booked",
+                )
         conn.execute(
             "UPDATE makeup_ops_quick_changes SET status = 'verified' WHERE id = ?", (change["id"],)
         )
@@ -1835,10 +1838,12 @@ def verify_quick_change(conn: sqlite3.Connection, actor: str, code: str) -> dict
 def cancel_quick_change(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Cancel a planned or verified quick change."""
     actor = require_actor(actor)
-    change = _change_record(conn, code)
-    if change["status"] == "cancelled":
-        raise StateError(f"quick change {change['code']} is already cancelled", code="no_change")
     with mutate(conn):
+        change = _change_record(conn, code)
+        if change["status"] == "cancelled":
+            raise StateError(
+                f"quick change {change['code']} is already cancelled", code="no_change"
+            )
         conn.execute(
             "UPDATE makeup_ops_quick_changes SET status = 'cancelled' WHERE id = ?", (change["id"],)
         )

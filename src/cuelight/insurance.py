@@ -287,22 +287,22 @@ def _create_policy(
 ) -> dict[str, Any]:
     policy_code = clean_code(code, "policy code")
     kind = _choice(kind, POLICY_KINDS, "kind")
-    venue = venues.get_venue(conn, venue_code) if venue_code is not None else None
-    starts = parse_date(starts_on, "starts_on")
-    ends = parse_date(ends_on, "ends_on")
-    _check_period(starts, ends)
-    sum_insured = bounded_cents(
-        sum_insured_cents, "sum_insured_cents", minimum=1, maximum=MAX_MONEY_CENTS
-    )
-    excess = bounded_cents(excess_cents, "excess_cents", maximum=MAX_MONEY_CENTS)
-    if excess > sum_insured:
-        raise ValidationError("the excess cannot exceed the sum insured", code="bad_excess")
-    premium = bounded_cents(premium_cents, "premium_cents", minimum=1, maximum=MAX_MONEY_CENTS)
-    count = bounded_int(instalment_count, "instalment_count", minimum=1, maximum=24)
-    window = bounded_int(notification_days, "notification_days", minimum=1, maximum=365)
-    insurer_name = clean_text(insurer, "insurer", max_length=120)
-    number = clean_text(policy_number, "policy_number", max_length=60, allow_empty=True)
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code) if venue_code is not None else None
+        starts = parse_date(starts_on, "starts_on")
+        ends = parse_date(ends_on, "ends_on")
+        _check_period(starts, ends)
+        sum_insured = bounded_cents(
+            sum_insured_cents, "sum_insured_cents", minimum=1, maximum=MAX_MONEY_CENTS
+        )
+        excess = bounded_cents(excess_cents, "excess_cents", maximum=MAX_MONEY_CENTS)
+        if excess > sum_insured:
+            raise ValidationError("the excess cannot exceed the sum insured", code="bad_excess")
+        premium = bounded_cents(premium_cents, "premium_cents", minimum=1, maximum=MAX_MONEY_CENTS)
+        count = bounded_int(instalment_count, "instalment_count", minimum=1, maximum=24)
+        window = bounded_int(notification_days, "notification_days", minimum=1, maximum=365)
+        insurer_name = clean_text(insurer, "insurer", max_length=120)
+        number = clean_text(policy_number, "policy_number", max_length=60, allow_empty=True)
         if conn.execute(
             "SELECT id FROM insurance_policies WHERE code = ?", (policy_code,)
         ).fetchone():
@@ -506,45 +506,45 @@ def bind_policy(
     policy_number: str | None = None,
 ) -> dict[str, Any]:
     """Bind a quoted policy: number issued, first instalment paid."""
-    policy = get_policy(conn, code)
-    if policy["status"] != "quoted":
-        raise StateError(
-            f"{policy['code']} is {policy['status']}; only a quote can be bound",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
-    if day.isoformat() > policy["ends_on"]:
-        raise ValidationError("a policy cannot be bound after it ends", code="bad_range")
-    number = clean_text(
-        policy_number if policy_number is not None else str(policy["policy_number"]),
-        "policy_number",
-        max_length=60,
-    )
-    first = conn.execute(
-        "SELECT amount_cents FROM insurance_instalments WHERE policy_id = ?"
-        " AND status = 'scheduled' ORDER BY due_on, sequence LIMIT 1",
-        (policy["id"],),
-    ).fetchone()
-    first_due = int(first["amount_cents"]) if first else 0
-    if int(policy["premium_net_paid_cents"]) < first_due:
-        raise StateError(
-            f"{policy['code']} still owes {first_due - int(policy['premium_net_paid_cents'])}"
-            " cents of its first instalment",
-            code="premium_unpaid",
-        )
-    clash = conn.execute(
-        "SELECT code FROM insurance_policies WHERE insurer = ?"
-        " AND policy_number = ? AND id <> ?",
-        (policy["insurer"], number, policy["id"]),
-    ).fetchone()
-    if clash is not None:
-        raise ConflictError(
-            f"policy number {number} is already held by {clash['code']}"
-            f" under {policy['insurer']}",
-            code="policy_number_taken",
-        )
-    _check_no_overlap(conn, policy)
     with mutate(conn):
+        policy = get_policy(conn, code)
+        if policy["status"] != "quoted":
+            raise StateError(
+                f"{policy['code']} is {policy['status']}; only a quote can be bound",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
+        if day.isoformat() > policy["ends_on"]:
+            raise ValidationError("a policy cannot be bound after it ends", code="bad_range")
+        number = clean_text(
+            policy_number if policy_number is not None else str(policy["policy_number"]),
+            "policy_number",
+            max_length=60,
+        )
+        first = conn.execute(
+            "SELECT amount_cents FROM insurance_instalments WHERE policy_id = ?"
+            " AND status = 'scheduled' ORDER BY due_on, sequence LIMIT 1",
+            (policy["id"],),
+        ).fetchone()
+        first_due = int(first["amount_cents"]) if first else 0
+        if int(policy["premium_net_paid_cents"]) < first_due:
+            raise StateError(
+                f"{policy['code']} still owes {first_due - int(policy['premium_net_paid_cents'])}"
+                " cents of its first instalment",
+                code="premium_unpaid",
+            )
+        clash = conn.execute(
+            "SELECT code FROM insurance_policies WHERE insurer = ?"
+            " AND policy_number = ? AND id <> ?",
+            (policy["insurer"], number, policy["id"]),
+        ).fetchone()
+        if clash is not None:
+            raise ConflictError(
+                f"policy number {number} is already held by {clash['code']}"
+                f" under {policy['insurer']}",
+                code="policy_number_taken",
+            )
+        _check_no_overlap(conn, policy)
         conn.execute(
             "UPDATE insurance_policies SET status = 'active', policy_number = ?,"
             " bound_on = ?, status_on = ?, status_note = '' WHERE id = ?",
@@ -571,14 +571,14 @@ def decline_policy(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str, note: str
 ) -> dict[str, Any]:
     """Decline a quote; any deposit paid becomes refundable."""
-    policy = get_policy(conn, code)
-    if policy["status"] != "quoted":
-        raise StateError(
-            f"{policy['code']} is {policy['status']}; only a quote can be declined",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
     with mutate(conn):
+        policy = get_policy(conn, code)
+        if policy["status"] != "quoted":
+            raise StateError(
+                f"{policy['code']} is {policy['status']}; only a quote can be declined",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
         conn.execute(
             "UPDATE insurance_policies SET status = 'declined', status_on = ?,"
             " status_note = ? WHERE id = ?",
@@ -655,29 +655,29 @@ def _premium_entry(
     paid_on: str,
     reference: str,
 ) -> dict[str, Any]:
-    policy = get_policy(conn, code)
-    amount = bounded_cents(amount_cents, "amount_cents", minimum=1, maximum=MAX_MONEY_CENTS)
-    paid = parse_date(paid_on, "paid_on")
-    if kind == "premium":
-        if policy["status"] == "declined":
-            raise StateError(
-                f"{policy['code']} was declined; no premium is payable",
-                code="bad_transition",
-            )
-        cap = int(policy["premium_outstanding_cents"])
-        if amount > cap:
-            raise ValidationError(
-                f"payment exceeds the {cap} cents of premium owed",
-                code="overpayment",
-            )
-    else:
-        cap = int(policy["premium_refundable_cents"])
-        if amount > cap:
-            raise ValidationError(
-                f"refund exceeds the {cap} cents refundable",
-                code="over_refund",
-            )
     with mutate(conn):
+        policy = get_policy(conn, code)
+        amount = bounded_cents(amount_cents, "amount_cents", minimum=1, maximum=MAX_MONEY_CENTS)
+        paid = parse_date(paid_on, "paid_on")
+        if kind == "premium":
+            if policy["status"] == "declined":
+                raise StateError(
+                    f"{policy['code']} was declined; no premium is payable",
+                    code="bad_transition",
+                )
+            cap = int(policy["premium_outstanding_cents"])
+            if amount > cap:
+                raise ValidationError(
+                    f"payment exceeds the {cap} cents of premium owed",
+                    code="overpayment",
+                )
+        else:
+            cap = int(policy["premium_refundable_cents"])
+            if amount > cap:
+                raise ValidationError(
+                    f"refund exceeds the {cap} cents refundable",
+                    code="over_refund",
+                )
         cursor = conn.execute(
             "INSERT INTO insurance_premium_payments (policy_id, kind,"
             " amount_cents, paid_on, reference) VALUES (?, ?, ?, ?, ?)",
@@ -804,59 +804,59 @@ def endorse_policy(
     any remainder is refundable. The sum insured may not be cut below
     what open claims have already paid out and reserved.
     """
-    policy = get_policy(conn, code)
-    if policy["status"] != "active":
-        raise StateError(
-            f"{policy['code']} is {policy['status']}; only a live policy" " can be endorsed",
-            code="bad_transition",
-        )
-    effective = parse_date(effective_on, "effective_on")
-    starts = parse_date(str(policy["starts_on"]), "starts_on")
-    ends = parse_date(str(policy["ends_on"]), "ends_on")
-    if not starts <= effective <= ends:
-        raise ValidationError(
-            "an endorsement must take effect inside the policy period",
-            code="bad_range",
-        )
-    delta = bounded_int(
-        annual_premium_delta_cents,
-        "annual_premium_delta_cents",
-        minimum=-MAX_MONEY_CENTS,
-        maximum=MAX_MONEY_CENTS,
-    )
-    old_sum = int(policy["sum_insured_cents"])
-    old_excess = int(policy["excess_cents"])
-    new_sum = (
-        bounded_cents(
-            new_sum_insured_cents, "new_sum_insured_cents", minimum=1, maximum=MAX_MONEY_CENTS
-        )
-        if new_sum_insured_cents is not None
-        else old_sum
-    )
-    new_excess = (
-        bounded_cents(new_excess_cents, "new_excess_cents", maximum=MAX_MONEY_CENTS)
-        if new_excess_cents is not None
-        else old_excess
-    )
-    if new_excess > new_sum:
-        raise ValidationError("the excess cannot exceed the sum insured", code="bad_excess")
-    if delta == 0 and new_sum == old_sum and new_excess == old_excess:
-        raise ValidationError("the endorsement changes nothing", code="no_change")
-    committed = int(policy["claims_paid_cents"]) + int(policy["reserve_cents"])
-    if new_sum < committed:
-        raise ValidationError(
-            f"the sum insured cannot fall below the {committed} cents"
-            " already paid and reserved on claims",
-            code="sum_below_claims",
-        )
-    remaining_days = (ends - effective).days + 1
-    adjustment = _pro_rata(delta, remaining_days, _period_days(starts, ends))
-    new_premium = int(policy["premium_cents"]) + adjustment
-    if new_premium < 0:
-        raise ValidationError(
-            "the endorsement would take the premium below zero", code="bad_premium"
-        )
     with mutate(conn):
+        policy = get_policy(conn, code)
+        if policy["status"] != "active":
+            raise StateError(
+                f"{policy['code']} is {policy['status']}; only a live policy" " can be endorsed",
+                code="bad_transition",
+            )
+        effective = parse_date(effective_on, "effective_on")
+        starts = parse_date(str(policy["starts_on"]), "starts_on")
+        ends = parse_date(str(policy["ends_on"]), "ends_on")
+        if not starts <= effective <= ends:
+            raise ValidationError(
+                "an endorsement must take effect inside the policy period",
+                code="bad_range",
+            )
+        delta = bounded_int(
+            annual_premium_delta_cents,
+            "annual_premium_delta_cents",
+            minimum=-MAX_MONEY_CENTS,
+            maximum=MAX_MONEY_CENTS,
+        )
+        old_sum = int(policy["sum_insured_cents"])
+        old_excess = int(policy["excess_cents"])
+        new_sum = (
+            bounded_cents(
+                new_sum_insured_cents, "new_sum_insured_cents", minimum=1, maximum=MAX_MONEY_CENTS
+            )
+            if new_sum_insured_cents is not None
+            else old_sum
+        )
+        new_excess = (
+            bounded_cents(new_excess_cents, "new_excess_cents", maximum=MAX_MONEY_CENTS)
+            if new_excess_cents is not None
+            else old_excess
+        )
+        if new_excess > new_sum:
+            raise ValidationError("the excess cannot exceed the sum insured", code="bad_excess")
+        if delta == 0 and new_sum == old_sum and new_excess == old_excess:
+            raise ValidationError("the endorsement changes nothing", code="no_change")
+        committed = int(policy["claims_paid_cents"]) + int(policy["reserve_cents"])
+        if new_sum < committed:
+            raise ValidationError(
+                f"the sum insured cannot fall below the {committed} cents"
+                " already paid and reserved on claims",
+                code="sum_below_claims",
+            )
+        remaining_days = (ends - effective).days + 1
+        adjustment = _pro_rata(delta, remaining_days, _period_days(starts, ends))
+        new_premium = int(policy["premium_cents"]) + adjustment
+        if new_premium < 0:
+            raise ValidationError(
+                "the endorsement would take the premium below zero", code="bad_premium"
+            )
         cursor = conn.execute(
             "INSERT INTO insurance_endorsements (policy_id, effective_on,"
             " description, annual_premium_delta_cents, adjustment_cents,"
@@ -986,26 +986,28 @@ def cancel_policy(
     premium already paid becomes refundable; earned premium still
     unpaid stays payable.
     """
-    policy = get_policy(conn, code)
-    kind = _choice(kind, CANCELLATION_KINDS, "kind")
-    if policy["status"] != "active":
-        raise StateError(
-            f"{policy['code']} is {policy['status']}; only a live policy" " can be cancelled",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
-    starts = parse_date(str(policy["starts_on"]), "starts_on")
-    ends = parse_date(str(policy["ends_on"]), "ends_on")
-    if not starts <= day <= ends:
-        raise ValidationError(
-            "cancellation must take effect inside the policy period",
-            code="bad_range",
-        )
-    cooling_off = (
-        kind == "insured" and (day - starts).days < COOLING_OFF_DAYS and int(policy["claims"]) == 0
-    )
-    earned = 0 if cooling_off else _earned_premium(policy, day, short_rate=kind == "insured")
     with mutate(conn):
+        policy = get_policy(conn, code)
+        kind = _choice(kind, CANCELLATION_KINDS, "kind")
+        if policy["status"] != "active":
+            raise StateError(
+                f"{policy['code']} is {policy['status']}; only a live policy" " can be cancelled",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
+        starts = parse_date(str(policy["starts_on"]), "starts_on")
+        ends = parse_date(str(policy["ends_on"]), "ends_on")
+        if not starts <= day <= ends:
+            raise ValidationError(
+                "cancellation must take effect inside the policy period",
+                code="bad_range",
+            )
+        cooling_off = (
+            kind == "insured"
+            and (day - starts).days < COOLING_OFF_DAYS
+            and int(policy["claims"]) == 0
+        )
+        earned = 0 if cooling_off else _earned_premium(policy, day, short_rate=kind == "insured")
         conn.execute(
             "UPDATE insurance_policies SET status = 'cancelled', status_on = ?,"
             " status_note = ?, cancellation_kind = ?,"
@@ -1039,33 +1041,35 @@ def lapse_policy(
     or more after its due date; earned premium is straight pro-rata
     to the lapse date.
     """
-    policy = get_policy(conn, code)
-    if policy["status"] != "active":
-        raise StateError(
-            f"{policy['code']} is {policy['status']}; only a live policy can lapse",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
-    starts = parse_date(str(policy["starts_on"]), "starts_on")
-    ends = parse_date(str(policy["ends_on"]), "ends_on")
-    if not starts < day <= ends:
-        raise ValidationError("lapse must take effect inside the policy period", code="bad_range")
-    grace_cutoff = (day - timedelta(days=LAPSE_GRACE_DAYS)).isoformat()
-    overdue = [
-        row
-        for row in _instalment_rows(conn, int(policy["id"]))
-        if row["status"] == "scheduled"
-        and int(row["outstanding_cents"]) > 0
-        and str(row["due_on"]) <= grace_cutoff
-    ]
-    if not overdue:
-        raise StateError(
-            f"{policy['code']} has no instalment {LAPSE_GRACE_DAYS} days"
-            " or more overdue; it cannot lapse yet",
-            code="not_overdue",
-        )
-    earned = _earned_premium(policy, day, short_rate=False)
     with mutate(conn):
+        policy = get_policy(conn, code)
+        if policy["status"] != "active":
+            raise StateError(
+                f"{policy['code']} is {policy['status']}; only a live policy can lapse",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
+        starts = parse_date(str(policy["starts_on"]), "starts_on")
+        ends = parse_date(str(policy["ends_on"]), "ends_on")
+        if not starts < day <= ends:
+            raise ValidationError(
+                "lapse must take effect inside the policy period", code="bad_range"
+            )
+        grace_cutoff = (day - timedelta(days=LAPSE_GRACE_DAYS)).isoformat()
+        overdue = [
+            row
+            for row in _instalment_rows(conn, int(policy["id"]))
+            if row["status"] == "scheduled"
+            and int(row["outstanding_cents"]) > 0
+            and str(row["due_on"]) <= grace_cutoff
+        ]
+        if not overdue:
+            raise StateError(
+                f"{policy['code']} has no instalment {LAPSE_GRACE_DAYS} days"
+                " or more overdue; it cannot lapse yet",
+                code="not_overdue",
+            )
+        earned = _earned_premium(policy, day, short_rate=False)
         conn.execute(
             "UPDATE insurance_policies SET status = 'lapsed', status_on = ?,"
             " status_note = ?, earned_premium_cents = ? WHERE id = ?",
@@ -1090,19 +1094,19 @@ def lapse_policy(
 
 def expire_policy(conn: sqlite3.Connection, actor: str, code: str, *, on: str) -> dict[str, Any]:
     """Mark a live policy expired once its period has run out."""
-    policy = get_policy(conn, code)
-    if policy["status"] != "active":
-        raise StateError(
-            f"{policy['code']} is {policy['status']}; only a live policy can expire",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
-    if day.isoformat() <= policy["ends_on"]:
-        raise ValidationError(
-            f"{policy['code']} runs to {policy['ends_on']}; it has not expired",
-            code="bad_range",
-        )
     with mutate(conn):
+        policy = get_policy(conn, code)
+        if policy["status"] != "active":
+            raise StateError(
+                f"{policy['code']} is {policy['status']}; only a live policy can expire",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
+        if day.isoformat() <= policy["ends_on"]:
+            raise ValidationError(
+                f"{policy['code']} runs to {policy['ends_on']}; it has not expired",
+                code="bad_range",
+            )
         conn.execute(
             "UPDATE insurance_policies SET status = 'expired', status_on = ?" " WHERE id = ?",
             (day.isoformat(), policy["id"]),
@@ -1262,38 +1266,40 @@ def notify_claim(
     flagged late. The policy excess is snapshotted onto the claim, so
     a later endorsement does not move it.
     """
-    policy = get_policy(conn, policy_code)
-    claim_code = clean_code(code, "claim code")
-    incident = parse_date(incident_on, "incident_on")
-    notified = parse_date(notified_on, "notified_on")
-    if notified < incident:
-        raise ValidationError("a claim cannot be notified before the incident", code="bad_range")
-    if not _in_force(policy, incident):
-        raise StateError(
-            f"{policy['code']} was not in force on {incident.isoformat()};"
-            " the incident is not covered",
-            code="not_covered",
-        )
-    if venue_code is not None:
-        venue = venues.get_venue(conn, venue_code)
-        if policy["venue_id"] is not None and int(venue["id"]) != int(policy["venue_id"]):
-            raise ValidationError(
-                f"{policy['code']} covers {policy['venue_code']}," f" not {venue['code']}",
-                code="venue_mismatch",
-            )
-        claim_venue_id: int | None = int(venue["id"])
-    else:
-        claim_venue_id = int(policy["venue_id"]) if policy["venue_id"] is not None else None
-    deadline = incident + timedelta(days=int(policy["notification_days"]))
-    late = notified > deadline
-    reason = clean_text(late_reason, "late_reason", max_length=500, allow_empty=True)
-    if late and not reason:
-        raise ValidationError(
-            f"notification was due by {deadline.isoformat()};" " a late_reason is required",
-            code="late_notification",
-        )
-    estimated = bounded_cents(estimated_cents, "estimated_cents", maximum=MAX_MONEY_CENTS)
     with mutate(conn):
+        policy = get_policy(conn, policy_code)
+        claim_code = clean_code(code, "claim code")
+        incident = parse_date(incident_on, "incident_on")
+        notified = parse_date(notified_on, "notified_on")
+        if notified < incident:
+            raise ValidationError(
+                "a claim cannot be notified before the incident", code="bad_range"
+            )
+        if not _in_force(policy, incident):
+            raise StateError(
+                f"{policy['code']} was not in force on {incident.isoformat()};"
+                " the incident is not covered",
+                code="not_covered",
+            )
+        if venue_code is not None:
+            venue = venues.get_venue(conn, venue_code)
+            if policy["venue_id"] is not None and int(venue["id"]) != int(policy["venue_id"]):
+                raise ValidationError(
+                    f"{policy['code']} covers {policy['venue_code']}," f" not {venue['code']}",
+                    code="venue_mismatch",
+                )
+            claim_venue_id: int | None = int(venue["id"])
+        else:
+            claim_venue_id = int(policy["venue_id"]) if policy["venue_id"] is not None else None
+        deadline = incident + timedelta(days=int(policy["notification_days"]))
+        late = notified > deadline
+        reason = clean_text(late_reason, "late_reason", max_length=500, allow_empty=True)
+        if late and not reason:
+            raise ValidationError(
+                f"notification was due by {deadline.isoformat()};" " a late_reason is required",
+                code="late_notification",
+            )
+        estimated = bounded_cents(estimated_cents, "estimated_cents", maximum=MAX_MONEY_CENTS)
         if conn.execute("SELECT id FROM insurance_claims WHERE code = ?", (claim_code,)).fetchone():
             raise ConflictError(f"claim {claim_code} already exists", code="claim_exists")
         cursor = conn.execute(
@@ -1384,15 +1390,15 @@ def _set_claim_status(
     action: str,
     close: bool = False,
 ) -> dict[str, Any]:
-    claim = get_claim(conn, code)
-    if claim["status"] not in allowed_from:
-        raise StateError(
-            f"{claim['code']} is {claim['status']}; it cannot become {status}",
-            code="bad_transition",
-        )
-    day = _claim_day(claim, on)
-    note_text = clean_text(note, "note", max_length=1000, allow_empty=not close)
     with mutate(conn):
+        claim = get_claim(conn, code)
+        if claim["status"] not in allowed_from:
+            raise StateError(
+                f"{claim['code']} is {claim['status']}; it cannot become {status}",
+                code="bad_transition",
+            )
+        day = _claim_day(claim, on)
+        note_text = clean_text(note, "note", max_length=1000, allow_empty=not close)
         if close and int(claim["reserve_cents"]) > 0:
             conn.execute(
                 "INSERT INTO insurance_claim_reserves (claim_id, kind,"
@@ -1549,31 +1555,31 @@ def set_reserve(
     Setting the reserve moves an investigating or reopened claim to
     ``reserved``; every movement is ledgered with its reason.
     """
-    claim = get_claim(conn, code)
-    if claim["status"] not in ("investigating", "reserved", "reopened"):
-        raise StateError(
-            f"{claim['code']} is {claim['status']}; investigate it before" " reserving",
-            code="bad_transition",
-        )
-    day = _claim_day(claim, on)
-    reserve = bounded_cents(reserve_cents, "reserve_cents", maximum=MAX_MONEY_CENTS)
-    policy = _policy_view(conn, int(claim["policy_id"]))
-    ceiling = (
-        int(policy["sum_insured_cents"])
-        + int(claim["excess_cents"])
-        - int(claim["settlement_paid_cents"])
-        - int(claim["excess_applied_cents"])
-    )
-    if reserve > ceiling:
-        raise ValidationError(
-            f"the reserve cannot exceed {ceiling} cents: the sum insured"
-            " plus excess, less settlement already paid",
-            code="reserve_over_limit",
-        )
-    delta = reserve - int(claim["reserve_cents"])
-    if delta == 0:
-        raise ValidationError("the reserve is already at that figure", code="no_change")
     with mutate(conn):
+        claim = get_claim(conn, code)
+        if claim["status"] not in ("investigating", "reserved", "reopened"):
+            raise StateError(
+                f"{claim['code']} is {claim['status']}; investigate it before" " reserving",
+                code="bad_transition",
+            )
+        day = _claim_day(claim, on)
+        reserve = bounded_cents(reserve_cents, "reserve_cents", maximum=MAX_MONEY_CENTS)
+        policy = _policy_view(conn, int(claim["policy_id"]))
+        ceiling = (
+            int(policy["sum_insured_cents"])
+            + int(claim["excess_cents"])
+            - int(claim["settlement_paid_cents"])
+            - int(claim["excess_applied_cents"])
+        )
+        if reserve > ceiling:
+            raise ValidationError(
+                f"the reserve cannot exceed {ceiling} cents: the sum insured"
+                " plus excess, less settlement already paid",
+                code="reserve_over_limit",
+            )
+        delta = reserve - int(claim["reserve_cents"])
+        if delta == 0:
+            raise ValidationError("the reserve is already at that figure", code="no_change")
         conn.execute(
             "INSERT INTO insurance_claim_reserves (claim_id, kind,"
             " delta_cents, reserve_after_cents, moved_on, reason)"
@@ -1627,47 +1633,47 @@ def _claim_payment(
     party: str,
     reference: str,
 ) -> dict[str, Any]:
-    claim = get_claim(conn, code)
-    amount = bounded_cents(amount_cents, "amount_cents", minimum=1, maximum=MAX_MONEY_CENTS)
-    paid = parse_date(paid_on, "paid_on")
-    if paid.isoformat() < claim["incident_on"]:
-        raise ValidationError("claim money cannot move before the incident", code="bad_range")
-    excess_absorbed = 0
-    if kind == "settlement":
-        if claim["status"] != "reserved":
-            raise StateError(
-                f"{claim['code']} is {claim['status']}; settlement needs"
-                " a reserve to pay against",
-                code="bad_transition",
-            )
-        excess_remaining = int(claim["excess_remaining_cents"])
-        cap = int(claim["reserve_cents"]) - excess_remaining
-        if amount > cap:
-            raise ValidationError(
-                f"settlement exceeds the {cap} cents payable: the reserve"
-                " less excess still to absorb",
-                code="overpayment",
-            )
-        excess_absorbed = excess_remaining
-    elif kind == "costs":
-        if claim["status"] not in ("investigating", "reserved", "reopened"):
-            raise StateError(
-                f"{claim['code']} is {claim['status']}; no costs are payable",
-                code="bad_transition",
-            )
-    else:  # recovery
-        if claim["status"] not in ("investigating", "reserved", "settled", "reopened"):
-            raise StateError(
-                f"{claim['code']} is {claim['status']}; no recovery is due",
-                code="bad_transition",
-            )
-        cap = int(claim["paid_cents"]) - int(claim["recovery_cents"])
-        if amount > cap:
-            raise ValidationError(
-                f"recovery exceeds the {cap} cents paid out and not yet" " recovered",
-                code="over_recovery",
-            )
     with mutate(conn):
+        claim = get_claim(conn, code)
+        amount = bounded_cents(amount_cents, "amount_cents", minimum=1, maximum=MAX_MONEY_CENTS)
+        paid = parse_date(paid_on, "paid_on")
+        if paid.isoformat() < claim["incident_on"]:
+            raise ValidationError("claim money cannot move before the incident", code="bad_range")
+        excess_absorbed = 0
+        if kind == "settlement":
+            if claim["status"] != "reserved":
+                raise StateError(
+                    f"{claim['code']} is {claim['status']}; settlement needs"
+                    " a reserve to pay against",
+                    code="bad_transition",
+                )
+            excess_remaining = int(claim["excess_remaining_cents"])
+            cap = int(claim["reserve_cents"]) - excess_remaining
+            if amount > cap:
+                raise ValidationError(
+                    f"settlement exceeds the {cap} cents payable: the reserve"
+                    " less excess still to absorb",
+                    code="overpayment",
+                )
+            excess_absorbed = excess_remaining
+        elif kind == "costs":
+            if claim["status"] not in ("investigating", "reserved", "reopened"):
+                raise StateError(
+                    f"{claim['code']} is {claim['status']}; no costs are payable",
+                    code="bad_transition",
+                )
+        else:  # recovery
+            if claim["status"] not in ("investigating", "reserved", "settled", "reopened"):
+                raise StateError(
+                    f"{claim['code']} is {claim['status']}; no recovery is due",
+                    code="bad_transition",
+                )
+            cap = int(claim["paid_cents"]) - int(claim["recovery_cents"])
+            if amount > cap:
+                raise ValidationError(
+                    f"recovery exceeds the {cap} cents paid out and not yet" " recovered",
+                    code="over_recovery",
+                )
         cursor = conn.execute(
             "INSERT INTO insurance_claim_payments (claim_id, kind,"
             " amount_cents, paid_on, party, reference)"

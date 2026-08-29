@@ -134,17 +134,17 @@ def add_asset(
     """Register a maintainable asset; next due derives from last service."""
     _choice(category, CATEGORIES, "category")
     _choice(criticality, CRITICALITIES, "criticality")
-    venue = venues.get_venue(conn, venue_code)
-    asset_code = clean_code(code, "asset code")
-    bounded_int(service_interval_days, "service interval", minimum=1, maximum=3650)
-    bounded_int(replacement_cents, "replacement", minimum=0, maximum=MAX_CENTS)
-    installed = parse_date(installed_on, "installed_on") if installed_on else None
-    last = parse_date(last_serviced_on, "last_serviced_on") if last_serviced_on else None
-    if installed and last and last < installed:
-        raise ValidationError("last serviced before it was installed", code="bad_dates")
-    anchor = last or installed
-    next_due = anchor + timedelta(days=service_interval_days) if anchor else None
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
+        asset_code = clean_code(code, "asset code")
+        bounded_int(service_interval_days, "service interval", minimum=1, maximum=3650)
+        bounded_int(replacement_cents, "replacement", minimum=0, maximum=MAX_CENTS)
+        installed = parse_date(installed_on, "installed_on") if installed_on else None
+        last = parse_date(last_serviced_on, "last_serviced_on") if last_serviced_on else None
+        if installed and last and last < installed:
+            raise ValidationError("last serviced before it was installed", code="bad_dates")
+        anchor = last or installed
+        next_due = anchor + timedelta(days=service_interval_days) if anchor else None
         clash = conn.execute(
             "SELECT id FROM maintenance_assets WHERE venue_id = ? AND code = ?",
             (int(venue["id"]), asset_code),
@@ -190,8 +190,8 @@ def set_asset_status(
 ) -> dict[str, Any]:
     """Retire or reactivate an asset; retired assets leave the due list."""
     _choice(status, ASSET_STATUSES, "status")
-    asset = get_asset(conn, venue_code, code)
     with mutate(conn):
+        asset = get_asset(conn, venue_code, code)
         conn.execute(
             "UPDATE maintenance_assets SET status = ? WHERE id = ?",
             (status, int(asset["id"])),
@@ -286,16 +286,16 @@ def add_contract(
 ) -> dict[str, Any]:
     """Add a term contract covering one category at a venue."""
     _choice(category, CATEGORIES, "category")
-    venue = venues.get_venue(conn, venue_code)
-    contract_code = clean_code(code, "contract code")
-    bounded_int(annual_cents, "annual cost", minimum=0, maximum=MAX_CENTS)
-    bounded_int(visits_included, "visits included", minimum=0, maximum=10_000)
-    bounded_int(response_hours, "response hours", minimum=0, maximum=24 * 30)
-    start = parse_date(starts_on, "starts_on")
-    end = parse_date(ends_on, "ends_on")
-    if end < start:
-        raise ValidationError("ends_on is before starts_on", code="bad_range")
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
+        contract_code = clean_code(code, "contract code")
+        bounded_int(annual_cents, "annual cost", minimum=0, maximum=MAX_CENTS)
+        bounded_int(visits_included, "visits included", minimum=0, maximum=10_000)
+        bounded_int(response_hours, "response hours", minimum=0, maximum=24 * 30)
+        start = parse_date(starts_on, "starts_on")
+        end = parse_date(ends_on, "ends_on")
+        if end < start:
+            raise ValidationError("ends_on is before starts_on", code="bad_range")
         clash = conn.execute(
             "SELECT id FROM maintenance_contracts WHERE venue_id = ? AND code = ?",
             (int(venue["id"]), contract_code),
@@ -338,8 +338,8 @@ def set_contract_status(
 ) -> dict[str, Any]:
     """End or reactivate a maintenance contract."""
     _choice(status, CONTRACT_STATUSES, "status")
-    contract = get_contract(conn, venue_code, code)
     with mutate(conn):
+        contract = get_contract(conn, venue_code, code)
         conn.execute(
             "UPDATE maintenance_contracts SET status = ? WHERE id = ?",
             (status, int(contract["id"])),
@@ -447,13 +447,13 @@ def record_service(
     """Record a service visit against an asset."""
     _choice(result, SERVICE_RESULTS, "result")
     bounded_int(cost_cents, "cost", minimum=0, maximum=MAX_CENTS)
-    asset = get_asset(conn, venue_code, code)
-    if asset["status"] != "active":
-        raise StateError(f"asset {asset['code']} is retired", code="asset_retired")
-    day = parse_date(serviced_on, "serviced_on")
-    if asset["installed_on"] and day.isoformat() < str(asset["installed_on"]):
-        raise ValidationError("serviced before it was installed", code="bad_dates")
     with mutate(conn):
+        asset = get_asset(conn, venue_code, code)
+        if asset["status"] != "active":
+            raise StateError(f"asset {asset['code']} is retired", code="asset_retired")
+        day = parse_date(serviced_on, "serviced_on")
+        if asset["installed_on"] and day.isoformat() < str(asset["installed_on"]):
+            raise ValidationError("serviced before it was installed", code="bad_dates")
         record = _record_service(
             conn,
             asset,
@@ -545,17 +545,17 @@ def add_work_order(
     """Raise a work order, optionally against an asset."""
     _choice(kind, WORK_ORDER_KINDS, "kind")
     _choice(priority, PRIORITIES, "priority")
-    venue = venues.get_venue(conn, venue_code)
-    bounded_int(estimated_cents, "estimate", minimum=0, maximum=MAX_CENTS)
-    reported = parse_date(reported_on, "reported_on")
-    scheduled = parse_date(scheduled_on, "scheduled_on") if scheduled_on else None
-    if scheduled and scheduled < reported:
-        raise ValidationError("scheduled before it was reported", code="bad_dates")
-    asset = get_asset(conn, venue_code, asset_code) if asset_code else None
-    if kind in ("planned", "inspection") and asset is None:
-        raise ValidationError(f"a {kind} work order needs an asset", code="asset_required")
-    status = "scheduled" if scheduled else "open"
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
+        bounded_int(estimated_cents, "estimate", minimum=0, maximum=MAX_CENTS)
+        reported = parse_date(reported_on, "reported_on")
+        scheduled = parse_date(scheduled_on, "scheduled_on") if scheduled_on else None
+        if scheduled and scheduled < reported:
+            raise ValidationError("scheduled before it was reported", code="bad_dates")
+        asset = get_asset(conn, venue_code, asset_code) if asset_code else None
+        if kind in ("planned", "inspection") and asset is None:
+            raise ValidationError(f"a {kind} work order needs an asset", code="asset_required")
+        status = "scheduled" if scheduled else "open"
         cursor = conn.execute(
             "INSERT INTO work_orders (venue_id, asset_id, title, kind,"
             " priority, status, reported_on, scheduled_on, contractor,"
@@ -612,26 +612,28 @@ def set_work_order_status(
     """
     _choice(status, WORK_ORDER_STATUSES, "status")
     _choice(service_result, SERVICE_RESULTS, "service result")
-    order = _work_order_view(conn, work_order_id)
-    current = str(order["status"])
-    if status not in TRANSITIONS[current]:
-        raise StateError(f"work order cannot go from {current} to {status}", code="bad_transition")
-    day = parse_date(on, "on") if on else None
-    scheduled = parse_date(scheduled_on, "scheduled_on") if scheduled_on else None
-    if scheduled and scheduled.isoformat() < str(order["reported_on"]):
-        raise ValidationError("scheduled before it was reported", code="bad_dates")
-    if status == "scheduled" and scheduled is None and not order["scheduled_on"]:
-        raise ValidationError("scheduling needs a date", code="date_required")
-    if status == "completed" and day is None:
-        raise ValidationError("completing needs a completion date", code="date_required")
-    if day and day.isoformat() < str(order["reported_on"]):
-        raise ValidationError("completion is before the report date", code="bad_dates")
-    if actual_cents is not None:
-        bounded_int(actual_cents, "actual cost", minimum=0, maximum=MAX_CENTS)
-    if downtime_minutes is not None:
-        bounded_int(downtime_minutes, "downtime", minimum=0, maximum=60 * 24 * 30)
-    service: dict[str, Any] | None = None
     with mutate(conn):
+        order = _work_order_view(conn, work_order_id)
+        current = str(order["status"])
+        if status not in TRANSITIONS[current]:
+            raise StateError(
+                f"work order cannot go from {current} to {status}", code="bad_transition"
+            )
+        day = parse_date(on, "on") if on else None
+        scheduled = parse_date(scheduled_on, "scheduled_on") if scheduled_on else None
+        if scheduled and scheduled.isoformat() < str(order["reported_on"]):
+            raise ValidationError("scheduled before it was reported", code="bad_dates")
+        if status == "scheduled" and scheduled is None and not order["scheduled_on"]:
+            raise ValidationError("scheduling needs a date", code="date_required")
+        if status == "completed" and day is None:
+            raise ValidationError("completing needs a completion date", code="date_required")
+        if day and day.isoformat() < str(order["reported_on"]):
+            raise ValidationError("completion is before the report date", code="bad_dates")
+        if actual_cents is not None:
+            bounded_int(actual_cents, "actual cost", minimum=0, maximum=MAX_CENTS)
+        if downtime_minutes is not None:
+            bounded_int(downtime_minutes, "downtime", minimum=0, maximum=60 * 24 * 30)
+        service: dict[str, Any] | None = None
         updates: dict[str, Any] = {"status": status}
         if scheduled:
             updates["scheduled_on"] = scheduled.isoformat()

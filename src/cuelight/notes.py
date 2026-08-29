@@ -126,14 +126,14 @@ def add_session(
     summary: str = "",
 ) -> dict[str, Any]:
     """Open a notes session for a production."""
-    production = productions.get_production(conn, production_code)
-    session_code = clean_code(code, "session code")
-    _choice(kind, SESSION_KINDS, "kind")
-    held = parse_date(held_on, "held_on")
-    led_by_id: int | None = None
-    if led_by:
-        led_by_id = int(people.get_person(conn, led_by)["id"])
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        session_code = clean_code(code, "session code")
+        _choice(kind, SESSION_KINDS, "kind")
+        held = parse_date(held_on, "held_on")
+        led_by_id: int | None = None
+        if led_by:
+            led_by_id = int(people.get_person(conn, led_by)["id"])
         if performance_id is not None:
             perf = conn.execute(
                 "SELECT production_id FROM performances WHERE id = ?", (performance_id,)
@@ -204,13 +204,13 @@ def set_session_status(
 ) -> dict[str, Any]:
     """Issue or close a session; closing refuses unresolved serious notes."""
     _choice(status, SESSION_STATUSES, "status")
-    session = _session_row(conn, production_code, code)
-    if status not in SESSION_TRANSITIONS[str(session["status"])]:
-        raise StateError(
-            f"session {code} cannot move {session['status']} -> {status}",
-            code="bad_session_transition",
-        )
     with mutate(conn):
+        session = _session_row(conn, production_code, code)
+        if status not in SESSION_TRANSITIONS[str(session["status"])]:
+            raise StateError(
+                f"session {code} cannot move {session['status']} -> {status}",
+                code="bad_session_transition",
+            )
         if status == "issued" and _note_counts(conn, int(session["id"]))["total"] == 0:
             raise StateError("cannot issue a session with no notes", code="session_empty")
         if status == "closed":
@@ -266,24 +266,26 @@ def add_note(
     _choice(department, DEPARTMENTS, "department")
     _choice(severity, SEVERITIES, "severity")
     body = clean_text(text, "text", max_length=1000)
-    session = _session_row(conn, production_code, session_code)
-    if session["status"] == "closed":
-        raise StateError("session is closed; notes are locked", code="session_closed")
-    if (act_number is None) != (scene_number is None):
-        raise ValidationError(
-            "act_number and scene_number must be given together", code="scene_reference"
-        )
-    assignee_id: int | None = None
-    if assignee:
-        assignee_id = int(people.get_person(conn, assignee)["id"])
-    held = date.fromisoformat(str(session["held_on"]))
-    if due_on:
-        due = parse_date(due_on, "due_on")
-        if due < held:
-            raise ValidationError("due_on is before the session date", code="due_before_session")
-    else:
-        due = held + timedelta(days=DEFAULT_DUE_DAYS[severity])
     with mutate(conn):
+        session = _session_row(conn, production_code, session_code)
+        if session["status"] == "closed":
+            raise StateError("session is closed; notes are locked", code="session_closed")
+        if (act_number is None) != (scene_number is None):
+            raise ValidationError(
+                "act_number and scene_number must be given together", code="scene_reference"
+            )
+        assignee_id: int | None = None
+        if assignee:
+            assignee_id = int(people.get_person(conn, assignee)["id"])
+        held = date.fromisoformat(str(session["held_on"]))
+        if due_on:
+            due = parse_date(due_on, "due_on")
+            if due < held:
+                raise ValidationError(
+                    "due_on is before the session date", code="due_before_session"
+                )
+        else:
+            due = held + timedelta(days=DEFAULT_DUE_DAYS[severity])
         scene_id: int | None = None
         if act_number is not None and scene_number is not None:
             bounded_int(act_number, "act_number", minimum=1, maximum=20)
@@ -414,37 +416,37 @@ def set_note_status(
     """Advance a note through its state machine, stamping who and when."""
     _choice(status, NOTE_STATUSES, "status")
     when = parse_date(on, "on")
-    note = get_note(conn, production_code, session_code, number)
-    if status not in NOTE_TRANSITIONS[str(note["status"])]:
-        raise StateError(
-            f"note {number} cannot move {note['status']} -> {status}",
-            code="bad_note_transition",
-        )
-    if status == "wont_fix" and not resolution.strip():
-        raise ValidationError("wont_fix requires a resolution reason", code="reason_required")
-    if status == "verified" and note["actioned_by"] == actor:
-        raise StateError(
-            "the person who actioned a note cannot verify their own fix",
-            code="self_verification",
-        )
-    stamp_columns = {
-        "acknowledged": ("acknowledged_by", "acknowledged_on"),
-        "actioned": ("actioned_by", "actioned_on"),
-        "verified": ("verified_by", "verified_on"),
-        "wont_fix": ("verified_by", "verified_on"),
-    }
-    by_column, on_column = stamp_columns[status]
-    records.require_identifier(
-        by_column,
-        frozenset({"acknowledged_by", "actioned_by", "verified_by"}),
-        "column",
-    )
-    records.require_identifier(
-        on_column,
-        frozenset({"acknowledged_on", "actioned_on", "verified_on"}),
-        "column",
-    )
     with mutate(conn):
+        note = get_note(conn, production_code, session_code, number)
+        if status not in NOTE_TRANSITIONS[str(note["status"])]:
+            raise StateError(
+                f"note {number} cannot move {note['status']} -> {status}",
+                code="bad_note_transition",
+            )
+        if status == "wont_fix" and not resolution.strip():
+            raise ValidationError("wont_fix requires a resolution reason", code="reason_required")
+        if status == "verified" and note["actioned_by"] == actor:
+            raise StateError(
+                "the person who actioned a note cannot verify their own fix",
+                code="self_verification",
+            )
+        stamp_columns = {
+            "acknowledged": ("acknowledged_by", "acknowledged_on"),
+            "actioned": ("actioned_by", "actioned_on"),
+            "verified": ("verified_by", "verified_on"),
+            "wont_fix": ("verified_by", "verified_on"),
+        }
+        by_column, on_column = stamp_columns[status]
+        records.require_identifier(
+            by_column,
+            frozenset({"acknowledged_by", "actioned_by", "verified_by"}),
+            "column",
+        )
+        records.require_identifier(
+            on_column,
+            frozenset({"acknowledged_on", "actioned_on", "verified_on"}),
+            "column",
+        )
         conn.execute(
             f"UPDATE production_notes SET status = ?, {by_column} = ?, {on_column} = ?,"
             " resolution = CASE WHEN ? != '' THEN ? ELSE resolution END WHERE id = ?",
@@ -477,11 +479,11 @@ def assign_note(
     assignee: str,
 ) -> dict[str, Any]:
     """(Re)assign an unresolved note to a person."""
-    note = get_note(conn, production_code, session_code, number)
-    if note["status"] in RESOLVED:
-        raise StateError("resolved notes cannot be reassigned", code="note_resolved")
-    person = people.get_person(conn, assignee)
     with mutate(conn):
+        note = get_note(conn, production_code, session_code, number)
+        if note["status"] in RESOLVED:
+            raise StateError("resolved notes cannot be reassigned", code="note_resolved")
+        person = people.get_person(conn, assignee)
         conn.execute(
             "UPDATE production_notes SET assignee_id = ? WHERE id = ?",
             (person["id"], note["id"]),

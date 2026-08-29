@@ -425,11 +425,11 @@ def add_scene(
     scene_code = clean_code(code, "scene code")
     choice(kind, SCENE_KINDS, "kind")
     choice(nudity_level, NUDITY_LEVELS, "nudity_level")
-    production = _live_production(conn, production_code)
-    coordinator_id: int | None = None
-    if coordinator_code is not None:
-        coordinator_id = int(active_person(conn, coordinator_code, "coordinator")["id"])
     with mutate(conn):
+        production = _live_production(conn, production_code)
+        coordinator_id: int | None = None
+        if coordinator_code is not None:
+            coordinator_id = int(active_person(conn, coordinator_code, "coordinator")["id"])
         if conn.execute("SELECT id FROM intimacy_scenes WHERE code = ?", (scene_code,)).fetchone():
             raise ConflictError(
                 f"intimacy scene {scene_code} already exists",
@@ -519,14 +519,14 @@ def set_coordinator(
 ) -> dict[str, Any]:
     """Assign (or replace) a scene's coordinator; never a participant."""
     actor = require_actor(actor)
-    scene = _scene_record(conn, scene_code)
-    _ensure_scene_editable(scene, "coordinator changes")
-    coordinator = active_person(conn, coordinator_code, "coordinator")
-    if scene["coordinator_person_id"] == coordinator["id"]:
-        raise StateError(
-            f"{coordinator['code']} already coordinates {scene['code']}", code="no_change"
-        )
     with mutate(conn):
+        scene = _scene_record(conn, scene_code)
+        _ensure_scene_editable(scene, "coordinator changes")
+        coordinator = active_person(conn, coordinator_code, "coordinator")
+        if scene["coordinator_person_id"] == coordinator["id"]:
+            raise StateError(
+                f"{coordinator['code']} already coordinates {scene['code']}", code="no_change"
+            )
         clash = conn.execute(
             "SELECT id FROM intimacy_participants WHERE scene_id = ? AND person_id = ?",
             (scene["id"], coordinator["id"]),
@@ -554,23 +554,23 @@ def set_coordinator(
 def assess_scene(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Assess a draft scene; needs a coordinator and a participant."""
     actor = require_actor(actor)
-    scene = _scene_record(conn, code)
-    if scene["status"] != "draft":
-        raise StateError(
-            f"scene {scene['code']} is {scene['status']} and cannot be assessed",
-            code="bad_intimacy_transition",
-        )
-    if scene["coordinator_person_id"] is None:
-        raise StateError(
-            f"scene {scene['code']} has no coordinator assigned",
-            code="intimacy_no_coordinator",
-        )
-    if not _participants(conn, int(scene["id"])):
-        raise StateError(
-            f"scene {scene['code']} has no participants to assess",
-            code="intimacy_no_participants",
-        )
     with mutate(conn):
+        scene = _scene_record(conn, code)
+        if scene["status"] != "draft":
+            raise StateError(
+                f"scene {scene['code']} is {scene['status']} and cannot be assessed",
+                code="bad_intimacy_transition",
+            )
+        if scene["coordinator_person_id"] is None:
+            raise StateError(
+                f"scene {scene['code']} has no coordinator assigned",
+                code="intimacy_no_coordinator",
+            )
+        if not _participants(conn, int(scene["id"])):
+            raise StateError(
+                f"scene {scene['code']} has no participants to assess",
+                code="intimacy_no_participants",
+            )
         conn.execute("UPDATE intimacy_scenes SET status = 'assessed' WHERE id = ?", (scene["id"],))
         audit.record(
             conn,
@@ -597,19 +597,19 @@ def _sequence_problem(steps: list[dict[str, Any]]) -> str | None:
 def choreograph_scene(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Mark an assessed scene choreographed; steps must be contiguous."""
     actor = require_actor(actor)
-    scene = _scene_record(conn, code)
-    if scene["status"] != "assessed":
-        raise StateError(
-            f"scene {scene['code']} is {scene['status']} and cannot be choreographed",
-            code="bad_intimacy_transition",
-        )
-    problem = _sequence_problem(_steps(conn, int(scene["id"])))
-    if problem is not None:
-        raise StateError(
-            f"scene {scene['code']} cannot be choreographed: {problem}",
-            code="intimacy_steps_incomplete",
-        )
     with mutate(conn):
+        scene = _scene_record(conn, code)
+        if scene["status"] != "assessed":
+            raise StateError(
+                f"scene {scene['code']} is {scene['status']} and cannot be choreographed",
+                code="bad_intimacy_transition",
+            )
+        problem = _sequence_problem(_steps(conn, int(scene["id"])))
+        if problem is not None:
+            raise StateError(
+                f"scene {scene['code']} cannot be choreographed: {problem}",
+                code="intimacy_steps_incomplete",
+            )
         conn.execute(
             "UPDATE intimacy_scenes SET status = 'choreographed' WHERE id = ?",
             (scene["id"],),
@@ -630,21 +630,21 @@ def approve_scene(
 ) -> dict[str, Any]:
     """Approve a choreographed scene through the readiness gate."""
     actor = require_actor(actor)
-    scene = _scene_record(conn, code)
-    if scene["status"] != "choreographed":
-        raise StateError(
-            f"scene {scene['code']} is {scene['status']} and cannot be approved",
-            code="bad_intimacy_transition",
-        )
-    day = parse_date(as_of, "as_of") if as_of else date.today()
-    gate = _readiness(conn, scene, day)
-    if gate["blockers"]:
-        raise StateError(
-            f"scene {scene['code']} is not ready to approve: "
-            + "; ".join(str(blocker) for blocker in gate["blockers"]),
-            code="intimacy_not_ready",
-        )
     with mutate(conn):
+        scene = _scene_record(conn, code)
+        if scene["status"] != "choreographed":
+            raise StateError(
+                f"scene {scene['code']} is {scene['status']} and cannot be approved",
+                code="bad_intimacy_transition",
+            )
+        day = parse_date(as_of, "as_of") if as_of else date.today()
+        gate = _readiness(conn, scene, day)
+        if gate["blockers"]:
+            raise StateError(
+                f"scene {scene['code']} is not ready to approve: "
+                + "; ".join(str(blocker) for blocker in gate["blockers"]),
+                code="intimacy_not_ready",
+            )
         conn.execute(
             "UPDATE intimacy_scenes SET status = 'approved', approved_by = ? WHERE id = ?",
             (actor, scene["id"]),
@@ -663,10 +663,10 @@ def approve_scene(
 def retire_scene(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Retire a scene from any live state."""
     actor = require_actor(actor)
-    scene = _scene_record(conn, code)
-    if scene["status"] == "retired":
-        raise StateError(f"scene {scene['code']} is already retired", code="no_change")
     with mutate(conn):
+        scene = _scene_record(conn, code)
+        if scene["status"] == "retired":
+            raise StateError(f"scene {scene['code']} is already retired", code="no_change")
         conn.execute("UPDATE intimacy_scenes SET status = 'retired' WHERE id = ?", (scene["id"],))
         audit.record(
             conn,
@@ -697,29 +697,29 @@ def add_participant(
     """Name one participant of a scene, consent still pending."""
     actor = require_actor(actor)
     bounded_int(consent_valid_days, "consent_valid_days", minimum=1, maximum=730)
-    scene = _scene_record(conn, scene_code)
-    _ensure_scene_editable(scene, "participant edits")
-    person = active_person(conn, person_code, "participant")
-    if scene["coordinator_person_id"] == person["id"]:
-        raise StateError(
-            f"coordinator {person['code']} cannot participate in {scene['code']}",
-            code="intimacy_coordinator_is_participant",
-        )
-    understudy_id: int | None = None
-    if understudy_code is not None:
-        understudy = active_person(conn, understudy_code, "understudy")
-        if understudy["id"] == person["id"]:
-            raise ValidationError(
-                "an understudy cannot understudy themselves",
-                code="intimacy_understudy_is_participant",
-            )
-        if scene["coordinator_person_id"] == understudy["id"]:
-            raise StateError(
-                f"coordinator {understudy['code']} cannot understudy {scene['code']}",
-                code="intimacy_understudy_is_coordinator",
-            )
-        understudy_id = int(understudy["id"])
     with mutate(conn):
+        scene = _scene_record(conn, scene_code)
+        _ensure_scene_editable(scene, "participant edits")
+        person = active_person(conn, person_code, "participant")
+        if scene["coordinator_person_id"] == person["id"]:
+            raise StateError(
+                f"coordinator {person['code']} cannot participate in {scene['code']}",
+                code="intimacy_coordinator_is_participant",
+            )
+        understudy_id: int | None = None
+        if understudy_code is not None:
+            understudy = active_person(conn, understudy_code, "understudy")
+            if understudy["id"] == person["id"]:
+                raise ValidationError(
+                    "an understudy cannot understudy themselves",
+                    code="intimacy_understudy_is_participant",
+                )
+            if scene["coordinator_person_id"] == understudy["id"]:
+                raise StateError(
+                    f"coordinator {understudy['code']} cannot understudy {scene['code']}",
+                    code="intimacy_understudy_is_coordinator",
+                )
+            understudy_id = int(understudy["id"])
         duplicate = conn.execute(
             "SELECT id FROM intimacy_participants WHERE scene_id = ? AND person_id = ?",
             (scene["id"], person["id"]),
@@ -777,20 +777,20 @@ def record_consent(
     given = parse_date(on, "consent_on")
     if valid_days is not None:
         bounded_int(valid_days, "consent_valid_days", minimum=1, maximum=730)
-    scene = _scene_record(conn, scene_code)
-    if scene["status"] == "retired":
-        raise StateError(
-            f"scene {scene['code']} is retired; consent cannot be recorded",
-            code="intimacy_scene_retired",
-        )
-    participant = _participant(conn, scene, person_code)
-    effective = _effective_consent(participant, given)
-    if effective == "consented":
-        raise StateError(
-            f"{participant['person_code']} already consents to {scene['code']}",
-            code="no_change",
-        )
     with mutate(conn):
+        scene = _scene_record(conn, scene_code)
+        if scene["status"] == "retired":
+            raise StateError(
+                f"scene {scene['code']} is retired; consent cannot be recorded",
+                code="intimacy_scene_retired",
+            )
+        participant = _participant(conn, scene, person_code)
+        effective = _effective_consent(participant, given)
+        if effective == "consented":
+            raise StateError(
+                f"{participant['person_code']} already consents to {scene['code']}",
+                code="no_change",
+            )
         if valid_days is None:
             conn.execute(
                 "UPDATE intimacy_participants SET consent_status = 'consented',"
@@ -819,15 +819,15 @@ def decline_consent(
 ) -> dict[str, Any]:
     """Decline consent while it is still pending."""
     actor = require_actor(actor)
-    scene = _scene_record(conn, scene_code)
-    participant = _participant(conn, scene, person_code)
-    if participant["consent_status"] != "pending":
-        raise StateError(
-            f"{participant['person_code']} consent is {participant['consent_status']};"
-            " only pending consent can be declined",
-            code="bad_consent_transition",
-        )
     with mutate(conn):
+        scene = _scene_record(conn, scene_code)
+        participant = _participant(conn, scene, person_code)
+        if participant["consent_status"] != "pending":
+            raise StateError(
+                f"{participant['person_code']} consent is {participant['consent_status']};"
+                " only pending consent can be declined",
+                code="bad_consent_transition",
+            )
         conn.execute(
             "UPDATE intimacy_participants SET consent_status = 'declined' WHERE id = ?",
             (participant["id"],),
@@ -867,15 +867,15 @@ def withdraw_consent(
 ) -> dict[str, Any]:
     """Withdraw given consent; approval cannot stand without it."""
     actor = require_actor(actor)
-    scene = _scene_record(conn, scene_code)
-    participant = _participant(conn, scene, person_code)
-    if participant["consent_status"] != "consented":
-        raise StateError(
-            f"{participant['person_code']} consent is {participant['consent_status']};"
-            " only given consent can be withdrawn",
-            code="bad_consent_transition",
-        )
     with mutate(conn):
+        scene = _scene_record(conn, scene_code)
+        participant = _participant(conn, scene, person_code)
+        if participant["consent_status"] != "consented":
+            raise StateError(
+                f"{participant['person_code']} consent is {participant['consent_status']};"
+                " only given consent can be withdrawn",
+                code="bad_consent_transition",
+            )
         _withdraw_consent_row(conn, actor, scene, participant)
     return _participant(conn, scene, person_code)
 
@@ -901,9 +901,9 @@ def declare_boundary(
     choice(category, BOUNDARY_CATEGORIES, "category")
     choice(level, BOUNDARY_LEVELS, "level")
     declared = parse_date(declared_on, "declared_on")
-    person = active_person(conn, person_code, "person")
-    production = _live_production(conn, production_code)
     with mutate(conn):
+        person = active_person(conn, person_code, "person")
+        production = _live_production(conn, production_code)
         if conn.execute(
             "SELECT id FROM intimacy_boundaries WHERE code = ?", (boundary_code,)
         ).fetchone():
@@ -1016,9 +1016,9 @@ def add_step(
     bounded_int(sequence, "sequence", minimum=1, maximum=10_000)
     bounded_int(duration_seconds, "duration_seconds", minimum=1, maximum=3600)
     choice(contact_category, BOUNDARY_CATEGORIES, "contact_category")
-    scene = _scene_record(conn, scene_code)
-    _ensure_scene_editable(scene, "step edits")
     with mutate(conn):
+        scene = _scene_record(conn, scene_code)
+        _ensure_scene_editable(scene, "step edits")
         for participant in _participants(conn, int(scene["id"])):
             boundary = _current_boundary(
                 conn,
@@ -1126,15 +1126,15 @@ def add_rehearsal(
     if end <= start:
         raise ValidationError("ends_at must be after starts_at", code="bad_datetime_range")
     room_name = clean_text(room, "room", max_length=120)
-    scene = _scene_record(conn, scene_code)
-    if scene["status"] not in ("assessed", "choreographed", "approved"):
-        raise StateError(
-            f"scene {scene['code']} is {scene['status']}; rehearsals need an"
-            " assessed, choreographed or approved scene",
-            code="intimacy_scene_not_assessed",
-        )
-    is_closed = bool(scene["closed_rehearsal"]) if closed is None else closed
     with mutate(conn):
+        scene = _scene_record(conn, scene_code)
+        if scene["status"] not in ("assessed", "choreographed", "approved"):
+            raise StateError(
+                f"scene {scene['code']} is {scene['status']}; rehearsals need an"
+                " assessed, choreographed or approved scene",
+                code="intimacy_scene_not_assessed",
+            )
+        is_closed = bool(scene["closed_rehearsal"]) if closed is None else closed
         if conn.execute(
             "SELECT id FROM intimacy_rehearsals WHERE code = ?", (rehearsal_code,)
         ).fetchone():
@@ -1239,27 +1239,28 @@ def add_rehearsal_attendee(
     coordinator and people explicitly marked essential may attend.
     """
     actor = require_actor(actor)
-    rehearsal = _rehearsal_record(conn, rehearsal_code)
-    if rehearsal["status"] != "scheduled":
-        raise StateError(
-            f"rehearsal {rehearsal['code']} is {rehearsal['status']};" " attendees cannot be added",
-            code="bad_intimacy_transition",
-        )
-    person = active_person(conn, person_code, "attendee")
-    scene = _scene_record(conn, str(rehearsal["scene_code"]))
-    if rehearsal["closed"] and not essential:
-        allowed = {int(scene["coordinator_person_id"] or 0)}
-        for participant in _participants(conn, int(scene["id"])):
-            allowed.add(int(participant["person_id"]))
-            if participant["understudy_person_id"] is not None:
-                allowed.add(int(participant["understudy_person_id"]))
-        if int(person["id"]) not in allowed:
-            raise StateError(
-                f"{person['code']} is not a participant, understudy, coordinator"
-                f" or essential attendee of closed rehearsal {rehearsal['code']}",
-                code="intimacy_closed_rehearsal_attendee",
-            )
     with mutate(conn):
+        rehearsal = _rehearsal_record(conn, rehearsal_code)
+        if rehearsal["status"] != "scheduled":
+            raise StateError(
+                f"rehearsal {rehearsal['code']} is {rehearsal['status']};"
+                " attendees cannot be added",
+                code="bad_intimacy_transition",
+            )
+        person = active_person(conn, person_code, "attendee")
+        scene = _scene_record(conn, str(rehearsal["scene_code"]))
+        if rehearsal["closed"] and not essential:
+            allowed = {int(scene["coordinator_person_id"] or 0)}
+            for participant in _participants(conn, int(scene["id"])):
+                allowed.add(int(participant["person_id"]))
+                if participant["understudy_person_id"] is not None:
+                    allowed.add(int(participant["understudy_person_id"]))
+            if int(person["id"]) not in allowed:
+                raise StateError(
+                    f"{person['code']} is not a participant, understudy, coordinator"
+                    f" or essential attendee of closed rehearsal {rehearsal['code']}",
+                    code="intimacy_closed_rehearsal_attendee",
+                )
         duplicate = conn.execute(
             "SELECT id FROM intimacy_rehearsal_attendees"
             " WHERE rehearsal_id = ? AND person_id = ?",
@@ -1298,13 +1299,13 @@ def add_rehearsal_attendee(
 def complete_rehearsal(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Complete a scheduled rehearsal."""
     actor = require_actor(actor)
-    rehearsal = _rehearsal_record(conn, code)
-    if rehearsal["status"] != "scheduled":
-        raise StateError(
-            f"rehearsal {rehearsal['code']} is {rehearsal['status']} and cannot complete",
-            code="bad_intimacy_transition",
-        )
     with mutate(conn):
+        rehearsal = _rehearsal_record(conn, code)
+        if rehearsal["status"] != "scheduled":
+            raise StateError(
+                f"rehearsal {rehearsal['code']} is {rehearsal['status']} and cannot complete",
+                code="bad_intimacy_transition",
+            )
         conn.execute(
             "UPDATE intimacy_rehearsals SET status = 'completed' WHERE id = ?",
             (rehearsal["id"],),
@@ -1325,13 +1326,13 @@ def cancel_rehearsal(
 ) -> dict[str, Any]:
     """Cancel a scheduled rehearsal, with a reason."""
     actor = require_actor(actor)
-    rehearsal = _rehearsal_record(conn, code)
-    if rehearsal["status"] != "scheduled":
-        raise StateError(
-            f"rehearsal {rehearsal['code']} is {rehearsal['status']} and cannot cancel",
-            code="bad_intimacy_transition",
-        )
     with mutate(conn):
+        rehearsal = _rehearsal_record(conn, code)
+        if rehearsal["status"] != "scheduled":
+            raise StateError(
+                f"rehearsal {rehearsal['code']} is {rehearsal['status']} and cannot cancel",
+                code="bad_intimacy_transition",
+            )
         conn.execute(
             "UPDATE intimacy_rehearsals SET status = 'cancelled', cancel_reason = ?"
             " WHERE id = ?",
@@ -1366,9 +1367,9 @@ def add_rider(
     actor = require_actor(actor)
     rider_code = clean_code(code, "rider code")
     bounded_int(version, "version", minimum=1, maximum=10_000)
-    production = _live_production(conn, production_code)
-    person = active_person(conn, person_code, "rider person")
     with mutate(conn):
+        production = _live_production(conn, production_code)
+        person = active_person(conn, person_code, "rider person")
         if conn.execute("SELECT id FROM intimacy_riders WHERE code = ?", (rider_code,)).fetchone():
             raise ConflictError(f"rider {rider_code} already exists", code="intimacy_rider_exists")
         duplicate = conn.execute(
@@ -1454,13 +1455,13 @@ def sign_rider(
     """Sign a draft rider, superseding any previously signed one."""
     actor = require_actor(actor)
     signed = parse_date(signed_on, "signed_on")
-    rider = _rider_record(conn, code)
-    if rider["status"] != "draft":
-        raise StateError(
-            f"rider {rider['code']} is {rider['status']} and cannot be signed",
-            code="bad_intimacy_transition",
-        )
     with mutate(conn):
+        rider = _rider_record(conn, code)
+        if rider["status"] != "draft":
+            raise StateError(
+                f"rider {rider['code']} is {rider['status']} and cannot be signed",
+                code="bad_intimacy_transition",
+            )
         superseded = conn.execute(
             "SELECT id, code FROM intimacy_riders WHERE production_id = ?"
             " AND person_id = ? AND status = 'signed'",
@@ -1605,15 +1606,15 @@ def list_garments(
 def retire_garment(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Retire a garment line; refused while stock is out or in laundry."""
     actor = require_actor(actor)
-    garment = get_garment(conn, code)
-    if garment["status"] == "retired":
-        raise StateError(f"garment {garment['code']} is already retired", code="no_change")
-    if garment["out_quantity"] or garment["in_laundry_quantity"]:
-        raise StateError(
-            f"garment {garment['code']} still has stock out or in laundry",
-            code="intimacy_garment_in_use",
-        )
     with mutate(conn):
+        garment = get_garment(conn, code)
+        if garment["status"] == "retired":
+            raise StateError(f"garment {garment['code']} is already retired", code="no_change")
+        if garment["out_quantity"] or garment["in_laundry_quantity"]:
+            raise StateError(
+                f"garment {garment['code']} still has stock out or in laundry",
+                code="intimacy_garment_in_use",
+            )
         conn.execute(
             "UPDATE intimacy_garments SET status = 'retired' WHERE id = ?", (garment["id"],)
         )
@@ -1693,28 +1694,28 @@ def loan_garment(
     loan_code = clean_code(code, "loan code")
     bounded_int(quantity, "quantity", minimum=1, maximum=1_000_000)
     loaned = parse_datetime(loaned_at, "loaned_at")
-    garment = get_garment(conn, garment_code)
-    if garment["status"] != "active":
-        raise StateError(
-            f"garment {garment['code']} is {garment['status']}",
-            code="intimacy_garment_retired",
-        )
-    person = active_person(conn, person_code, "borrower")
-    scene_id: int | None = None
-    if scene_code is not None:
-        scene = _scene_record(conn, scene_code)
-        if scene["status"] == "retired":
-            raise StateError(f"scene {scene['code']} is retired", code="intimacy_scene_retired")
-        participant = _participant(conn, scene, person_code)
-        effective = _effective_consent(participant, loaned.date())
-        if effective != "consented":
-            raise StateError(
-                f"{person['code']} consent for {scene['code']} is {effective};"
-                " scene garments loan only to consented participants",
-                code="intimacy_loan_not_consented",
-            )
-        scene_id = int(scene["id"])
     with mutate(conn):
+        garment = get_garment(conn, garment_code)
+        if garment["status"] != "active":
+            raise StateError(
+                f"garment {garment['code']} is {garment['status']}",
+                code="intimacy_garment_retired",
+            )
+        person = active_person(conn, person_code, "borrower")
+        scene_id: int | None = None
+        if scene_code is not None:
+            scene = _scene_record(conn, scene_code)
+            if scene["status"] == "retired":
+                raise StateError(f"scene {scene['code']} is retired", code="intimacy_scene_retired")
+            participant = _participant(conn, scene, person_code)
+            effective = _effective_consent(participant, loaned.date())
+            if effective != "consented":
+                raise StateError(
+                    f"{person['code']} consent for {scene['code']} is {effective};"
+                    " scene garments loan only to consented participants",
+                    code="intimacy_loan_not_consented",
+                )
+            scene_id = int(scene["id"])
         if conn.execute(
             "SELECT id FROM intimacy_garment_loans WHERE code = ?", (loan_code,)
         ).fetchone():
@@ -1761,15 +1762,15 @@ def return_garment(
     """Return an out loan into the laundry."""
     actor = require_actor(actor)
     returned = parse_datetime(returned_at, "returned_at")
-    loan = _loan_record(conn, loan_code)
-    if loan["laundry_status"] != "out":
-        raise StateError(
-            f"loan {loan['code']} is {loan['laundry_status']} and cannot be returned",
-            code="bad_intimacy_transition",
-        )
-    if format_datetime(returned) < str(loan["loaned_at"]):
-        raise ValidationError("returned_at is before loaned_at", code="bad_datetime_range")
     with mutate(conn):
+        loan = _loan_record(conn, loan_code)
+        if loan["laundry_status"] != "out":
+            raise StateError(
+                f"loan {loan['code']} is {loan['laundry_status']} and cannot be returned",
+                code="bad_intimacy_transition",
+            )
+        if format_datetime(returned) < str(loan["loaned_at"]):
+            raise ValidationError("returned_at is before loaned_at", code="bad_datetime_range")
         conn.execute(
             "UPDATE intimacy_garment_loans SET laundry_status = 'in_laundry',"
             " returned_at = ? WHERE id = ?",
@@ -1789,14 +1790,14 @@ def return_garment(
 def laundry_done(conn: sqlite3.Connection, actor: str, loan_code: str) -> dict[str, Any]:
     """Mark an in-laundry loan clean; the stock is available again."""
     actor = require_actor(actor)
-    loan = _loan_record(conn, loan_code)
-    if loan["laundry_status"] != "in_laundry":
-        raise StateError(
-            f"loan {loan['code']} is {loan['laundry_status']}; only in-laundry"
-            " garments can finish laundry",
-            code="bad_intimacy_transition",
-        )
     with mutate(conn):
+        loan = _loan_record(conn, loan_code)
+        if loan["laundry_status"] != "in_laundry":
+            raise StateError(
+                f"loan {loan['code']} is {loan['laundry_status']}; only in-laundry"
+                " garments can finish laundry",
+                code="bad_intimacy_transition",
+            )
         conn.execute(
             "UPDATE intimacy_garment_loans SET laundry_status = 'clean' WHERE id = ?",
             (loan["id"],),
@@ -1815,13 +1816,13 @@ def laundry_done(conn: sqlite3.Connection, actor: str, loan_code: str) -> dict[s
 def mark_garment_lost(conn: sqlite3.Connection, actor: str, loan_code: str) -> dict[str, Any]:
     """Mark an out/in-laundry loan lost, permanently reducing stock."""
     actor = require_actor(actor)
-    loan = _loan_record(conn, loan_code)
-    if loan["laundry_status"] not in ("out", "in_laundry"):
-        raise StateError(
-            f"loan {loan['code']} is {loan['laundry_status']} and cannot be marked lost",
-            code="bad_intimacy_transition",
-        )
     with mutate(conn):
+        loan = _loan_record(conn, loan_code)
+        if loan["laundry_status"] not in ("out", "in_laundry"):
+            raise StateError(
+                f"loan {loan['code']} is {loan['laundry_status']} and cannot be marked lost",
+                code="bad_intimacy_transition",
+            )
         conn.execute(
             "UPDATE intimacy_garment_loans SET laundry_status = 'lost' WHERE id = ?",
             (loan["id"],),
@@ -1871,27 +1872,27 @@ def add_checkin(
     choice(kind, CHECKIN_KINDS, "kind")
     choice(status, CHECKIN_STATUSES, "status")
     checked = parse_datetime(checked_at, "checked_at")
-    scene = _scene_record(conn, scene_code)
-    if scene["status"] == "retired":
-        raise StateError(
-            f"scene {scene['code']} is retired; check-ins are closed",
-            code="intimacy_scene_retired",
-        )
-    participant = _participant(conn, scene, person_code)
-    if performance_id is not None:
-        row = conn.execute(
-            "SELECT id, production_id FROM performances WHERE id = ?", (performance_id,)
-        ).fetchone()
-        if row is None:
-            raise NotFoundError(
-                f"performance #{performance_id} not found", code="performance_not_found"
-            )
-        if int(row["production_id"]) != int(scene["production_id"]):
-            raise StateError(
-                f"performance #{performance_id} is not part of" f" {scene['production_code']}",
-                code="intimacy_performance_mismatch",
-            )
     with mutate(conn):
+        scene = _scene_record(conn, scene_code)
+        if scene["status"] == "retired":
+            raise StateError(
+                f"scene {scene['code']} is retired; check-ins are closed",
+                code="intimacy_scene_retired",
+            )
+        participant = _participant(conn, scene, person_code)
+        if performance_id is not None:
+            row = conn.execute(
+                "SELECT id, production_id FROM performances WHERE id = ?", (performance_id,)
+            ).fetchone()
+            if row is None:
+                raise NotFoundError(
+                    f"performance #{performance_id} not found", code="performance_not_found"
+                )
+            if int(row["production_id"]) != int(scene["production_id"]):
+                raise StateError(
+                    f"performance #{performance_id} is not part of" f" {scene['production_code']}",
+                    code="intimacy_performance_mismatch",
+                )
         if conn.execute(
             "SELECT id FROM intimacy_checkins WHERE code = ?", (checkin_code,)
         ).fetchone():
@@ -1990,11 +1991,11 @@ def add_incident(
     actor = require_actor(actor)
     incident_code = clean_code(code, "incident code")
     choice(severity, SEVERITIES, "severity")
-    scene = _scene_record(conn, scene_code)
-    reporter_id: int | None = None
-    if reported_by_person_code is not None:
-        reporter_id = int(people.get_person(conn, reported_by_person_code)["id"])
     with mutate(conn):
+        scene = _scene_record(conn, scene_code)
+        reporter_id: int | None = None
+        if reported_by_person_code is not None:
+            reporter_id = int(people.get_person(conn, reported_by_person_code)["id"])
         if conn.execute(
             "SELECT id FROM intimacy_incidents WHERE code = ?", (incident_code,)
         ).fetchone():
@@ -2071,13 +2072,13 @@ def list_incidents(
 def review_incident(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Move an open incident under review."""
     actor = require_actor(actor)
-    incident = _incident_record(conn, code)
-    if incident["status"] != "open":
-        raise StateError(
-            f"incident {incident['code']} is {incident['status']} and cannot be reviewed",
-            code="bad_intimacy_transition",
-        )
     with mutate(conn):
+        incident = _incident_record(conn, code)
+        if incident["status"] != "open":
+            raise StateError(
+                f"incident {incident['code']} is {incident['status']} and cannot be reviewed",
+                code="bad_intimacy_transition",
+            )
         conn.execute(
             "UPDATE intimacy_incidents SET status = 'under_review' WHERE id = ?",
             (incident["id"],),
@@ -2098,18 +2099,18 @@ def resolve_incident(
 ) -> dict[str, Any]:
     """Resolve an incident; the reporter cannot resolve their own."""
     actor = require_actor(actor)
-    incident = _incident_record(conn, code)
-    if incident["status"] not in OPEN_INCIDENT_STATUSES:
-        raise StateError(
-            f"incident {incident['code']} is {incident['status']} and cannot resolve",
-            code="bad_intimacy_transition",
-        )
-    if actor.strip().lower() == str(incident["reported_by"]).strip().lower():
-        raise StateError(
-            f"{actor} reported {incident['code']}; resolution needs someone else",
-            code="intimacy_incident_self_resolution",
-        )
     with mutate(conn):
+        incident = _incident_record(conn, code)
+        if incident["status"] not in OPEN_INCIDENT_STATUSES:
+            raise StateError(
+                f"incident {incident['code']} is {incident['status']} and cannot resolve",
+                code="bad_intimacy_transition",
+            )
+        if actor.strip().lower() == str(incident["reported_by"]).strip().lower():
+            raise StateError(
+                f"{actor} reported {incident['code']}; resolution needs someone else",
+                code="intimacy_incident_self_resolution",
+            )
         conn.execute(
             "UPDATE intimacy_incidents SET status = 'resolved', resolution = ?,"
             " resolved_by = ? WHERE id = ?",

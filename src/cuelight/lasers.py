@@ -580,29 +580,29 @@ def retire_unit(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, An
     finish or cancel the work first.
     """
     actor = require_actor(actor)
-    unit = _unit_record(conn, code)
-    if unit["status"] == "retired":
-        raise StateError(f"laser unit {unit['code']} is already retired", code="no_change")
-    out = conn.execute(
-        "SELECT code FROM laser_hires WHERE unit_id = ? AND status = 'out' ORDER BY code",
-        (unit["id"],),
-    ).fetchone()
-    if out is not None:
-        raise StateError(
-            f"laser unit {unit['code']} is out on hire {out['code']}",
-            code="laser_unit_on_hire",
-        )
-    working = conn.execute(
-        "SELECT code FROM laser_maintenance WHERE unit_id = ?"
-        " AND status = 'in_progress' ORDER BY code",
-        (unit["id"],),
-    ).fetchone()
-    if working is not None:
-        raise StateError(
-            f"laser unit {unit['code']} has maintenance {working['code']} in progress",
-            code="laser_unit_in_maintenance",
-        )
     with mutate(conn):
+        unit = _unit_record(conn, code)
+        if unit["status"] == "retired":
+            raise StateError(f"laser unit {unit['code']} is already retired", code="no_change")
+        out = conn.execute(
+            "SELECT code FROM laser_hires WHERE unit_id = ? AND status = 'out' ORDER BY code",
+            (unit["id"],),
+        ).fetchone()
+        if out is not None:
+            raise StateError(
+                f"laser unit {unit['code']} is out on hire {out['code']}",
+                code="laser_unit_on_hire",
+            )
+        working = conn.execute(
+            "SELECT code FROM laser_maintenance WHERE unit_id = ?"
+            " AND status = 'in_progress' ORDER BY code",
+            (unit["id"],),
+        ).fetchone()
+        if working is not None:
+            raise StateError(
+                f"laser unit {unit['code']} has maintenance {working['code']} in progress",
+                code="laser_unit_in_maintenance",
+            )
         conn.execute("UPDATE laser_units SET status = 'retired' WHERE id = ?", (unit["id"],))
         audit.record(
             conn,
@@ -637,8 +637,8 @@ def add_operator(
     expires = parse_date(expires_on, "expires_on")
     if expires <= certified:
         raise ValidationError("expires_on must be after certified_on", code="certification_window")
-    person = active_person(conn, person_code, "operator")
     with mutate(conn):
+        person = active_person(conn, person_code, "operator")
         unique_code(conn, "laser_operators", operator_code, "laser operator", _EXISTS_CODES)
         clash = conn.execute(
             "SELECT code FROM laser_operators WHERE person_id = ? AND role = ?",
@@ -713,16 +713,16 @@ def list_operators(
 def suspend_operator(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Suspend a certification at once; it counts for nothing."""
     actor = require_actor(actor)
-    operator = _operator_record(conn, code)
-    if operator["status"] == "suspended":
-        raise StateError(
-            f"laser operator {operator['code']} is already suspended", code="no_change"
-        )
-    if operator["status"] == "expired":
-        raise StateError(
-            f"laser operator {operator['code']} is expired", code="laser_operator_expired"
-        )
     with mutate(conn):
+        operator = _operator_record(conn, code)
+        if operator["status"] == "suspended":
+            raise StateError(
+                f"laser operator {operator['code']} is already suspended", code="no_change"
+            )
+        if operator["status"] == "expired":
+            raise StateError(
+                f"laser operator {operator['code']} is expired", code="laser_operator_expired"
+            )
         conn.execute(
             "UPDATE laser_operators SET status = 'suspended' WHERE id = ?", (operator["id"],)
         )
@@ -845,19 +845,19 @@ def add_show(
     """Open a laser show in draft for one production."""
     actor = require_actor(actor)
     show_code = clean_code(code, "show code")
-    production = productions.get_production(conn, production_code)
-    if production["status"] in productions.FROZEN:
-        raise StateError(
-            f"production {production['code']} is {production['status']}",
-            code="production_frozen",
-        )
-    lso_id: int | None = None
-    lso_label: str | None = None
-    if lso_code is not None:
-        lso = active_person(conn, lso_code, "LSO")
-        lso_id = int(lso["id"])
-        lso_label = str(lso["code"])
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        if production["status"] in productions.FROZEN:
+            raise StateError(
+                f"production {production['code']} is {production['status']}",
+                code="production_frozen",
+            )
+        lso_id: int | None = None
+        lso_label: str | None = None
+        if lso_code is not None:
+            lso = active_person(conn, lso_code, "LSO")
+            lso_id = int(lso["id"])
+            lso_label = str(lso["code"])
         unique_code(conn, "laser_shows", show_code, "laser show", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO laser_shows (code, production_id, title, lso_person_id,"
@@ -943,23 +943,23 @@ def set_show_lso(
     """
     actor = require_actor(actor)
     day = parse_date(as_of, "as_of") if as_of is not None else None
-    show = _show_record(conn, code)
-    _refuse_frozen_show(show, "LSO changes")
-    person = active_person(conn, person_code, "LSO")
-    record = _lso_record(conn, int(person["id"]))
-    if record is None:
-        raise StateError(f"{person['code']} holds no lso certification", code="lso_uncertified")
-    if day is not None:
-        state = certification_state(record, day)
-        if state != "current":
-            raise StateError(
-                f"LSO {person['code']} certification is {state} on {day.isoformat()}"
-                f" (expires {record['expires_on']})",
-                code=f"lso_{state}",
-            )
-    if show["lso_person_id"] == person["id"]:
-        raise StateError(f"{person['code']} is already LSO of {show['code']}", code="no_change")
     with mutate(conn):
+        show = _show_record(conn, code)
+        _refuse_frozen_show(show, "LSO changes")
+        person = active_person(conn, person_code, "LSO")
+        record = _lso_record(conn, int(person["id"]))
+        if record is None:
+            raise StateError(f"{person['code']} holds no lso certification", code="lso_uncertified")
+        if day is not None:
+            state = certification_state(record, day)
+            if state != "current":
+                raise StateError(
+                    f"LSO {person['code']} certification is {state} on {day.isoformat()}"
+                    f" (expires {record['expires_on']})",
+                    code=f"lso_{state}",
+                )
+        if show["lso_person_id"] == person["id"]:
+            raise StateError(f"{person['code']} is already LSO of {show['code']}", code="no_change")
         conn.execute(
             "UPDATE laser_shows SET lso_person_id = ? WHERE id = ?",
             (person["id"], show["id"]),
@@ -985,24 +985,26 @@ def assess_show(conn: sqlite3.Connection, actor: str, code: str, *, as_of: str) 
     """
     actor = require_actor(actor)
     day = parse_date(as_of, "as_of")
-    show = _show_record(conn, code)
-    if show["status"] == "risk_assessed":
-        raise StateError(f"laser show {show['code']} is already risk assessed", code="no_change")
-    _refuse_frozen_show(show, "assessment")
-    blockers = _lso_blockers(conn, show, day)
-    cues = list_cues(conn, show_code=str(show["code"]))
-    zones = list_zones(conn, show_code=str(show["code"]))
-    if not cues:
-        blockers.append({"code": "no_cues", "message": "no cues to assess"})
-    if not zones:
-        blockers.append({"code": "no_zones", "message": "no zones to assess"})
-    if blockers:
-        reasons = "; ".join(blocker["message"] for blocker in blockers)
-        raise StateError(
-            f"laser show {show['code']} cannot be risk assessed: {reasons}",
-            code="laser_show_not_assessable",
-        )
     with mutate(conn):
+        show = _show_record(conn, code)
+        if show["status"] == "risk_assessed":
+            raise StateError(
+                f"laser show {show['code']} is already risk assessed", code="no_change"
+            )
+        _refuse_frozen_show(show, "assessment")
+        blockers = _lso_blockers(conn, show, day)
+        cues = list_cues(conn, show_code=str(show["code"]))
+        zones = list_zones(conn, show_code=str(show["code"]))
+        if not cues:
+            blockers.append({"code": "no_cues", "message": "no cues to assess"})
+        if not zones:
+            blockers.append({"code": "no_zones", "message": "no zones to assess"})
+        if blockers:
+            reasons = "; ".join(blocker["message"] for blocker in blockers)
+            raise StateError(
+                f"laser show {show['code']} cannot be risk assessed: {reasons}",
+                code="laser_show_not_assessable",
+            )
         conn.execute("UPDATE laser_shows SET status = 'risk_assessed' WHERE id = ?", (show["id"],))
         audit.record(
             conn,
@@ -1033,28 +1035,29 @@ def approve_show(
     actor = require_actor(actor)
     day = parse_date(as_of, "as_of")
     signer = clean_text(approver, "approver") if approver is not None else actor
-    show = _show_record(conn, code)
-    if show["status"] == "approved":
-        raise StateError(f"laser show {show['code']} is already approved", code="no_change")
-    if show["status"] != "risk_assessed":
-        raise StateError(
-            f"laser show {show['code']} is {show['status']};"
-            " only a risk-assessed show can be approved",
-            code="laser_show_not_assessed",
-        )
-    if show["lso_name"] is not None and signer.casefold() == str(show["lso_name"]).casefold():
-        raise StateError(
-            f"approver {signer} is the LSO of {show['code']};" " approval needs a second person",
-            code="approver_is_lso",
-        )
-    report = readiness(conn, str(show["code"]), as_of=day.isoformat())
-    if report["blockers"]:
-        reasons = "; ".join(blocker["message"] for blocker in report["blockers"])
-        raise StateError(
-            f"laser show {show['code']} is not ready to approve: {reasons}",
-            code="laser_show_not_ready",
-        )
     with mutate(conn):
+        show = _show_record(conn, code)
+        if show["status"] == "approved":
+            raise StateError(f"laser show {show['code']} is already approved", code="no_change")
+        if show["status"] != "risk_assessed":
+            raise StateError(
+                f"laser show {show['code']} is {show['status']};"
+                " only a risk-assessed show can be approved",
+                code="laser_show_not_assessed",
+            )
+        if show["lso_name"] is not None and signer.casefold() == str(show["lso_name"]).casefold():
+            raise StateError(
+                f"approver {signer} is the LSO of {show['code']};"
+                " approval needs a second person",
+                code="approver_is_lso",
+            )
+        report = readiness(conn, str(show["code"]), as_of=day.isoformat())
+        if report["blockers"]:
+            reasons = "; ".join(blocker["message"] for blocker in report["blockers"])
+            raise StateError(
+                f"laser show {show['code']} is not ready to approve: {reasons}",
+                code="laser_show_not_ready",
+            )
         conn.execute(
             "UPDATE laser_shows SET status = 'approved', approved_by = ? WHERE id = ?",
             (signer, show["id"]),
@@ -1073,10 +1076,10 @@ def approve_show(
 def retire_show(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Retire a show from any live state; retirement is terminal."""
     actor = require_actor(actor)
-    show = _show_record(conn, code)
-    if show["status"] == "retired":
-        raise StateError(f"laser show {show['code']} is already retired", code="no_change")
     with mutate(conn):
+        show = _show_record(conn, code)
+        if show["status"] == "retired":
+            raise StateError(f"laser show {show['code']} is already retired", code="no_change")
         conn.execute(
             "UPDATE laser_shows SET status = 'retired', approved_by = '' WHERE id = ?",
             (show["id"],),
@@ -1131,33 +1134,33 @@ def add_cue(
     bounded_int(power_mw, "power_mw", minimum=1, maximum=100_000)
     bounded_int(scan_angle_deg, "scan_angle_deg", minimum=1, maximum=180)
     bounded_int(dwell_ms, "dwell_ms", minimum=0, maximum=3_600_000)
-    show = _show_record(conn, show_code)
-    _refuse_frozen_show(show, "cues")
-    unit = _unit_record(conn, unit_code)
-    if unit["status"] != "active":
-        raise StateError(
-            f"laser unit {unit['code']} is {unit['status']}; cues need an active unit",
-            code="laser_unit_not_active",
-        )
-    if power_mw > int(unit["max_power_mw"]):
-        raise ValidationError(
-            f"power_mw {power_mw} exceeds unit {unit['code']}"
-            f" maximum {unit['max_power_mw']} mW",
-            code="cue_power_over_max",
-        )
-    if target_zone == "audience":
-        if not show["audience_scanning"]:
-            raise StateError(
-                f"laser show {show['code']} does not enable audience scanning",
-                code="audience_scanning_off",
-            )
-        if dwell_ms > 0 or not unit["scan_capable"]:
-            raise StateError(
-                "a static beam into the audience is refused:"
-                f" dwell {dwell_ms} ms, unit scan_capable={bool(unit['scan_capable'])}",
-                code="static_audience_beam",
-            )
     with mutate(conn):
+        show = _show_record(conn, show_code)
+        _refuse_frozen_show(show, "cues")
+        unit = _unit_record(conn, unit_code)
+        if unit["status"] != "active":
+            raise StateError(
+                f"laser unit {unit['code']} is {unit['status']}; cues need an active unit",
+                code="laser_unit_not_active",
+            )
+        if power_mw > int(unit["max_power_mw"]):
+            raise ValidationError(
+                f"power_mw {power_mw} exceeds unit {unit['code']}"
+                f" maximum {unit['max_power_mw']} mW",
+                code="cue_power_over_max",
+            )
+        if target_zone == "audience":
+            if not show["audience_scanning"]:
+                raise StateError(
+                    f"laser show {show['code']} does not enable audience scanning",
+                    code="audience_scanning_off",
+                )
+            if dwell_ms > 0 or not unit["scan_capable"]:
+                raise StateError(
+                    "a static beam into the audience is refused:"
+                    f" dwell {dwell_ms} ms, unit scan_capable={bool(unit['scan_capable'])}",
+                    code="static_audience_beam",
+                )
         clash = conn.execute(
             "SELECT id FROM laser_cues WHERE show_id = ? AND sequence = ?",
             (show["id"], sequence),
@@ -1253,9 +1256,9 @@ def add_zone(
     zone_code = clean_code(code, "zone code")
     choice(kind, ZONE_KINDS, "kind")
     bounded_int(min_distance_m_x10, "min_distance_m_x10", minimum=0, maximum=10_000_000)
-    show = _show_record(conn, show_code)
-    _refuse_frozen_show(show, "zones")
     with mutate(conn):
+        show = _show_record(conn, show_code)
+        _refuse_frozen_show(show, "zones")
         unique_code(conn, "laser_zones", zone_code, "laser zone", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO laser_zones (code, show_id, name, kind,"
@@ -1363,39 +1366,40 @@ def add_measurement(
     bounded_int(irradiance_uw_cm2_value, "irradiance_uw_cm2", minimum=0, maximum=100_000_000)
     if limit_uw_cm2 is not None:
         bounded_int(limit_uw_cm2, "limit_uw_cm2", minimum=1, maximum=100_000_000)
-    show = _show_record(conn, show_code)
-    _refuse_retired_show(show, "measurements")
-    cue: dict[str, Any] | None = None
-    if cue_sequence is not None:
-        bounded_int(cue_sequence, "cue_sequence", minimum=1, maximum=10_000)
-        row = conn.execute(
-            "SELECT id FROM laser_cues WHERE show_id = ? AND sequence = ?",
-            (show["id"], cue_sequence),
-        ).fetchone()
-        if row is None:
-            raise NotFoundError(
-                f"laser show {show['code']} has no cue sequence {cue_sequence}",
-                code="laser_cue_not_found",
-            )
-        cue = _cue_record(conn, int(row["id"]))
-    zone: dict[str, Any] | None = None
-    if zone_code is not None:
-        zone = _zone_record(conn, zone_code)
-        if int(zone["show_id"]) != int(show["id"]):
-            raise ValidationError(
-                f"zone {zone['code']} belongs to show {zone['show_code']}," f" not {show['code']}",
-                code="zone_show_mismatch",
-            )
-    if limit_uw_cm2 is None:
-        if zone is not None and ZONE_LIMITS_UW_CM2[str(zone["kind"])] is not None:
-            limit = int(ZONE_LIMITS_UW_CM2[str(zone["kind"])] or LIMIT_AUDIENCE_UW_CM2)
-        elif cue is not None:
-            limit = int(cue["house_limit_uw_cm2"])
-        else:
-            limit = LIMIT_AUDIENCE_UW_CM2
-    else:
-        limit = limit_uw_cm2
     with mutate(conn):
+        show = _show_record(conn, show_code)
+        _refuse_retired_show(show, "measurements")
+        cue: dict[str, Any] | None = None
+        if cue_sequence is not None:
+            bounded_int(cue_sequence, "cue_sequence", minimum=1, maximum=10_000)
+            row = conn.execute(
+                "SELECT id FROM laser_cues WHERE show_id = ? AND sequence = ?",
+                (show["id"], cue_sequence),
+            ).fetchone()
+            if row is None:
+                raise NotFoundError(
+                    f"laser show {show['code']} has no cue sequence {cue_sequence}",
+                    code="laser_cue_not_found",
+                )
+            cue = _cue_record(conn, int(row["id"]))
+        zone: dict[str, Any] | None = None
+        if zone_code is not None:
+            zone = _zone_record(conn, zone_code)
+            if int(zone["show_id"]) != int(show["id"]):
+                raise ValidationError(
+                    f"zone {zone['code']} belongs to show {zone['show_code']},"
+                    f" not {show['code']}",
+                    code="zone_show_mismatch",
+                )
+        if limit_uw_cm2 is None:
+            if zone is not None and ZONE_LIMITS_UW_CM2[str(zone["kind"])] is not None:
+                limit = int(ZONE_LIMITS_UW_CM2[str(zone["kind"])] or LIMIT_AUDIENCE_UW_CM2)
+            elif cue is not None:
+                limit = int(cue["house_limit_uw_cm2"])
+            else:
+                limit = LIMIT_AUDIENCE_UW_CM2
+        else:
+            limit = limit_uw_cm2
         unique_code(
             conn, "laser_measurements", measurement_code, "laser measurement", _EXISTS_CODES
         )
@@ -1502,17 +1506,17 @@ def add_check(
     choice(kind, CHECK_KINDS, "kind")
     choice(result, CHECK_RESULTS, "result")
     checked = parse_datetime(checked_at, "checked_at")
-    show = _show_record(conn, show_code)
-    _refuse_retired_show(show, "checks")
-    if performance_id is not None:
-        performance = performance_record(conn, performance_id)
-        if int(performance["production_id"]) != int(show["production_id"]):
-            raise ValidationError(
-                f"performance #{performance_id} belongs to"
-                f" {performance['production_code']}, not {show['production_code']}",
-                code="performance_show_mismatch",
-            )
     with mutate(conn):
+        show = _show_record(conn, show_code)
+        _refuse_retired_show(show, "checks")
+        if performance_id is not None:
+            performance = performance_record(conn, performance_id)
+            if int(performance["production_id"]) != int(show["production_id"]):
+                raise ValidationError(
+                    f"performance #{performance_id} belongs to"
+                    f" {performance['production_code']}, not {show['production_code']}",
+                    code="performance_show_mismatch",
+                )
         unique_code(conn, "laser_checks", check_code, "laser check", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO laser_checks (code, show_id, performance_id, kind,"
@@ -1692,9 +1696,9 @@ def add_incident(
         raise ValidationError(
             "an incident needs a show, a unit, or both", code="incident_unattached"
         )
-    show = _show_record(conn, show_code) if show_code is not None else None
-    unit = _unit_record(conn, unit_code) if unit_code is not None else None
     with mutate(conn):
+        show = _show_record(conn, show_code) if show_code is not None else None
+        unit = _unit_record(conn, unit_code) if unit_code is not None else None
         unique_code(conn, "laser_incidents", incident_code, "laser incident", _EXISTS_CODES)
         _insert_incident(
             conn,
@@ -1763,16 +1767,16 @@ def list_incidents(
 def review_incident(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Move an open incident under review."""
     actor = require_actor(actor)
-    incident = _incident_record(conn, code)
-    if incident["status"] == "under_review":
-        raise StateError(
-            f"laser incident {incident['code']} is already under review", code="no_change"
-        )
-    if incident["status"] == "resolved":
-        raise StateError(
-            f"laser incident {incident['code']} is resolved", code="laser_incident_resolved"
-        )
     with mutate(conn):
+        incident = _incident_record(conn, code)
+        if incident["status"] == "under_review":
+            raise StateError(
+                f"laser incident {incident['code']} is already under review", code="no_change"
+            )
+        if incident["status"] == "resolved":
+            raise StateError(
+                f"laser incident {incident['code']} is resolved", code="laser_incident_resolved"
+            )
         conn.execute(
             "UPDATE laser_incidents SET status = 'under_review' WHERE id = ?", (incident["id"],)
         )
@@ -1798,15 +1802,18 @@ def resolve_incident(
     """Resolve an incident; the resolver is not the reporter."""
     actor = require_actor(actor)
     resolver = clean_text(resolved_by, "resolved_by") if resolved_by is not None else actor
-    incident = _incident_record(conn, code)
-    if incident["status"] == "resolved":
-        raise StateError(f"laser incident {incident['code']} is already resolved", code="no_change")
-    if resolver.casefold() == str(incident["reported_by"]).casefold():
-        raise StateError(
-            f"resolver {resolver} reported {incident['code']};" " resolution needs a second person",
-            code="resolver_is_reporter",
-        )
     with mutate(conn):
+        incident = _incident_record(conn, code)
+        if incident["status"] == "resolved":
+            raise StateError(
+                f"laser incident {incident['code']} is already resolved", code="no_change"
+            )
+        if resolver.casefold() == str(incident["reported_by"]).casefold():
+            raise StateError(
+                f"resolver {resolver} reported {incident['code']};"
+                " resolution needs a second person",
+                code="resolver_is_reporter",
+            )
         conn.execute(
             "UPDATE laser_incidents SET status = 'resolved', resolution = ?,"
             " resolved_by = ? WHERE id = ?",
@@ -1920,15 +1927,16 @@ def start_maintenance(conn: sqlite3.Connection, actor: str, code: str) -> dict[s
     bench work that does not change the unit's status.
     """
     actor = require_actor(actor)
-    job = _maintenance_record(conn, code)
-    if job["status"] != "scheduled":
-        raise StateError(
-            f"laser maintenance {job['code']} is {job['status']};" " only scheduled work can start",
-            code="laser_maintenance_not_scheduled",
-        )
-    if job["unit_status"] == "retired":
-        raise StateError(f"laser unit {job['unit_code']} is retired", code="laser_unit_retired")
     with mutate(conn):
+        job = _maintenance_record(conn, code)
+        if job["status"] != "scheduled":
+            raise StateError(
+                f"laser maintenance {job['code']} is {job['status']};"
+                " only scheduled work can start",
+                code="laser_maintenance_not_scheduled",
+            )
+        if job["unit_status"] == "retired":
+            raise StateError(f"laser unit {job['unit_code']} is retired", code="laser_unit_retired")
         conn.execute(
             "UPDATE laser_maintenance SET status = 'in_progress' WHERE id = ?", (job["id"],)
         )
@@ -1968,21 +1976,21 @@ def complete_maintenance(
     completed = parse_date(completed_on, "completed_on")
     if cost_cents is not None:
         bounded_cents(cost_cents, "cost_cents", maximum=MAX_VALUE_CENTS)
-    job = _maintenance_record(conn, code)
-    if job["status"] != "in_progress":
-        raise StateError(
-            f"laser maintenance {job['code']} is {job['status']};"
-            " only in-progress work can complete",
-            code="laser_maintenance_not_in_progress",
-        )
-    if completed < parse_date(str(job["scheduled_on"])):
-        raise ValidationError(
-            f"completed_on {completed.isoformat()} is before scheduled_on"
-            f" {job['scheduled_on']}",
-            code="maintenance_completed_early",
-        )
-    final_cost = int(job["cost_cents"]) if cost_cents is None else cost_cents
     with mutate(conn):
+        job = _maintenance_record(conn, code)
+        if job["status"] != "in_progress":
+            raise StateError(
+                f"laser maintenance {job['code']} is {job['status']};"
+                " only in-progress work can complete",
+                code="laser_maintenance_not_in_progress",
+            )
+        if completed < parse_date(str(job["scheduled_on"])):
+            raise ValidationError(
+                f"completed_on {completed.isoformat()} is before scheduled_on"
+                f" {job['scheduled_on']}",
+                code="maintenance_completed_early",
+            )
+        final_cost = int(job["cost_cents"]) if cost_cents is None else cost_cents
         conn.execute(
             "UPDATE laser_maintenance SET status = 'done', completed_on = ?,"
             " cost_cents = ? WHERE id = ?",
@@ -2022,13 +2030,13 @@ def cancel_maintenance(conn: sqlite3.Connection, actor: str, code: str) -> dict[
     unit is down because work is running, not as a punishment.
     """
     actor = require_actor(actor)
-    job = _maintenance_record(conn, code)
-    if job["status"] not in ("scheduled", "in_progress"):
-        raise StateError(
-            f"laser maintenance {job['code']} is {job['status']} and cannot be cancelled",
-            code="laser_maintenance_not_cancellable",
-        )
     with mutate(conn):
+        job = _maintenance_record(conn, code)
+        if job["status"] not in ("scheduled", "in_progress"):
+            raise StateError(
+                f"laser maintenance {job['code']} is {job['status']} and cannot be cancelled",
+                code="laser_maintenance_not_cancellable",
+            )
         conn.execute("UPDATE laser_maintenance SET status = 'cancelled' WHERE id = ?", (job["id"],))
         released = release_asset_if_idle(
             conn,
@@ -2082,13 +2090,13 @@ def add_hire(
         raise ValidationError("ends_on must not be before starts_on", code="hire_window")
     bounded_cents(fee_cents, "fee_cents", maximum=MAX_VALUE_CENTS)
     bounded_cents(deposit_cents, "deposit_cents", maximum=MAX_VALUE_CENTS)
-    unit = _unit_record(conn, unit_code)
-    if unit["status"] != "active":
-        raise StateError(
-            f"laser unit {unit['code']} is {unit['status']}; hires need an active unit",
-            code="laser_unit_not_active",
-        )
     with mutate(conn):
+        unit = _unit_record(conn, unit_code)
+        if unit["status"] != "active":
+            raise StateError(
+                f"laser unit {unit['code']} is {unit['status']}; hires need an active unit",
+                code="laser_unit_not_active",
+            )
         unique_code(conn, "laser_hires", hire_code, "laser hire", _EXISTS_CODES)
         clash = conn.execute(
             "SELECT code, starts_on, ends_on FROM laser_hires"
@@ -2159,18 +2167,18 @@ def list_hires(
 def hire_out(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Send a booked unit out; it must still be active to leave."""
     actor = require_actor(actor)
-    hire = _hire_record(conn, code)
-    if hire["status"] != "booked":
-        raise StateError(
-            f"laser hire {hire['code']} is {hire['status']}; only a booked hire can go out",
-            code="laser_hire_not_booked",
-        )
-    if hire["unit_status"] != "active":
-        raise StateError(
-            f"laser unit {hire['unit_code']} is {hire['unit_status']}; it cannot go out",
-            code="laser_unit_not_active",
-        )
     with mutate(conn):
+        hire = _hire_record(conn, code)
+        if hire["status"] != "booked":
+            raise StateError(
+                f"laser hire {hire['code']} is {hire['status']}; only a booked hire can go out",
+                code="laser_hire_not_booked",
+            )
+        if hire["unit_status"] != "active":
+            raise StateError(
+                f"laser unit {hire['unit_code']} is {hire['unit_status']}; it cannot go out",
+                code="laser_unit_not_active",
+            )
         conn.execute("UPDATE laser_hires SET status = 'out' WHERE id = ?", (hire["id"],))
         audit.record(
             conn,
@@ -2238,13 +2246,13 @@ def hire_return(
 def hire_cancel(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Cancel a booked hire; a unit already out must come back."""
     actor = require_actor(actor)
-    hire = _hire_record(conn, code)
-    if hire["status"] != "booked":
-        raise StateError(
-            f"laser hire {hire['code']} is {hire['status']}; only a booked hire can cancel",
-            code="laser_hire_not_booked",
-        )
     with mutate(conn):
+        hire = _hire_record(conn, code)
+        if hire["status"] != "booked":
+            raise StateError(
+                f"laser hire {hire['code']} is {hire['status']}; only a booked hire can cancel",
+                code="laser_hire_not_booked",
+            )
         conn.execute("UPDATE laser_hires SET status = 'cancelled' WHERE id = ?", (hire["id"],))
         audit.record(
             conn,

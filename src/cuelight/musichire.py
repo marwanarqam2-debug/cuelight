@@ -167,24 +167,24 @@ def add_agreement(
     notes: str = "",
 ) -> dict[str, Any]:
     """Draft a hire agreement with a publisher for one production."""
-    production = productions.get_production(conn, production_code)
-    if production["status"] in productions.FROZEN:
-        raise StateError(
-            f"production {production['code']} is {production['status']}",
-            code="production_frozen",
-        )
-    for field, value in (
-        ("per_performance_fee", per_performance_fee_cents),
-        ("parts_rental", parts_rental_cents),
-        ("deposit", deposit_cents),
-    ):
-        bounded_int(value, field, minimum=0, maximum=MAX_CENTS)
-    start = parse_date(starts_on, "starts_on")
-    end = parse_date(ends_on, "ends_on")
-    if end < start:
-        raise ValidationError("ends_on is before starts_on", code="bad_range")
-    agreement_code = clean_code(code, "agreement code")
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        if production["status"] in productions.FROZEN:
+            raise StateError(
+                f"production {production['code']} is {production['status']}",
+                code="production_frozen",
+            )
+        for field, value in (
+            ("per_performance_fee", per_performance_fee_cents),
+            ("parts_rental", parts_rental_cents),
+            ("deposit", deposit_cents),
+        ):
+            bounded_int(value, field, minimum=0, maximum=MAX_CENTS)
+        start = parse_date(starts_on, "starts_on")
+        end = parse_date(ends_on, "ends_on")
+        if end < start:
+            raise ValidationError("ends_on is before starts_on", code="bad_range")
+        agreement_code = clean_code(code, "agreement code")
         clash = conn.execute(
             "SELECT id FROM music_hire_agreements WHERE production_id = ? AND code = ?",
             (int(production["id"]), agreement_code),
@@ -247,11 +247,11 @@ def link_part(
     A part set belongs to at most one live (draft/active) agreement,
     so its charges can never be billed to two publishers.
     """
-    agreement = get_agreement(conn, production_code, code)
-    if agreement["status"] not in ("draft", "active"):
-        raise StateError(f"agreement is {agreement['status']}", code="agreement_final")
-    part = orchestra.get_part(conn, production_code, part_code)
     with mutate(conn):
+        agreement = get_agreement(conn, production_code, code)
+        if agreement["status"] not in ("draft", "active"):
+            raise StateError(f"agreement is {agreement['status']}", code="agreement_final")
+        part = orchestra.get_part(conn, production_code, part_code)
         live = conn.execute(
             "SELECT a.code FROM music_hire_parts hp"
             " JOIN music_hire_agreements a ON a.id = hp.agreement_id"
@@ -288,37 +288,41 @@ def set_agreement_status(
     still held.
     """
     _choice(status, STATUSES, "status")
-    agreement = get_agreement(conn, production_code, code)
-    current = str(agreement["status"])
-    if status not in TRANSITIONS[current]:
-        raise StateError(f"agreement cannot go from {current} to {status}", code="bad_transition")
-    if status == "active":
-        if not agreement["parts"]:
-            raise StateError("link at least one part set before activating", code="no_parts_linked")
-        if int(agreement["deposit_held_cents"]) < int(agreement["deposit_cents"]):
-            raise StateError(
-                "deposit is not held in full:"
-                f" {agreement['deposit_held_cents']} of {agreement['deposit_cents']} cents",
-                code="deposit_not_held",
-            )
-    if status == "closed":
-        blockers = []
-        if agreement["parts_out"]:
-            blockers.append(f"{len(agreement['parts_out'])} part copy(ies) still out")
-        if int(agreement["balance_due_cents"]) > 0:
-            blockers.append(f"balance owing {agreement['balance_due_cents']} cents")
-        if int(agreement["deposit_held_cents"]) > 0:
-            blockers.append(
-                f"deposit still held {agreement['deposit_held_cents']} cents"
-                " (apply or refund it first)"
-            )
-        if blockers:
-            raise StateError(
-                "agreement cannot close: " + "; ".join(blockers), code="closure_blocked"
-            )
-    if status == "cancelled" and int(agreement["deposit_held_cents"]) > 0:
-        raise StateError("refund the held deposit before cancelling", code="deposit_held")
     with mutate(conn):
+        agreement = get_agreement(conn, production_code, code)
+        current = str(agreement["status"])
+        if status not in TRANSITIONS[current]:
+            raise StateError(
+                f"agreement cannot go from {current} to {status}", code="bad_transition"
+            )
+        if status == "active":
+            if not agreement["parts"]:
+                raise StateError(
+                    "link at least one part set before activating", code="no_parts_linked"
+                )
+            if int(agreement["deposit_held_cents"]) < int(agreement["deposit_cents"]):
+                raise StateError(
+                    "deposit is not held in full:"
+                    f" {agreement['deposit_held_cents']} of {agreement['deposit_cents']} cents",
+                    code="deposit_not_held",
+                )
+        if status == "closed":
+            blockers = []
+            if agreement["parts_out"]:
+                blockers.append(f"{len(agreement['parts_out'])} part copy(ies) still out")
+            if int(agreement["balance_due_cents"]) > 0:
+                blockers.append(f"balance owing {agreement['balance_due_cents']} cents")
+            if int(agreement["deposit_held_cents"]) > 0:
+                blockers.append(
+                    f"deposit still held {agreement['deposit_held_cents']} cents"
+                    " (apply or refund it first)"
+                )
+            if blockers:
+                raise StateError(
+                    "agreement cannot close: " + "; ".join(blockers), code="closure_blocked"
+                )
+        if status == "cancelled" and int(agreement["deposit_held_cents"]) > 0:
+            raise StateError("refund the held deposit before cancelling", code="deposit_held")
         conn.execute(
             "UPDATE music_hire_agreements SET status = ? WHERE id = ?",
             (status, int(agreement["id"])),
@@ -342,15 +346,15 @@ def accrue(
 ) -> dict[str, Any]:
     """Accrue rental (once) and per-performance fees for performances
     actually performed inside the agreement window, never twice."""
-    agreement = get_agreement(conn, production_code, code)
-    if agreement["status"] != "active":
-        raise StateError(
-            f"agreement is {agreement['status']}; only active agreements accrue",
-            code="agreement_not_active",
-        )
-    day = parse_date(charged_on, "charged_on")
-    created: list[dict[str, Any]] = []
     with mutate(conn):
+        agreement = get_agreement(conn, production_code, code)
+        if agreement["status"] != "active":
+            raise StateError(
+                f"agreement is {agreement['status']}; only active agreements accrue",
+                code="agreement_not_active",
+            )
+        day = parse_date(charged_on, "charged_on")
+        created: list[dict[str, Any]] = []
         rental = conn.execute(
             "SELECT id FROM music_hire_charges WHERE agreement_id = ?" " AND kind = 'parts_rental'",
             (int(agreement["id"]),),
@@ -444,26 +448,26 @@ def record_charge(
             code="charge_accrues",
         )
     bounded_int(amount_cents, "amount", minimum=1, maximum=MAX_CENTS)
-    agreement = get_agreement(conn, production_code, code)
-    if agreement["status"] != "active":
-        raise StateError(
-            f"agreement is {agreement['status']}; charges need an active agreement",
-            code="agreement_not_active",
-        )
-    day = parse_date(charged_on, "charged_on")
-    if issue_id is not None:
-        issue = conn.execute(
-            "SELECT i.id FROM music_part_issues i"
-            " JOIN music_hire_parts hp ON hp.part_id = i.part_id"
-            " WHERE i.id = ? AND hp.agreement_id = ?",
-            (issue_id, int(agreement["id"])),
-        ).fetchone()
-        if issue is None:
-            raise ValidationError(
-                "issue does not belong to a part linked to this agreement",
-                code="issue_not_linked",
-            )
     with mutate(conn):
+        agreement = get_agreement(conn, production_code, code)
+        if agreement["status"] != "active":
+            raise StateError(
+                f"agreement is {agreement['status']}; charges need an active agreement",
+                code="agreement_not_active",
+            )
+        day = parse_date(charged_on, "charged_on")
+        if issue_id is not None:
+            issue = conn.execute(
+                "SELECT i.id FROM music_part_issues i"
+                " JOIN music_hire_parts hp ON hp.part_id = i.part_id"
+                " WHERE i.id = ? AND hp.agreement_id = ?",
+                (issue_id, int(agreement["id"])),
+            ).fetchone()
+            if issue is None:
+                raise ValidationError(
+                    "issue does not belong to a part linked to this agreement",
+                    code="issue_not_linked",
+                )
         cursor = conn.execute(
             "INSERT INTO music_hire_charges (agreement_id, kind, issue_id,"
             " amount_cents, charged_on, description) VALUES (?, ?, ?, ?, ?, ?)",
@@ -513,49 +517,51 @@ def record_payment(
     """
     _choice(kind, PAYMENT_KINDS, "kind")
     bounded_int(amount_cents, "amount", minimum=1, maximum=MAX_CENTS)
-    agreement = get_agreement(conn, production_code, code)
-    if agreement["status"] in ("closed", "cancelled"):
-        raise StateError(f"agreement is {agreement['status']}", code="agreement_final")
-    if kind not in ("deposit", "deposit_refund") and agreement["status"] != "active":
-        raise StateError(
-            "only deposit lodgements are taken before activation",
-            code="agreement_not_active",
-        )
-    day = parse_date(paid_on, "paid_on")
-    held = int(agreement["deposit_held_cents"])
-    balance = int(agreement["balance_due_cents"])
-    if kind == "deposit":
-        room = int(agreement["deposit_cents"]) - int(agreement["deposit_lodged_cents"])
-        if amount_cents > room:
-            raise StateError(
-                f"deposit would exceed the agreed deposit by {amount_cents - room} cents",
-                code="deposit_overpaid",
-            )
-    elif kind == "payment":
-        if amount_cents > balance:
-            raise StateError(
-                f"payment exceeds the balance owing ({balance} cents)",
-                code="overpayment",
-            )
-    elif kind == "deposit_applied":
-        if amount_cents > held:
-            raise StateError(f"only {held} cents of deposit are held", code="deposit_insufficient")
-        if amount_cents > balance:
-            raise StateError(
-                f"applying more than the balance owing ({balance} cents)",
-                code="overpayment",
-            )
-    else:  # deposit_refund
-        refundable = int(agreement["refundable_cents"])
-        if agreement["status"] == "draft":
-            refundable = held
-        if amount_cents > refundable:
-            raise StateError(
-                f"only {refundable} cents of deposit are refundable"
-                " (the rest covers the balance owing)",
-                code="deposit_not_refundable",
-            )
     with mutate(conn):
+        agreement = get_agreement(conn, production_code, code)
+        if agreement["status"] in ("closed", "cancelled"):
+            raise StateError(f"agreement is {agreement['status']}", code="agreement_final")
+        if kind not in ("deposit", "deposit_refund") and agreement["status"] != "active":
+            raise StateError(
+                "only deposit lodgements are taken before activation",
+                code="agreement_not_active",
+            )
+        day = parse_date(paid_on, "paid_on")
+        held = int(agreement["deposit_held_cents"])
+        balance = int(agreement["balance_due_cents"])
+        if kind == "deposit":
+            room = int(agreement["deposit_cents"]) - int(agreement["deposit_lodged_cents"])
+            if amount_cents > room:
+                raise StateError(
+                    f"deposit would exceed the agreed deposit by {amount_cents - room} cents",
+                    code="deposit_overpaid",
+                )
+        elif kind == "payment":
+            if amount_cents > balance:
+                raise StateError(
+                    f"payment exceeds the balance owing ({balance} cents)",
+                    code="overpayment",
+                )
+        elif kind == "deposit_applied":
+            if amount_cents > held:
+                raise StateError(
+                    f"only {held} cents of deposit are held", code="deposit_insufficient"
+                )
+            if amount_cents > balance:
+                raise StateError(
+                    f"applying more than the balance owing ({balance} cents)",
+                    code="overpayment",
+                )
+        else:  # deposit_refund
+            refundable = int(agreement["refundable_cents"])
+            if agreement["status"] == "draft":
+                refundable = held
+            if amount_cents > refundable:
+                raise StateError(
+                    f"only {refundable} cents of deposit are refundable"
+                    " (the rest covers the balance owing)",
+                    code="deposit_not_refundable",
+                )
         cursor = conn.execute(
             "INSERT INTO music_hire_payments (agreement_id, kind, amount_cents,"
             " paid_on, reference) VALUES (?, ?, ?, ?, ?)",

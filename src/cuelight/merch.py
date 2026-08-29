@@ -163,8 +163,8 @@ def add_product(
     bounded_int(royalty_bp, "royalty_bp", minimum=0, maximum=10_000)
     bounded_int(tax_bp, "tax_bp", minimum=0, maximum=10_000)
     bounded_int(reorder_level, "reorder_level", minimum=0, maximum=100_000)
-    production = productions.get_production(conn, production_code) if production_code else None
     with mutate(conn):
+        production = productions.get_production(conn, production_code) if production_code else None
         if conn.execute("SELECT id FROM merch_products WHERE code = ?", (product_code,)).fetchone():
             raise ConflictError(f"product {product_code} already exists", code="product_exists")
         cursor = conn.execute(
@@ -242,14 +242,16 @@ def set_product_status(
 ) -> dict[str, Any]:
     """Put on sale, withdraw or discontinue a product."""
     _choice(status, PRODUCT_STATUSES, "status")
-    product = _product_row(conn, code)
-    if product["status"] == status:
-        raise StateError(f"product {product['code']} is already {status}", code="no_change")
-    if product["status"] == "discontinued":
-        raise StateError(f"product {product['code']} is discontinued", code="product_discontinued")
-    if status == "draft":
-        raise StateError("a product cannot return to draft", code="no_return_to_draft")
     with mutate(conn):
+        product = _product_row(conn, code)
+        if product["status"] == status:
+            raise StateError(f"product {product['code']} is already {status}", code="no_change")
+        if product["status"] == "discontinued":
+            raise StateError(
+                f"product {product['code']} is discontinued", code="product_discontinued"
+            )
+        if status == "draft":
+            raise StateError("a product cannot return to draft", code="no_return_to_draft")
         if status == "discontinued":
             units = conn.execute(
                 "SELECT COALESCE(SUM(units), 0) AS units FROM merch_stock" " WHERE product_id = ?",
@@ -278,10 +280,12 @@ def set_product_price(
 ) -> dict[str, Any]:
     """Change the list price; past sales keep their snapshot."""
     bounded_int(price_cents, "price_cents", minimum=0, maximum=100_000_000)
-    product = _product_row(conn, code)
-    if product["status"] == "discontinued":
-        raise StateError(f"product {product['code']} is discontinued", code="product_discontinued")
     with mutate(conn):
+        product = _product_row(conn, code)
+        if product["status"] == "discontinued":
+            raise StateError(
+                f"product {product['code']} is discontinued", code="product_discontinued"
+            )
         conn.execute(
             "UPDATE merch_products SET price_cents = ? WHERE id = ?",
             (price_cents, product["id"]),
@@ -324,12 +328,12 @@ def add_stall(
     float_cents: int = 0,
 ) -> dict[str, Any]:
     """Open a merchandise stall at a venue with its cash float."""
-    venue = venues.get_venue(conn, venue_code)
-    if venue["status"] == "closed":
-        raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
-    stall_code = clean_code(code, "stall code")
-    bounded_int(float_cents, "float_cents", minimum=0, maximum=10_000_000)
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
+        if venue["status"] == "closed":
+            raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
+        stall_code = clean_code(code, "stall code")
+        bounded_int(float_cents, "float_cents", minimum=0, maximum=10_000_000)
         if conn.execute(
             "SELECT id FROM merch_stalls WHERE venue_id = ? AND code = ?",
             (venue["id"], stall_code),
@@ -379,10 +383,10 @@ def set_stall_status(
 ) -> dict[str, Any]:
     """Open or close a stall; closing with stock needs it moved or counted."""
     _choice(status, STALL_STATUSES, "status")
-    stall = _stall_row(conn, venue_code, code)
-    if stall["status"] == status:
-        raise StateError(f"stall {stall['code']} is already {status}", code="no_change")
     with mutate(conn):
+        stall = _stall_row(conn, venue_code, code)
+        if stall["status"] == status:
+            raise StateError(f"stall {stall['code']} is already {status}", code="no_change")
         conn.execute("UPDATE merch_stalls SET status = ? WHERE id = ?", (status, stall["id"]))
         audit.record(
             conn,
@@ -412,14 +416,16 @@ def deliver_stock(
 ) -> dict[str, Any]:
     """Deliver units to a stall shelf."""
     bounded_int(units, "units", minimum=1, maximum=1_000_000)
-    stall = _stall_row(conn, venue_code, stall_code)
-    product = _product_row(conn, product_code)
-    if product["status"] == "discontinued":
-        raise StateError(f"product {product['code']} is discontinued", code="product_discontinued")
-    cost = int(product["cost_cents"]) if unit_cost_cents is None else unit_cost_cents
-    bounded_int(cost, "unit_cost_cents", minimum=0, maximum=100_000_000)
-    day = parse_date(delivered_on, "delivered_on").isoformat()
     with mutate(conn):
+        stall = _stall_row(conn, venue_code, stall_code)
+        product = _product_row(conn, product_code)
+        if product["status"] == "discontinued":
+            raise StateError(
+                f"product {product['code']} is discontinued", code="product_discontinued"
+            )
+        cost = int(product["cost_cents"]) if unit_cost_cents is None else unit_cost_cents
+        bounded_int(cost, "unit_cost_cents", minimum=0, maximum=100_000_000)
+        day = parse_date(delivered_on, "delivered_on").isoformat()
         on_hand = _adjust_stock(
             conn,
             stall_id=int(stall["id"]),
@@ -460,13 +466,13 @@ def transfer_stock(
 ) -> dict[str, Any]:
     """Move units between two stalls at the same venue."""
     bounded_int(units, "units", minimum=1, maximum=1_000_000)
-    source = _stall_row(conn, venue_code, from_stall_code)
-    target = _stall_row(conn, venue_code, to_stall_code)
-    if source["id"] == target["id"]:
-        raise ValidationError("source and target stall are the same", code="same_stall")
-    product = _product_row(conn, product_code)
-    day = parse_date(moved_on, "moved_on").isoformat()
     with mutate(conn):
+        source = _stall_row(conn, venue_code, from_stall_code)
+        target = _stall_row(conn, venue_code, to_stall_code)
+        if source["id"] == target["id"]:
+            raise ValidationError("source and target stall are the same", code="same_stall")
+        product = _product_row(conn, product_code)
+        day = parse_date(moved_on, "moved_on").isoformat()
         source_on_hand = _adjust_stock(
             conn,
             stall_id=int(source["id"]),
@@ -517,14 +523,14 @@ def write_off_stock(
 ) -> dict[str, Any]:
     """Write off damaged/shrunk units with a second person's approval."""
     bounded_int(units, "units", minimum=1, maximum=1_000_000)
-    stall = _stall_row(conn, venue_code, stall_code)
-    product = _product_row(conn, product_code)
-    day = parse_date(written_off_on, "written_off_on").isoformat()
-    clean_reason = clean_text(reason, "reason", max_length=500)
-    clean_approver = clean_text(approver, "approver")
-    if clean_approver.lower() == actor.strip().lower():
-        raise StateError("the approver cannot be the person writing off", code="self_approval")
     with mutate(conn):
+        stall = _stall_row(conn, venue_code, stall_code)
+        product = _product_row(conn, product_code)
+        day = parse_date(written_off_on, "written_off_on").isoformat()
+        clean_reason = clean_text(reason, "reason", max_length=500)
+        clean_approver = clean_text(approver, "approver")
+        if clean_approver.lower() == actor.strip().lower():
+            raise StateError("the approver cannot be the person writing off", code="self_approval")
         on_hand = _adjust_stock(
             conn,
             stall_id=int(stall["id"]),
@@ -634,68 +640,68 @@ def sell(
     _choice(payment_method, PAYMENT_METHODS, "payment_method")
     if not lines:
         raise ValidationError("a sale needs at least one line", code="empty_sale")
-    stall = _stall_row(conn, venue_code, stall_code)
-    if stall["status"] != "open":
-        raise StateError(f"stall {stall['code']} is closed", code="stall_closed")
-    moment = parse_datetime(sold_at, "sold_at")
-    performance = boxoffice.get_performance(conn, performance_id) if performance_id else None
-    seller_name = clean_text(seller, "seller", allow_empty=True) or actor
-    prepared: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    for raw in lines:
-        product = _product_row(conn, str(raw.get("product_code", "")))
-        if product["code"] in seen:
-            raise ValidationError(
-                f"product {product['code']} appears twice; combine the lines",
-                code="duplicate_line",
-            )
-        seen.add(str(product["code"]))
-        if product["status"] != "on_sale":
-            raise StateError(
-                f"product {product['code']} is {product['status']}, not on sale",
-                code="product_not_on_sale",
-            )
-        units = int(raw.get("units", 0))
-        bounded_int(units, "units", minimum=1, maximum=100_000)
-        discount_bp = int(raw.get("discount_bp", 0))
-        bounded_int(discount_bp, "discount_bp", minimum=0, maximum=MAX_LINE_DISCOUNT_BP)
-        gross = units * int(product["price_cents"])
-        discount = apply_bp(gross, discount_bp)
-        net = gross - discount
-        prepared.append(
-            {
-                "product": product,
-                "units": units,
-                "discount_bp": discount_bp,
-                "gross_cents": gross,
-                "discount_cents": discount,
-                "net_cents": net,
-                "royalty_cents": apply_bp(net, int(product["royalty_bp"])),
-                "tax_cents": apply_bp(net, int(product["tax_bp"])),
-                "cost_cents": units * int(product["cost_cents"]),
-            }
-        )
-    total = sum(p["net_cents"] for p in prepared)
-    if payment_method == "cash":
-        bounded_int(tendered_cents, "tendered_cents", minimum=0, maximum=100_000_000)
-        if tendered_cents < total:
-            raise ValidationError(
-                f"tendered {tendered_cents} is less than the total {total}",
-                code="under_tendered",
-            )
-        change = tendered_cents - total
-    elif payment_method == "card":
-        tendered_cents = total
-        change = 0
-    else:  # comp
-        if not comp_reason.strip():
-            raise ValidationError("a comp sale needs a reason", code="comp_reason_required")
-        authoriser = clean_text(comp_authoriser, "comp_authoriser")
-        if authoriser.lower() == seller_name.lower():
-            raise StateError("the comp authoriser cannot be the seller", code="self_approval")
-        tendered_cents = 0
-        change = 0
     with mutate(conn):
+        stall = _stall_row(conn, venue_code, stall_code)
+        if stall["status"] != "open":
+            raise StateError(f"stall {stall['code']} is closed", code="stall_closed")
+        moment = parse_datetime(sold_at, "sold_at")
+        performance = boxoffice.get_performance(conn, performance_id) if performance_id else None
+        seller_name = clean_text(seller, "seller", allow_empty=True) or actor
+        prepared: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for raw in lines:
+            product = _product_row(conn, str(raw.get("product_code", "")))
+            if product["code"] in seen:
+                raise ValidationError(
+                    f"product {product['code']} appears twice; combine the lines",
+                    code="duplicate_line",
+                )
+            seen.add(str(product["code"]))
+            if product["status"] != "on_sale":
+                raise StateError(
+                    f"product {product['code']} is {product['status']}, not on sale",
+                    code="product_not_on_sale",
+                )
+            units = int(raw.get("units", 0))
+            bounded_int(units, "units", minimum=1, maximum=100_000)
+            discount_bp = int(raw.get("discount_bp", 0))
+            bounded_int(discount_bp, "discount_bp", minimum=0, maximum=MAX_LINE_DISCOUNT_BP)
+            gross = units * int(product["price_cents"])
+            discount = apply_bp(gross, discount_bp)
+            net = gross - discount
+            prepared.append(
+                {
+                    "product": product,
+                    "units": units,
+                    "discount_bp": discount_bp,
+                    "gross_cents": gross,
+                    "discount_cents": discount,
+                    "net_cents": net,
+                    "royalty_cents": apply_bp(net, int(product["royalty_bp"])),
+                    "tax_cents": apply_bp(net, int(product["tax_bp"])),
+                    "cost_cents": units * int(product["cost_cents"]),
+                }
+            )
+        total = sum(p["net_cents"] for p in prepared)
+        if payment_method == "cash":
+            bounded_int(tendered_cents, "tendered_cents", minimum=0, maximum=100_000_000)
+            if tendered_cents < total:
+                raise ValidationError(
+                    f"tendered {tendered_cents} is less than the total {total}",
+                    code="under_tendered",
+                )
+            change = tendered_cents - total
+        elif payment_method == "card":
+            tendered_cents = total
+            change = 0
+        else:  # comp
+            if not comp_reason.strip():
+                raise ValidationError("a comp sale needs a reason", code="comp_reason_required")
+            authoriser = clean_text(comp_authoriser, "comp_authoriser")
+            if authoriser.lower() == seller_name.lower():
+                raise StateError("the comp authoriser cannot be the seller", code="self_approval")
+            tendered_cents = 0
+            change = 0
         cursor = conn.execute(
             "INSERT INTO merch_sales (stall_id, performance_id, sold_at, seller,"
             " payment_method, total_cents, tendered_cents, change_cents, comp_reason,"
@@ -796,41 +802,41 @@ def refund_line(
 ) -> dict[str, Any]:
     """Refund units from one sale line, reversing royalty and tax."""
     bounded_int(units, "units", minimum=1, maximum=100_000)
-    sale = _sale_view(conn, sale_id)
-    if sale["status"] in ("refunded", "void"):
-        raise StateError(f"sale {sale_id} is {sale['status']}", code="sale_closed")
-    if sale["payment_method"] == "comp":
-        raise StateError("a comp sale cannot be refunded", code="comp_refund")
-    product = _product_row(conn, product_code)
-    line = next((item for item in sale["lines"] if item["product_id"] == product["id"]), None)
-    if line is None:
-        raise NotFoundError(
-            f"product {product['code']} is not on sale {sale_id}", code="line_not_found"
-        )
-    refundable = int(line["units"]) - int(line["refunded_units"])
-    if units > refundable:
-        raise ConflictError(
-            f"only {refundable} unit(s) of {product['code']} remain refundable",
-            code="refund_exceeds_sale",
-        )
-    day = parse_date(refunded_on, "refunded_on").isoformat()
-    # Pro-rate the line money by units, exact on the final refund.
-    if units == refundable:
-        already = conn.execute(
-            "SELECT COALESCE(SUM(refund_cents), 0) AS r,"
-            " COALESCE(SUM(royalty_reversed_cents), 0) AS roy,"
-            " COALESCE(SUM(tax_reversed_cents), 0) AS tax FROM merch_refunds"
-            " WHERE sale_line_id = ?",
-            (line["id"],),
-        ).fetchone()
-        refund_cents = int(line["net_cents"]) - int(already["r"])
-        royalty_reversed = int(line["royalty_cents"]) - int(already["roy"])
-        tax_reversed = int(line["tax_cents"]) - int(already["tax"])
-    else:
-        refund_cents = int(line["net_cents"]) * units // int(line["units"])
-        royalty_reversed = int(line["royalty_cents"]) * units // int(line["units"])
-        tax_reversed = int(line["tax_cents"]) * units // int(line["units"])
     with mutate(conn):
+        sale = _sale_view(conn, sale_id)
+        if sale["status"] in ("refunded", "void"):
+            raise StateError(f"sale {sale_id} is {sale['status']}", code="sale_closed")
+        if sale["payment_method"] == "comp":
+            raise StateError("a comp sale cannot be refunded", code="comp_refund")
+        product = _product_row(conn, product_code)
+        line = next((item for item in sale["lines"] if item["product_id"] == product["id"]), None)
+        if line is None:
+            raise NotFoundError(
+                f"product {product['code']} is not on sale {sale_id}", code="line_not_found"
+            )
+        refundable = int(line["units"]) - int(line["refunded_units"])
+        if units > refundable:
+            raise ConflictError(
+                f"only {refundable} unit(s) of {product['code']} remain refundable",
+                code="refund_exceeds_sale",
+            )
+        day = parse_date(refunded_on, "refunded_on").isoformat()
+        # Pro-rate the line money by units, exact on the final refund.
+        if units == refundable:
+            already = conn.execute(
+                "SELECT COALESCE(SUM(refund_cents), 0) AS r,"
+                " COALESCE(SUM(royalty_reversed_cents), 0) AS roy,"
+                " COALESCE(SUM(tax_reversed_cents), 0) AS tax FROM merch_refunds"
+                " WHERE sale_line_id = ?",
+                (line["id"],),
+            ).fetchone()
+            refund_cents = int(line["net_cents"]) - int(already["r"])
+            royalty_reversed = int(line["royalty_cents"]) - int(already["roy"])
+            tax_reversed = int(line["tax_cents"]) - int(already["tax"])
+        else:
+            refund_cents = int(line["net_cents"]) * units // int(line["units"])
+            royalty_reversed = int(line["royalty_cents"]) * units // int(line["units"])
+            tax_reversed = int(line["tax_cents"]) * units // int(line["units"])
         cursor = conn.execute(
             "INSERT INTO merch_refunds (sale_id, sale_line_id, units, refund_cents,"
             " royalty_reversed_cents, tax_reversed_cents, damaged, refunded_on, reason)"
@@ -899,14 +905,14 @@ def void_sale(
     conn: sqlite3.Connection, actor: str, sale_id: int, *, reason: str, authoriser: str
 ) -> dict[str, Any]:
     """Void a same-day mistake: all units back, no money kept."""
-    sale = _sale_view(conn, sale_id)
-    if sale["status"] != "completed":
-        raise StateError(f"sale {sale_id} is {sale['status']}", code="sale_not_voidable")
-    clean_authoriser = clean_text(authoriser, "authoriser")
-    if clean_authoriser.lower() == str(sale["seller"]).lower():
-        raise StateError("the void authoriser cannot be the seller", code="self_approval")
-    day = str(sale["sold_at"])[:10]
     with mutate(conn):
+        sale = _sale_view(conn, sale_id)
+        if sale["status"] != "completed":
+            raise StateError(f"sale {sale_id} is {sale['status']}", code="sale_not_voidable")
+        clean_authoriser = clean_text(authoriser, "authoriser")
+        if clean_authoriser.lower() == str(sale["seller"]).lower():
+            raise StateError("the void authoriser cannot be the seller", code="self_approval")
+        day = str(sale["sold_at"])[:10]
         for line in sale["lines"]:
             _adjust_stock(
                 conn,
@@ -978,9 +984,9 @@ def start_count(
     counted_by: str,
 ) -> dict[str, Any]:
     """Open a stock count, snapshotting the ledger for every stocked line."""
-    stall = _stall_row(conn, venue_code, stall_code)
-    day = parse_date(counted_on, "counted_on").isoformat()
     with mutate(conn):
+        stall = _stall_row(conn, venue_code, stall_code)
+        day = parse_date(counted_on, "counted_on").isoformat()
         open_count = conn.execute(
             "SELECT id FROM merch_counts WHERE stall_id = ? AND status = 'open'",
             (stall["id"],),
@@ -1026,11 +1032,11 @@ def record_count_line(
 ) -> dict[str, Any]:
     """Record the physical count for one product (adds lines not stocked)."""
     bounded_int(counted_units, "counted_units", minimum=0, maximum=1_000_000)
-    count = _count_view(conn, count_id)
-    if count["status"] != "open":
-        raise StateError(f"count {count_id} is {count['status']}", code="count_not_open")
-    product = _product_row(conn, product_code)
     with mutate(conn):
+        count = _count_view(conn, count_id)
+        if count["status"] != "open":
+            raise StateError(f"count {count_id} is {count['status']}", code="count_not_open")
+        product = _product_row(conn, product_code)
         existing = conn.execute(
             "SELECT id FROM merch_count_lines WHERE count_id = ? AND product_id = ?",
             (count_id, product["id"]),
@@ -1062,13 +1068,13 @@ def post_count(
     conn: sqlite3.Connection, actor: str, count_id: int, *, approved_by: str
 ) -> dict[str, Any]:
     """Post count adjustments; the approver cannot be the counter."""
-    count = _count_view(conn, count_id)
-    if count["status"] != "open":
-        raise StateError(f"count {count_id} is {count['status']}", code="count_not_open")
-    approver = clean_text(approved_by, "approved_by")
-    if approver.lower() == str(count["counted_by"]).lower():
-        raise StateError("the count approver cannot be the counter", code="self_approval")
     with mutate(conn):
+        count = _count_view(conn, count_id)
+        if count["status"] != "open":
+            raise StateError(f"count {count_id} is {count['status']}", code="count_not_open")
+        approver = clean_text(approved_by, "approved_by")
+        if approver.lower() == str(count["counted_by"]).lower():
+            raise StateError("the count approver cannot be the counter", code="self_approval")
         for line in count["lines"]:
             delta = int(line["counted_units"]) - int(line["ledger_units"])
             if delta:
@@ -1099,10 +1105,10 @@ def post_count(
 
 def cancel_count(conn: sqlite3.Connection, actor: str, count_id: int) -> dict[str, Any]:
     """Cancel an open count without touching stock."""
-    count = _count_view(conn, count_id)
-    if count["status"] != "open":
-        raise StateError(f"count {count_id} is {count['status']}", code="count_not_open")
     with mutate(conn):
+        count = _count_view(conn, count_id)
+        if count["status"] != "open":
+            raise StateError(f"count {count_id} is {count['status']}", code="count_not_open")
         conn.execute("UPDATE merch_counts SET status = 'cancelled' WHERE id = ?", (count_id,))
         audit.record(conn, actor, "merch.count_cancel", "merch_count", count_id, {})
     return _count_view(conn, count_id)
@@ -1266,16 +1272,16 @@ def settle_royalty(
 ) -> dict[str, Any]:
     """Record a royalty settlement payment; cannot overpay what is due."""
     bounded_int(amount_cents, "amount_cents", minimum=1, maximum=100_000_000)
-    production = productions.get_production(conn, production_code)
-    report = royalty_report(conn, production_code=production_code)
-    due = report["due_cents"]
-    if amount_cents > due:
-        raise ConflictError(
-            f"settlement {amount_cents} exceeds royalty due {due} for" f" {production['code']}",
-            code="royalty_overpay",
-        )
-    day = parse_date(settled_on, "settled_on").isoformat()
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        report = royalty_report(conn, production_code=production_code)
+        due = report["due_cents"]
+        if amount_cents > due:
+            raise ConflictError(
+                f"settlement {amount_cents} exceeds royalty due {due} for" f" {production['code']}",
+                code="royalty_overpay",
+            )
+        day = parse_date(settled_on, "settled_on").isoformat()
         cursor = conn.execute(
             "INSERT INTO merch_royalty_settlements (production_id, amount_cents,"
             " settled_on, reference) VALUES (?, ?, ?, ?)",

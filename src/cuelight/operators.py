@@ -109,11 +109,11 @@ def set_operator_active(
     out, and deactivation is always done by somebody else.
     """
     actor = require_actor(actor)
-    operator = _record(conn, code)
-    if bool(operator["active"]) == active:
-        state = "active" if active else "deactivated"
-        raise StateError(f"operator {operator['code']} is already {state}", code="no_change")
     with mutate(conn, actor=actor):
+        operator = _record(conn, code)
+        if bool(operator["active"]) == active:
+            state = "active" if active else "deactivated"
+            raise StateError(f"operator {operator['code']} is already {state}", code="no_change")
         conn.execute(
             "UPDATE operators SET active = ?,"
             " deactivated_at = CASE WHEN ? THEN NULL"
@@ -160,22 +160,22 @@ def set_require_operator(conn: sqlite3.Connection, actor: str, *, enabled: bool)
     flag is touched.
     """
     actor = require_actor(actor)
-    current = operator_required(conn)
-    if current == enabled:
-        state = "on" if enabled else "off"
-        raise StateError(f"require_operator is already {state}", code="no_change")
-    if enabled:
-        row = conn.execute(
-            "SELECT role, active FROM operators WHERE code = ?",
-            (actor.strip().upper(),),
-        ).fetchone()
-        if row is None or not int(row["active"]) or str(row["role"]) == "viewer":
-            raise StateError(
-                "register the acting operator first: --actor must be the code of "
-                "an active, non-viewer operator before require can be turned on",
-                code="operator_not_registered",
-            )
     with mutate(conn, actor=actor):
+        current = operator_required(conn)
+        if current == enabled:
+            state = "on" if enabled else "off"
+            raise StateError(f"require_operator is already {state}", code="no_change")
+        if enabled:
+            row = conn.execute(
+                "SELECT role, active FROM operators WHERE code = ?",
+                (actor.strip().upper(),),
+            ).fetchone()
+            if row is None or not int(row["active"]) or str(row["role"]) == "viewer":
+                raise StateError(
+                    "register the acting operator first: --actor must be the code of "
+                    "an active, non-viewer operator before require can be turned on",
+                    code="operator_not_registered",
+                )
         conn.execute(
             "INSERT INTO settings (key, value) VALUES ('require_operator', ?)"
             " ON CONFLICT (key) DO UPDATE SET value = excluded.value,"
