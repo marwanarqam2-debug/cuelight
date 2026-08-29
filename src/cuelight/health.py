@@ -152,14 +152,14 @@ def set_practitioner_status(
 ) -> dict[str, Any]:
     """Activate/deactivate a practitioner; booked sessions block it."""
     status = _choice(status, ("active", "inactive"), "status")
-    practitioner = get_practitioner(conn, code)
-    if status == "inactive" and int(practitioner["booked_count"]) > 0:
-        raise StateError(
-            f"{practitioner['code']} still has {practitioner['booked_count']}"
-            " booked appointment(s)",
-            code="practitioner_booked",
-        )
     with mutate(conn):
+        practitioner = get_practitioner(conn, code)
+        if status == "inactive" and int(practitioner["booked_count"]) > 0:
+            raise StateError(
+                f"{practitioner['code']} still has {practitioner['booked_count']}"
+                " booked appointment(s)",
+                code="practitioner_booked",
+            )
         conn.execute(
             "UPDATE health_practitioners SET status = ? WHERE id = ?",
             (status, practitioner["id"]),
@@ -244,27 +244,27 @@ def add_episode(
     """Open a health episode for a company member."""
     kind = _choice(kind, EPISODE_KINDS, "kind")
     fitness = _choice(fitness, FITNESS_STATES, "fitness")
-    person = people.get_person(conn, person_code)
-    started = parse_date(started_on, "started_on")
-    expected: date | None = None
-    if expected_return_on is not None:
-        expected = parse_date(expected_return_on, "expected_return_on")
-        if expected < started:
-            raise ValidationError(
-                "expected return cannot precede the episode start", code="bad_range"
-            )
-    production_id: int | None = None
-    if production_code is not None:
-        production = conn.execute(
-            "SELECT id FROM productions WHERE code = ?",
-            (clean_code(production_code, "production code"),),
-        ).fetchone()
-        if production is None:
-            raise NotFoundError(
-                f"production {production_code} does not exist", code="production_not_found"
-            )
-        production_id = int(production["id"])
     with mutate(conn):
+        person = people.get_person(conn, person_code)
+        started = parse_date(started_on, "started_on")
+        expected: date | None = None
+        if expected_return_on is not None:
+            expected = parse_date(expected_return_on, "expected_return_on")
+            if expected < started:
+                raise ValidationError(
+                    "expected return cannot precede the episode start", code="bad_range"
+                )
+        production_id: int | None = None
+        if production_code is not None:
+            production = conn.execute(
+                "SELECT id FROM productions WHERE code = ?",
+                (clean_code(production_code, "production code"),),
+            ).fetchone()
+            if production is None:
+                raise NotFoundError(
+                    f"production {production_code} does not exist", code="production_not_found"
+                )
+            production_id = int(production["id"])
         cursor = conn.execute(
             "INSERT INTO health_episodes (person_id, production_id, kind,"
             " body_area, description, fitness, status, started_on,"
@@ -342,22 +342,22 @@ def set_fitness(
 ) -> dict[str, Any]:
     """Record a fitness change on a live episode."""
     fitness = _choice(fitness, FITNESS_STATES, "fitness")
-    episode = _episode_view(conn, episode_id)
-    if episode["status"] in ("cleared", "closed"):
-        raise StateError(
-            f"episode #{episode_id} is {episode['status']}; fitness is settled",
-            code="episode_settled",
-        )
-    expected: str | None = episode["expected_return_on"]
-    if expected_return_on is not None:
-        parsed = parse_date(expected_return_on, "expected_return_on")
-        if parsed.isoformat() < episode["started_on"]:
-            raise ValidationError(
-                "expected return cannot precede the episode start", code="bad_range"
-            )
-        expected = parsed.isoformat()
-    status = "under_treatment" if episode["status"] == "open" else episode["status"]
     with mutate(conn):
+        episode = _episode_view(conn, episode_id)
+        if episode["status"] in ("cleared", "closed"):
+            raise StateError(
+                f"episode #{episode_id} is {episode['status']}; fitness is settled",
+                code="episode_settled",
+            )
+        expected: str | None = episode["expected_return_on"]
+        if expected_return_on is not None:
+            parsed = parse_date(expected_return_on, "expected_return_on")
+            if parsed.isoformat() < episode["started_on"]:
+                raise ValidationError(
+                    "expected return cannot precede the episode start", code="bad_range"
+                )
+            expected = parsed.isoformat()
+        status = "under_treatment" if episode["status"] == "open" else episode["status"]
         conn.execute(
             "UPDATE health_episodes SET fitness = ?, status = ?,"
             " expected_return_on = ? WHERE id = ?",
@@ -381,22 +381,22 @@ def clear_episode(
     conn: sqlite3.Connection, actor: str, episode_id: int, *, cleared_on: str, note: str
 ) -> dict[str, Any]:
     """Clear a person back to full duties; requires fit + a note."""
-    episode = _episode_view(conn, episode_id)
-    if episode["status"] not in ("open", "under_treatment"):
-        raise StateError(
-            f"episode #{episode_id} is {episode['status']}; it cannot be cleared",
-            code="bad_transition",
-        )
-    if episode["fitness"] != "fit":
-        raise StateError(
-            f"{episode['person_code']} is {episode['fitness']};"
-            " clearance requires fitness 'fit' first",
-            code="not_fit",
-        )
-    cleared = parse_date(cleared_on, "cleared_on")
-    if cleared.isoformat() < episode["started_on"]:
-        raise ValidationError("clearance cannot precede the episode start", code="bad_range")
     with mutate(conn):
+        episode = _episode_view(conn, episode_id)
+        if episode["status"] not in ("open", "under_treatment"):
+            raise StateError(
+                f"episode #{episode_id} is {episode['status']}; it cannot be cleared",
+                code="bad_transition",
+            )
+        if episode["fitness"] != "fit":
+            raise StateError(
+                f"{episode['person_code']} is {episode['fitness']};"
+                " clearance requires fitness 'fit' first",
+                code="not_fit",
+            )
+        cleared = parse_date(cleared_on, "cleared_on")
+        if cleared.isoformat() < episode["started_on"]:
+            raise ValidationError("clearance cannot precede the episode start", code="bad_range")
         conn.execute(
             "UPDATE health_episodes SET status = 'cleared', cleared_on = ?,"
             " clearance_note = ? WHERE id = ?",
@@ -408,18 +408,18 @@ def clear_episode(
 
 def close_episode(conn: sqlite3.Connection, actor: str, episode_id: int) -> dict[str, Any]:
     """Close a cleared episode once no appointments remain booked."""
-    episode = _episode_view(conn, episode_id)
-    if episode["status"] != "cleared":
-        raise StateError(
-            f"episode #{episode_id} is {episode['status']}; only cleared" " episodes close",
-            code="bad_transition",
-        )
-    if int(episode["booked_count"]) > 0:
-        raise StateError(
-            f"episode #{episode_id} still has booked appointments",
-            code="episode_booked",
-        )
     with mutate(conn):
+        episode = _episode_view(conn, episode_id)
+        if episode["status"] != "cleared":
+            raise StateError(
+                f"episode #{episode_id} is {episode['status']}; only cleared" " episodes close",
+                code="bad_transition",
+            )
+        if int(episode["booked_count"]) > 0:
+            raise StateError(
+                f"episode #{episode_id} still has booked appointments",
+                code="episode_booked",
+            )
         conn.execute("UPDATE health_episodes SET status = 'closed' WHERE id = ?", (episode_id,))
         audit.record(conn, actor, "health.episode_close", "health_episode", episode_id, {})
     return _episode_view(conn, episode_id)
@@ -490,56 +490,56 @@ def book_appointment(
     fee_cents: int | None = None,
 ) -> dict[str, Any]:
     """Book a person with a practitioner, clash-checked both ways."""
-    practitioner = get_practitioner(conn, practitioner_code)
-    if practitioner["status"] != "active":
-        raise StateError(
-            f"{practitioner['code']} is inactive and takes no bookings",
-            code="practitioner_inactive",
-        )
-    person = people.get_person(conn, person_code)
-    starts = parse_datetime(starts_at, "starts_at")
-    length = bounded_int(
-        minutes if minutes is not None else int(practitioner["session_minutes"]),
-        "minutes",
-        minimum=5,
-        maximum=480,
-    )
-    fee = bounded_int(
-        fee_cents if fee_cents is not None else int(practitioner["session_fee_cents"]),
-        "fee_cents",
-        minimum=0,
-        maximum=10_000_000,
-    )
-    if episode_id is not None:
-        episode = _episode_view(conn, episode_id)
-        if int(episode["person_id"]) != int(person["id"]):
-            raise ValidationError(
-                f"episode #{episode_id} belongs to {episode['person_code']},"
-                f" not {person['code']}",
-                code="episode_person_mismatch",
-            )
-        if episode["status"] == "closed":
-            raise StateError(f"episode #{episode_id} is closed", code="episode_closed")
-    ends = starts + timedelta(minutes=length)
-    if _clash(
-        conn,
-        column="practitioner_id",
-        owner_id=int(practitioner["id"]),
-        starts=starts,
-        ends=ends,
-    ):
-        raise ConflictError(
-            f"{practitioner['code']} already has an appointment overlapping"
-            f" {format_datetime(starts)}",
-            code="practitioner_clash",
-        )
-    if _clash(conn, column="person_id", owner_id=int(person["id"]), starts=starts, ends=ends):
-        raise ConflictError(
-            f"{person['code']} already has an appointment overlapping"
-            f" {format_datetime(starts)}",
-            code="person_clash",
-        )
     with mutate(conn):
+        practitioner = get_practitioner(conn, practitioner_code)
+        if practitioner["status"] != "active":
+            raise StateError(
+                f"{practitioner['code']} is inactive and takes no bookings",
+                code="practitioner_inactive",
+            )
+        person = people.get_person(conn, person_code)
+        starts = parse_datetime(starts_at, "starts_at")
+        length = bounded_int(
+            minutes if minutes is not None else int(practitioner["session_minutes"]),
+            "minutes",
+            minimum=5,
+            maximum=480,
+        )
+        fee = bounded_int(
+            fee_cents if fee_cents is not None else int(practitioner["session_fee_cents"]),
+            "fee_cents",
+            minimum=0,
+            maximum=10_000_000,
+        )
+        if episode_id is not None:
+            episode = _episode_view(conn, episode_id)
+            if int(episode["person_id"]) != int(person["id"]):
+                raise ValidationError(
+                    f"episode #{episode_id} belongs to {episode['person_code']},"
+                    f" not {person['code']}",
+                    code="episode_person_mismatch",
+                )
+            if episode["status"] == "closed":
+                raise StateError(f"episode #{episode_id} is closed", code="episode_closed")
+        ends = starts + timedelta(minutes=length)
+        if _clash(
+            conn,
+            column="practitioner_id",
+            owner_id=int(practitioner["id"]),
+            starts=starts,
+            ends=ends,
+        ):
+            raise ConflictError(
+                f"{practitioner['code']} already has an appointment overlapping"
+                f" {format_datetime(starts)}",
+                code="practitioner_clash",
+            )
+        if _clash(conn, column="person_id", owner_id=int(person["id"]), starts=starts, ends=ends):
+            raise ConflictError(
+                f"{person['code']} already has an appointment overlapping"
+                f" {format_datetime(starts)}",
+                code="person_clash",
+            )
         cursor = conn.execute(
             "INSERT INTO health_appointments (practitioner_id, person_id,"
             " episode_id, starts_at, minutes, fee_cents, charge_cents, status)"
@@ -619,14 +619,14 @@ def _settle_appointment(
     charge_cents: int,
     action: str,
 ) -> dict[str, Any]:
-    appointment = _appointment_view(conn, appointment_id)
-    if appointment["status"] != "booked":
-        raise StateError(
-            f"appointment #{appointment_id} is {appointment['status']};"
-            f" it cannot become {status}",
-            code="bad_transition",
-        )
     with mutate(conn):
+        appointment = _appointment_view(conn, appointment_id)
+        if appointment["status"] != "booked":
+            raise StateError(
+                f"appointment #{appointment_id} is {appointment['status']};"
+                f" it cannot become {status}",
+                code="bad_transition",
+            )
         conn.execute(
             "UPDATE health_appointments SET status = ?, charge_cents = ?" " WHERE id = ?",
             (status, charge_cents, appointment_id),
@@ -698,18 +698,18 @@ def invoice_appointment(
     reference: str,
 ) -> dict[str, Any]:
     """Record the practitioner's invoice for a charged appointment."""
-    appointment = _appointment_view(conn, appointment_id)
-    if appointment["invoiced_on"] is not None:
-        raise StateError(
-            f"appointment #{appointment_id} is already invoiced", code="already_invoiced"
-        )
-    if appointment["status"] == "booked" or int(appointment["charge_cents"]) <= 0:
-        raise StateError(
-            f"appointment #{appointment_id} has no charge to invoice",
-            code="not_invoiceable",
-        )
-    invoiced = parse_date(invoiced_on, "invoiced_on")
     with mutate(conn):
+        appointment = _appointment_view(conn, appointment_id)
+        if appointment["invoiced_on"] is not None:
+            raise StateError(
+                f"appointment #{appointment_id} is already invoiced", code="already_invoiced"
+            )
+        if appointment["status"] == "booked" or int(appointment["charge_cents"]) <= 0:
+            raise StateError(
+                f"appointment #{appointment_id} has no charge to invoice",
+                code="not_invoiceable",
+            )
+        invoiced = parse_date(invoiced_on, "invoiced_on")
         conn.execute(
             "UPDATE health_appointments SET invoiced_on = ?," " invoice_reference = ? WHERE id = ?",
             (
@@ -739,17 +739,19 @@ def pay_appointment(
     reference: str = "",
 ) -> dict[str, Any]:
     """Pay against an invoiced appointment, never beyond what is owed."""
-    appointment = _appointment_view(conn, appointment_id)
-    if appointment["invoiced_on"] is None:
-        raise StateError(f"appointment #{appointment_id} is not invoiced yet", code="not_invoiced")
-    amount = bounded_int(amount_cents, "amount_cents", minimum=1, maximum=10_000_000)
-    if amount > int(appointment["owed_cents"]):
-        raise ValidationError(
-            f"payment exceeds the {appointment['owed_cents']} cents owed",
-            code="overpayment",
-        )
-    paid = parse_date(paid_on, "paid_on")
     with mutate(conn):
+        appointment = _appointment_view(conn, appointment_id)
+        if appointment["invoiced_on"] is None:
+            raise StateError(
+                f"appointment #{appointment_id} is not invoiced yet", code="not_invoiced"
+            )
+        amount = bounded_int(amount_cents, "amount_cents", minimum=1, maximum=10_000_000)
+        if amount > int(appointment["owed_cents"]):
+            raise ValidationError(
+                f"payment exceeds the {appointment['owed_cents']} cents owed",
+                code="overpayment",
+            )
+        paid = parse_date(paid_on, "paid_on")
         conn.execute(
             "INSERT INTO health_payments (appointment_id, amount_cents,"
             " paid_on, reference) VALUES (?, ?, ?, ?)",

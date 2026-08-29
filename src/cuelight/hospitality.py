@@ -341,13 +341,13 @@ def add_space(
 ) -> dict[str, Any]:
     """Register a hospitality space at a venue."""
     choice(kind, SPACE_KINDS, "kind")
-    venue = venues.get_venue(conn, venue_code)
-    if venue["status"] == "closed":
-        raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
-    space_code = clean_code(code, "space code")
-    bounded_int(capacity, "capacity", minimum=1, maximum=10_000)
-    bounded_int(hire_fee_cents, "hire_fee_cents", minimum=0, maximum=MAX_MONEY_CENTS)
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
+        if venue["status"] == "closed":
+            raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
+        space_code = clean_code(code, "space code")
+        bounded_int(capacity, "capacity", minimum=1, maximum=10_000)
+        bounded_int(hire_fee_cents, "hire_fee_cents", minimum=0, maximum=MAX_MONEY_CENTS)
         if conn.execute(
             "SELECT id FROM hospitality_spaces WHERE venue_id = ? AND code = ?",
             (venue["id"], space_code),
@@ -411,10 +411,10 @@ def set_space_status(
 ) -> dict[str, Any]:
     """Open, maintain or close a space; live holds block taking it away."""
     choice(status, SPACE_STATUSES, "status")
-    space = _space_row(conn, venue_code, code)
-    if space["status"] == status:
-        raise StateError(f"space {space['code']} is already {status}", code="no_change")
     with mutate(conn):
+        space = _space_row(conn, venue_code, code)
+        if space["status"] == status:
+            raise StateError(f"space {space['code']} is already {status}", code="no_change")
         if status != "open":
             live = conn.execute(
                 "SELECT COUNT(*) AS n FROM hospitality_bookings"
@@ -444,8 +444,8 @@ def set_space_hire_fee(
 ) -> dict[str, Any]:
     """Change the hire fee; existing bookings keep their snapshot."""
     bounded_int(hire_fee_cents, "hire_fee_cents", minimum=0, maximum=MAX_MONEY_CENTS)
-    space = _space_row(conn, venue_code, code)
     with mutate(conn):
+        space = _space_row(conn, venue_code, code)
         conn.execute(
             "UPDATE hospitality_spaces SET hire_fee_cents = ? WHERE id = ?",
             (hire_fee_cents, space["id"]),
@@ -495,8 +495,8 @@ def add_package(
     ends = parse_date(valid_to, "valid_to") if valid_to else None
     if ends is not None and ends < starts:
         raise ValidationError("valid_to is before valid_from", code="bad_date_range")
-    production = productions.get_production(conn, production_code) if production_code else None
     with mutate(conn):
+        production = productions.get_production(conn, production_code) if production_code else None
         if _row_by(conn, "hospitality_packages", "code", package_code) is not None:
             raise ConflictError(f"package {package_code} already exists", code="package_exists")
         cursor = conn.execute(
@@ -573,12 +573,12 @@ def set_package_status(
 ) -> dict[str, Any]:
     """Put on sale or withdraw a package; it never returns to draft."""
     choice(status, PACKAGE_STATUSES, "status")
-    package = _package_row(conn, code)
-    if package["status"] == status:
-        raise StateError(f"package {package['code']} is already {status}", code="no_change")
-    if status == "draft":
-        raise StateError("a package cannot return to draft", code="no_return_to_draft")
     with mutate(conn):
+        package = _package_row(conn, code)
+        if package["status"] == status:
+            raise StateError(f"package {package['code']} is already {status}", code="no_change")
+        if status == "draft":
+            raise StateError("a package cannot return to draft", code="no_return_to_draft")
         conn.execute(
             "UPDATE hospitality_packages SET status = ? WHERE id = ?", (status, package["id"])
         )
@@ -600,8 +600,8 @@ def set_package_price(
     bounded_int(
         price_per_person_cents, "price_per_person_cents", minimum=0, maximum=MAX_MONEY_CENTS
     )
-    package = _package_row(conn, code)
     with mutate(conn):
+        package = _package_row(conn, code)
         conn.execute(
             "UPDATE hospitality_packages SET price_per_person_cents = ? WHERE id = ?",
             (price_per_person_cents, package["id"]),
@@ -732,72 +732,73 @@ def create_booking(
     must fall due before the performance.
     """
     booking_code = clean_code(code, "booking code")
-    space = _space_row(conn, venue_code, space_code)
-    if space["status"] != "open":
-        raise StateError(f"space {space['code']} is {space['status']}", code="space_not_open")
-    package = _package_row(conn, package_code)
-    if package["status"] != "on_sale":
-        raise StateError(
-            f"package {package['code']} is {package['status']}, not on sale",
-            code="package_not_on_sale",
-        )
-    performance = boxoffice.get_performance(conn, performance_id)
-    if performance["status"] not in ("scheduled", "on_sale"):
-        raise StateError(
-            f"performance #{performance_id} is {performance['status']}",
-            code="performance_not_bookable",
-        )
-    if performance["venue_code"] != space["venue_code"]:
-        raise ConflictError(
-            f"space {space['code']} is at {space['venue_code']} but performance"
-            f" #{performance_id} plays {performance['venue_code']}",
-            code="space_venue_mismatch",
-        )
-    if package["production_id"] is not None and int(package["production_id"]) != int(
-        performance["production_id"]
-    ):
-        raise ConflictError(
-            f"package {package['code']} is tied to {package['production_code']},"
-            f" not {performance['production_code']}",
-            code="package_production_mismatch",
-        )
-    performance_day = parse_date(str(performance["starts_at"])[:10], "performance date")
-    if performance_day.isoformat() < str(package["valid_from"]) or (
-        package["valid_to"] is not None and performance_day.isoformat() > str(package["valid_to"])
-    ):
-        raise ValidationError(
-            f"performance on {performance_day.isoformat()} is outside package"
-            f" {package['code']} validity ({package['valid_from']} to"
-            f" {package['valid_to'] or 'open'})",
-            code="outside_package_validity",
-        )
-    _check_guests(package, space, guests)
-    bounded_int(deposit_bp, "deposit_bp", minimum=0, maximum=10_000)
-    bounded_int(final_numbers_days, "final_numbers_days", minimum=0, maximum=90)
-    enquired = parse_date(enquiry_on, "enquiry_on") if enquiry_on else moment(None).date()
-    deposit_due = parse_date(deposit_due_on, "deposit_due_on")
-    balance_due = parse_date(balance_due_on, "balance_due_on")
-    if enquired > performance_day:
-        raise ValidationError(
-            "enquiry_on is after the performance", code="enquiry_after_performance"
-        )
-    if deposit_due < enquired:
-        raise ValidationError("deposit_due_on is before the enquiry", code="bad_date_range")
-    if balance_due < deposit_due:
-        raise ValidationError("balance_due_on is before deposit_due_on", code="bad_date_range")
-    if balance_due >= performance_day:
-        raise ValidationError(
-            "balance must fall due before the performance date",
-            code="balance_due_too_late",
-        )
-    snapshot = {
-        "price_per_person_cents": int(package["price_per_person_cents"]),
-        "hire_fee_cents": int(space["hire_fee_cents"]),
-        "tax_bp": int(package["tax_bp"]),
-    }
-    subtotal, tax, total = _prospective_total(snapshot, guests=guests, addons_cents=0)
-    booker = clean_text(booked_by, "booked_by", allow_empty=True) or actor
     with mutate(conn):
+        space = _space_row(conn, venue_code, space_code)
+        if space["status"] != "open":
+            raise StateError(f"space {space['code']} is {space['status']}", code="space_not_open")
+        package = _package_row(conn, package_code)
+        if package["status"] != "on_sale":
+            raise StateError(
+                f"package {package['code']} is {package['status']}, not on sale",
+                code="package_not_on_sale",
+            )
+        performance = boxoffice.get_performance(conn, performance_id)
+        if performance["status"] not in ("scheduled", "on_sale"):
+            raise StateError(
+                f"performance #{performance_id} is {performance['status']}",
+                code="performance_not_bookable",
+            )
+        if performance["venue_code"] != space["venue_code"]:
+            raise ConflictError(
+                f"space {space['code']} is at {space['venue_code']} but performance"
+                f" #{performance_id} plays {performance['venue_code']}",
+                code="space_venue_mismatch",
+            )
+        if package["production_id"] is not None and int(package["production_id"]) != int(
+            performance["production_id"]
+        ):
+            raise ConflictError(
+                f"package {package['code']} is tied to {package['production_code']},"
+                f" not {performance['production_code']}",
+                code="package_production_mismatch",
+            )
+        performance_day = parse_date(str(performance["starts_at"])[:10], "performance date")
+        if performance_day.isoformat() < str(package["valid_from"]) or (
+            package["valid_to"] is not None
+            and performance_day.isoformat() > str(package["valid_to"])
+        ):
+            raise ValidationError(
+                f"performance on {performance_day.isoformat()} is outside package"
+                f" {package['code']} validity ({package['valid_from']} to"
+                f" {package['valid_to'] or 'open'})",
+                code="outside_package_validity",
+            )
+        _check_guests(package, space, guests)
+        bounded_int(deposit_bp, "deposit_bp", minimum=0, maximum=10_000)
+        bounded_int(final_numbers_days, "final_numbers_days", minimum=0, maximum=90)
+        enquired = parse_date(enquiry_on, "enquiry_on") if enquiry_on else moment(None).date()
+        deposit_due = parse_date(deposit_due_on, "deposit_due_on")
+        balance_due = parse_date(balance_due_on, "balance_due_on")
+        if enquired > performance_day:
+            raise ValidationError(
+                "enquiry_on is after the performance", code="enquiry_after_performance"
+            )
+        if deposit_due < enquired:
+            raise ValidationError("deposit_due_on is before the enquiry", code="bad_date_range")
+        if balance_due < deposit_due:
+            raise ValidationError("balance_due_on is before deposit_due_on", code="bad_date_range")
+        if balance_due >= performance_day:
+            raise ValidationError(
+                "balance must fall due before the performance date",
+                code="balance_due_too_late",
+            )
+        snapshot = {
+            "price_per_person_cents": int(package["price_per_person_cents"]),
+            "hire_fee_cents": int(space["hire_fee_cents"]),
+            "tax_bp": int(package["tax_bp"]),
+        }
+        subtotal, tax, total = _prospective_total(snapshot, guests=guests, addons_cents=0)
+        booker = clean_text(booked_by, "booked_by", allow_empty=True) or actor
         if _row_by(conn, "hospitality_bookings", "code", booking_code) is not None:
             raise ConflictError(f"booking {booking_code} already exists", code="booking_exists")
         cursor = conn.execute(
@@ -879,24 +880,24 @@ def hold_booking(
 ) -> dict[str, Any]:
     """Move an enquiry to provisional, holding the space for ``hold_days``."""
     bounded_int(hold_days, "hold_days", minimum=1, maximum=180)
-    booking = _booking_row(conn, code)
-    if booking["status"] != "enquiry":
-        raise StateError(
-            f"booking {booking['code']} is {booking['status']}, not an enquiry",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
-    performance_day = _performance_date(booking)
-    if day > performance_day:
-        raise ValidationError("the performance has already passed", code="performance_passed")
-    expires = day + timedelta(days=hold_days)
-    if expires >= performance_day:
-        raise ValidationError(
-            "the hold would run to the performance date; shorten it or confirm",
-            code="hold_too_long",
-        )
-    _check_still_bookable(conn, booking)
     with mutate(conn):
+        booking = _booking_row(conn, code)
+        if booking["status"] != "enquiry":
+            raise StateError(
+                f"booking {booking['code']} is {booking['status']}, not an enquiry",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
+        performance_day = _performance_date(booking)
+        if day > performance_day:
+            raise ValidationError("the performance has already passed", code="performance_passed")
+        expires = day + timedelta(days=hold_days)
+        if expires >= performance_day:
+            raise ValidationError(
+                "the hold would run to the performance date; shorten it or confirm",
+                code="hold_too_long",
+            )
+        _check_still_bookable(conn, booking)
         _check_space_conflict(
             conn,
             space_id=int(booking["space_id"]),
@@ -925,23 +926,25 @@ def extend_hold(
 ) -> dict[str, Any]:
     """Extend a live provisional hold, still ending before the performance."""
     bounded_int(extra_days, "extra_days", minimum=1, maximum=180)
-    booking = _booking_row(conn, code)
-    if booking["status"] != "provisional":
-        raise StateError(
-            f"booking {booking['code']} is {booking['status']}, not provisional",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
-    current = parse_date(str(booking["hold_expires_on"]), "hold_expires_on")
-    if day > current:
-        raise StateError(
-            f"the hold on booking {booking['code']} expired on {current.isoformat()}",
-            code="hold_expired",
-        )
-    expires = current + timedelta(days=extra_days)
-    if expires >= _performance_date(booking):
-        raise ValidationError("the hold would run to the performance date", code="hold_too_long")
     with mutate(conn):
+        booking = _booking_row(conn, code)
+        if booking["status"] != "provisional":
+            raise StateError(
+                f"booking {booking['code']} is {booking['status']}, not provisional",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
+        current = parse_date(str(booking["hold_expires_on"]), "hold_expires_on")
+        if day > current:
+            raise StateError(
+                f"the hold on booking {booking['code']} expired on {current.isoformat()}",
+                code="hold_expired",
+            )
+        expires = current + timedelta(days=extra_days)
+        if expires >= _performance_date(booking):
+            raise ValidationError(
+                "the hold would run to the performance date", code="hold_too_long"
+            )
         _check_space_conflict(
             conn,
             space_id=int(booking["space_id"]),
@@ -992,28 +995,28 @@ def expire_holds(conn: sqlite3.Connection, actor: str, *, on: str) -> dict[str, 
 
 def confirm_booking(conn: sqlite3.Connection, actor: str, code: str, *, on: str) -> dict[str, Any]:
     """Confirm a provisional booking once its deposit is paid in full."""
-    booking = _booking_row(conn, code)
-    if booking["status"] != "provisional":
-        raise StateError(
-            f"booking {booking['code']} is {booking['status']}, not provisional",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
-    if day > parse_date(str(booking["hold_expires_on"]), "hold_expires_on"):
-        raise StateError(
-            f"the hold on booking {booking['code']} expired on"
-            f" {booking['hold_expires_on']}; hold it again first",
-            code="hold_expired",
-        )
-    summary = _booking_summary(conn, booking)
-    if int(summary["deposit_shortfall_cents"]) > 0:
-        raise StateError(
-            f"deposit short by {summary['deposit_shortfall_cents']} cents"
-            f" (due {summary['deposit_due_cents']}, paid {summary['paid_cents']})",
-            code="deposit_outstanding",
-        )
-    _check_still_bookable(conn, booking)
     with mutate(conn):
+        booking = _booking_row(conn, code)
+        if booking["status"] != "provisional":
+            raise StateError(
+                f"booking {booking['code']} is {booking['status']}, not provisional",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
+        if day > parse_date(str(booking["hold_expires_on"]), "hold_expires_on"):
+            raise StateError(
+                f"the hold on booking {booking['code']} expired on"
+                f" {booking['hold_expires_on']}; hold it again first",
+                code="hold_expired",
+            )
+        summary = _booking_summary(conn, booking)
+        if int(summary["deposit_shortfall_cents"]) > 0:
+            raise StateError(
+                f"deposit short by {summary['deposit_shortfall_cents']} cents"
+                f" (due {summary['deposit_due_cents']}, paid {summary['paid_cents']})",
+                code="deposit_outstanding",
+            )
+        _check_still_bookable(conn, booking)
         _check_space_conflict(
             conn,
             space_id=int(booking["space_id"]),
@@ -1051,25 +1054,25 @@ def fulfil_booking(
     recorded and may differ from the booked number but never exceeds
     the space capacity.
     """
-    booking = _booking_row(conn, code)
-    if booking["status"] != "confirmed":
-        raise StateError(
-            f"booking {booking['code']} is {booking['status']}, not confirmed",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
-    if day < _performance_date(booking):
-        raise StateError("the performance has not happened yet", code="performance_not_yet")
-    summary = _booking_summary(conn, booking)
-    if int(summary["balance_cents"]) > 0:
-        raise StateError(
-            f"balance of {summary['balance_cents']} cents is still outstanding",
-            code="balance_outstanding",
-        )
-    attended = int(booking["guests"]) if actual_guests is None else actual_guests
-    space = _space_row(conn, str(booking["venue_code"]), str(booking["space_code"]))
-    bounded_int(attended, "actual_guests", minimum=0, maximum=int(space["capacity"]))
     with mutate(conn):
+        booking = _booking_row(conn, code)
+        if booking["status"] != "confirmed":
+            raise StateError(
+                f"booking {booking['code']} is {booking['status']}, not confirmed",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
+        if day < _performance_date(booking):
+            raise StateError("the performance has not happened yet", code="performance_not_yet")
+        summary = _booking_summary(conn, booking)
+        if int(summary["balance_cents"]) > 0:
+            raise StateError(
+                f"balance of {summary['balance_cents']} cents is still outstanding",
+                code="balance_outstanding",
+            )
+        attended = int(booking["guests"]) if actual_guests is None else actual_guests
+        space = _space_row(conn, str(booking["venue_code"]), str(booking["space_code"]))
+        bounded_int(attended, "actual_guests", minimum=0, maximum=int(space["capacity"]))
         conn.execute(
             "UPDATE hospitality_bookings SET status = 'fulfilled',"
             " fulfilled_on = ?, actual_guests = ? WHERE id = ?",
@@ -1090,16 +1093,16 @@ def mark_no_show(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str, note: str = ""
 ) -> dict[str, Any]:
     """Mark a confirmed party a no-show; the balance stays collectable."""
-    booking = _booking_row(conn, code)
-    if booking["status"] != "confirmed":
-        raise StateError(
-            f"booking {booking['code']} is {booking['status']}, not confirmed",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
-    if day < _performance_date(booking):
-        raise StateError("the performance has not happened yet", code="performance_not_yet")
     with mutate(conn):
+        booking = _booking_row(conn, code)
+        if booking["status"] != "confirmed":
+            raise StateError(
+                f"booking {booking['code']} is {booking['status']}, not confirmed",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
+        if day < _performance_date(booking):
+            raise StateError("the performance has not happened yet", code="performance_not_yet")
         conn.execute(
             "UPDATE hospitality_bookings SET status = 'no_show',"
             " actual_guests = 0, notes = ? WHERE id = ?",
@@ -1138,33 +1141,33 @@ def cancel_booking(
     is marked credited when a refund is due and otherwise stands
     (the house keeps the money inside the no-refund window).
     """
-    booking = _booking_row(conn, code)
-    if booking["status"] not in LIVE_BOOKING_STATUSES:
-        raise StateError(
-            f"booking {booking['code']} is {booking['status']} and cannot cancel",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
-    performance_day = _performance_date(booking)
-    if day > performance_day:
-        raise StateError(
-            "the performance has passed; mark a no-show instead",
-            code="performance_passed",
-        )
-    clean_reason = clean_text(reason, "reason", max_length=500)
-    _gross, _refunds, net_paid = _paid_totals(conn, int(booking["id"]))
-    days_before = (performance_day - day).days
-    bp = refund_policy_bp(days_before)
-    refund_due = apply_bp(net_paid, bp)
-    approver = ""
-    if refund_due > 0:
-        if not refund_approved_by.strip():
-            raise ValidationError(
-                "a refund is due; refund_approved_by is required",
-                code="refund_approval_required",
-            )
-        approver = _check_separation(refund_approved_by, booking, actor, "refund")
     with mutate(conn):
+        booking = _booking_row(conn, code)
+        if booking["status"] not in LIVE_BOOKING_STATUSES:
+            raise StateError(
+                f"booking {booking['code']} is {booking['status']} and cannot cancel",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
+        performance_day = _performance_date(booking)
+        if day > performance_day:
+            raise StateError(
+                "the performance has passed; mark a no-show instead",
+                code="performance_passed",
+            )
+        clean_reason = clean_text(reason, "reason", max_length=500)
+        _gross, _refunds, net_paid = _paid_totals(conn, int(booking["id"]))
+        days_before = (performance_day - day).days
+        bp = refund_policy_bp(days_before)
+        refund_due = apply_bp(net_paid, bp)
+        approver = ""
+        if refund_due > 0:
+            if not refund_approved_by.strip():
+                raise ValidationError(
+                    "a refund is due; refund_approved_by is required",
+                    code="refund_approval_required",
+                )
+            approver = _check_separation(refund_approved_by, booking, actor, "refund")
         conn.execute(
             "UPDATE hospitality_bookings SET status = 'cancelled',"
             " hold_expires_on = NULL, cancelled_on = ?, cancel_reason = ?,"
@@ -1229,36 +1232,38 @@ def set_guests(
     the difference first), requirement counts must still fit, and
     inside the final-numbers window a manager override is required.
     """
-    booking = _booking_row(conn, code)
-    _check_price_change_allowed(conn, booking)
-    day = parse_date(on, "on")
-    _check_final_lock(booking, on=day, manager_override=manager_override)
-    package = _package_row(conn, str(booking["package_code"]))
-    space = _space_row(conn, str(booking["venue_code"]), str(booking["space_code"]))
-    _check_guests(package, space, guests)
-    if guests == int(booking["guests"]):
-        raise StateError(f"booking {booking['code']} already has {guests} guests", code="no_change")
-    largest = conn.execute(
-        "SELECT COALESCE(MAX(guest_count), 0) AS n FROM hospitality_requirements"
-        " WHERE booking_id = ?",
-        (booking["id"],),
-    ).fetchone()["n"]
-    if guests < int(largest):
-        raise ConflictError(
-            f"a requirement already counts {largest} guests; reduce it first",
-            code="requirement_exceeds_guests",
-        )
-    _gross, _refunds, net_paid = _paid_totals(conn, int(booking["id"]))
-    _subtotal, _tax, new_total = _prospective_total(
-        booking, guests=guests, addons_cents=_addons_total(conn, int(booking["id"]))
-    )
-    if new_total < net_paid:
-        raise ConflictError(
-            f"new total {new_total} is below {net_paid} already paid;"
-            " record an approved refund first",
-            code="total_below_paid",
-        )
     with mutate(conn):
+        booking = _booking_row(conn, code)
+        _check_price_change_allowed(conn, booking)
+        day = parse_date(on, "on")
+        _check_final_lock(booking, on=day, manager_override=manager_override)
+        package = _package_row(conn, str(booking["package_code"]))
+        space = _space_row(conn, str(booking["venue_code"]), str(booking["space_code"]))
+        _check_guests(package, space, guests)
+        if guests == int(booking["guests"]):
+            raise StateError(
+                f"booking {booking['code']} already has {guests} guests", code="no_change"
+            )
+        largest = conn.execute(
+            "SELECT COALESCE(MAX(guest_count), 0) AS n FROM hospitality_requirements"
+            " WHERE booking_id = ?",
+            (booking["id"],),
+        ).fetchone()["n"]
+        if guests < int(largest):
+            raise ConflictError(
+                f"a requirement already counts {largest} guests; reduce it first",
+                code="requirement_exceeds_guests",
+            )
+        _gross, _refunds, net_paid = _paid_totals(conn, int(booking["id"]))
+        _subtotal, _tax, new_total = _prospective_total(
+            booking, guests=guests, addons_cents=_addons_total(conn, int(booking["id"]))
+        )
+        if new_total < net_paid:
+            raise ConflictError(
+                f"new total {new_total} is below {net_paid} already paid;"
+                " record an approved refund first",
+                code="total_below_paid",
+            )
         conn.execute(
             "UPDATE hospitality_bookings SET guests = ? WHERE id = ?",
             (guests, booking["id"]),
@@ -1293,12 +1298,12 @@ def add_addon(
 ) -> dict[str, Any]:
     """Add an extra to a live booking at a snapshotted unit price."""
     choice(kind, ADDON_KINDS, "kind")
-    booking = _booking_row(conn, code)
-    _check_price_change_allowed(conn, booking)
-    bounded_int(quantity, "quantity", minimum=1, maximum=10_000)
-    bounded_int(unit_price_cents, "unit_price_cents", minimum=0, maximum=MAX_MONEY_CENTS)
-    day = parse_date(added_on, "added_on") if added_on else moment(None).date()
     with mutate(conn):
+        booking = _booking_row(conn, code)
+        _check_price_change_allowed(conn, booking)
+        bounded_int(quantity, "quantity", minimum=1, maximum=10_000)
+        bounded_int(unit_price_cents, "unit_price_cents", minimum=0, maximum=MAX_MONEY_CENTS)
+        day = parse_date(added_on, "added_on") if added_on else moment(None).date()
         cursor = conn.execute(
             "INSERT INTO hospitality_addons"
             " (booking_id, kind, description, quantity, unit_price_cents,"
@@ -1338,33 +1343,33 @@ def remove_addon(
     reason: str,
 ) -> dict[str, Any]:
     """Remove an active add-on; the total may not drop below money paid."""
-    booking = _booking_row(conn, code)
-    _check_price_change_allowed(conn, booking)
-    day = parse_date(on, "on")
-    clean_reason = clean_text(reason, "reason", max_length=500)
-    row = conn.execute(
-        "SELECT * FROM hospitality_addons WHERE id = ? AND booking_id = ?",
-        (addon_id, booking["id"]),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(
-            f"add-on {addon_id} not found on booking {booking['code']}",
-            code="addon_not_found",
-        )
-    if row["status"] != "active":
-        raise StateError(f"add-on {addon_id} is already removed", code="addon_removed")
-    _gross, _refunds, net_paid = _paid_totals(conn, int(booking["id"]))
-    remaining = _addons_total(conn, int(booking["id"])) - int(row["total_cents"])
-    _subtotal, _tax, new_total = _prospective_total(
-        booking, guests=int(booking["guests"]), addons_cents=remaining
-    )
-    if new_total < net_paid:
-        raise ConflictError(
-            f"new total {new_total} is below {net_paid} already paid;"
-            " record an approved refund first",
-            code="total_below_paid",
-        )
     with mutate(conn):
+        booking = _booking_row(conn, code)
+        _check_price_change_allowed(conn, booking)
+        day = parse_date(on, "on")
+        clean_reason = clean_text(reason, "reason", max_length=500)
+        row = conn.execute(
+            "SELECT * FROM hospitality_addons WHERE id = ? AND booking_id = ?",
+            (addon_id, booking["id"]),
+        ).fetchone()
+        if row is None:
+            raise NotFoundError(
+                f"add-on {addon_id} not found on booking {booking['code']}",
+                code="addon_not_found",
+            )
+        if row["status"] != "active":
+            raise StateError(f"add-on {addon_id} is already removed", code="addon_removed")
+        _gross, _refunds, net_paid = _paid_totals(conn, int(booking["id"]))
+        remaining = _addons_total(conn, int(booking["id"])) - int(row["total_cents"])
+        _subtotal, _tax, new_total = _prospective_total(
+            booking, guests=int(booking["guests"]), addons_cents=remaining
+        )
+        if new_total < net_paid:
+            raise ConflictError(
+                f"new total {new_total} is below {net_paid} already paid;"
+                " record an approved refund first",
+                code="total_below_paid",
+            )
         conn.execute(
             "UPDATE hospitality_addons SET status = 'removed', removed_on = ?,"
             " remove_reason = ? WHERE id = ?",
@@ -1402,22 +1407,22 @@ def set_requirement(
     and access provision are already ordered.
     """
     choice(kind, REQUIREMENT_KINDS, "kind")
-    booking = _booking_row(conn, code)
-    if booking["status"] not in LIVE_BOOKING_STATUSES:
-        raise StateError(
-            f"booking {booking['code']} is {booking['status']}; requirements are closed",
-            code="booking_closed",
-        )
-    day = parse_date(on, "on") if on else moment(None).date()
-    _check_final_lock(booking, on=day, manager_override=manager_override)
-    bounded_int(guest_count, "guest_count", minimum=1, maximum=10_000)
-    if guest_count > int(booking["guests"]):
-        raise ValidationError(
-            f"requirement counts {guest_count} of {booking['guests']} guests",
-            code="requirement_exceeds_guests",
-        )
-    clean_label = clean_text(label, "label", max_length=120)
     with mutate(conn):
+        booking = _booking_row(conn, code)
+        if booking["status"] not in LIVE_BOOKING_STATUSES:
+            raise StateError(
+                f"booking {booking['code']} is {booking['status']}; requirements are closed",
+                code="booking_closed",
+            )
+        day = parse_date(on, "on") if on else moment(None).date()
+        _check_final_lock(booking, on=day, manager_override=manager_override)
+        bounded_int(guest_count, "guest_count", minimum=1, maximum=10_000)
+        if guest_count > int(booking["guests"]):
+            raise ValidationError(
+                f"requirement counts {guest_count} of {booking['guests']} guests",
+                code="requirement_exceeds_guests",
+            )
+        clean_label = clean_text(label, "label", max_length=120)
         conn.execute(
             "INSERT INTO hospitality_requirements"
             " (booking_id, kind, label, guest_count, notes) VALUES (?, ?, ?, ?, ?)"
@@ -1454,16 +1459,16 @@ def remove_requirement(
 ) -> dict[str, Any]:
     """Drop a requirement from a live booking."""
     choice(kind, REQUIREMENT_KINDS, "kind")
-    booking = _booking_row(conn, code)
-    if booking["status"] not in LIVE_BOOKING_STATUSES:
-        raise StateError(
-            f"booking {booking['code']} is {booking['status']}; requirements are closed",
-            code="booking_closed",
-        )
-    day = parse_date(on, "on") if on else moment(None).date()
-    _check_final_lock(booking, on=day, manager_override=manager_override)
-    clean_label = clean_text(label, "label", max_length=120)
     with mutate(conn):
+        booking = _booking_row(conn, code)
+        if booking["status"] not in LIVE_BOOKING_STATUSES:
+            raise StateError(
+                f"booking {booking['code']} is {booking['status']}; requirements are closed",
+                code="booking_closed",
+            )
+        day = parse_date(on, "on") if on else moment(None).date()
+        _check_final_lock(booking, on=day, manager_override=manager_override)
+        clean_label = clean_text(label, "label", max_length=120)
         cursor = conn.execute(
             "DELETE FROM hospitality_requirements"
             " WHERE booking_id = ? AND kind = ? AND label = ?",
@@ -1516,82 +1521,83 @@ def record_payment(
     choice(kind, PAYMENT_KINDS, "kind")
     choice(method, PAYMENT_METHODS, "method")
     bounded_int(amount_cents, "amount_cents", minimum=1, maximum=MAX_MONEY_CENTS)
-    booking = _booking_row(conn, code)
-    summary = _booking_summary(conn, booking)
-    day = parse_date(paid_on, "paid_on")
-    clean_reference = clean_text(reference, "reference", max_length=120)
-    approver = ""
-    clean_reason = clean_text(reason, "reason", max_length=500, allow_empty=True)
-    if kind == "deposit":
-        if booking["status"] not in ("provisional", "confirmed"):
-            raise StateError(
-                f"booking {booking['code']} is {booking['status']};"
-                " deposits need a provisional or confirmed booking",
-                code="bad_transition",
-            )
-        already = conn.execute(
-            "SELECT COALESCE(SUM(amount_cents), 0) AS total"
-            " FROM hospitality_payments WHERE booking_id = ? AND kind = 'deposit'",
-            (booking["id"],),
-        ).fetchone()["total"]
-        if int(already) + amount_cents > int(summary["deposit_due_cents"]):
-            raise ConflictError(
-                f"deposit entries would reach {int(already) + amount_cents},"
-                f" above the {summary['deposit_due_cents']} deposit due;"
-                " record the excess as balance",
-                code="deposit_overpay",
-            )
-    elif kind == "balance":
-        if booking["status"] not in ("provisional", "confirmed", "no_show"):
-            raise StateError(
-                f"booking {booking['code']} is {booking['status']};" " no balance is collectable",
-                code="bad_transition",
-            )
-        settles = amount_cents >= int(summary["balance_cents"])
-        if int(summary["deposit_shortfall_cents"]) > 0 and not settles:
-            raise StateError(
-                f"deposit short by {summary['deposit_shortfall_cents']} cents;"
-                " take the deposit before the balance",
-                code="deposit_outstanding",
-            )
-    else:  # refund
-        if not clean_reason:
-            raise ValidationError("a refund needs a reason", code="refund_reason_required")
-        if not approved_by.strip():
-            raise ValidationError("a refund needs an approver", code="refund_approval_required")
-        approver = _check_separation(approved_by, booking, actor, "refund")
-        if booking["status"] == "cancelled":
-            if amount_cents > int(summary["refund_outstanding_cents"]):
-                raise ConflictError(
-                    f"refund {amount_cents} exceeds the"
-                    f" {summary['refund_outstanding_cents']} still due back",
-                    code="refund_overpay",
-                )
-        elif booking["status"] in ("provisional", "confirmed"):
-            if amount_cents > int(summary["paid_cents"]):
-                raise ConflictError(
-                    f"refund {amount_cents} exceeds {summary['paid_cents']} paid",
-                    code="refund_overpay",
-                )
-            if booking["status"] == "confirmed" and int(summary["paid_cents"]) - amount_cents < int(
-                summary["deposit_due_cents"]
-            ):
-                raise ConflictError(
-                    "the refund would drop a confirmed booking below its deposit",
-                    code="deposit_shortfall",
-                )
-        else:
-            raise StateError(
-                f"booking {booking['code']} is {booking['status']}; nothing to refund",
-                code="bad_transition",
-            )
-    if kind in ("deposit", "balance") and amount_cents > int(summary["balance_cents"]):
-        raise ConflictError(
-            f"payment {amount_cents} overpays the {summary['balance_cents']}"
-            " balance outstanding",
-            code="overpayment",
-        )
     with mutate(conn):
+        booking = _booking_row(conn, code)
+        summary = _booking_summary(conn, booking)
+        day = parse_date(paid_on, "paid_on")
+        clean_reference = clean_text(reference, "reference", max_length=120)
+        approver = ""
+        clean_reason = clean_text(reason, "reason", max_length=500, allow_empty=True)
+        if kind == "deposit":
+            if booking["status"] not in ("provisional", "confirmed"):
+                raise StateError(
+                    f"booking {booking['code']} is {booking['status']};"
+                    " deposits need a provisional or confirmed booking",
+                    code="bad_transition",
+                )
+            already = conn.execute(
+                "SELECT COALESCE(SUM(amount_cents), 0) AS total"
+                " FROM hospitality_payments WHERE booking_id = ? AND kind = 'deposit'",
+                (booking["id"],),
+            ).fetchone()["total"]
+            if int(already) + amount_cents > int(summary["deposit_due_cents"]):
+                raise ConflictError(
+                    f"deposit entries would reach {int(already) + amount_cents},"
+                    f" above the {summary['deposit_due_cents']} deposit due;"
+                    " record the excess as balance",
+                    code="deposit_overpay",
+                )
+        elif kind == "balance":
+            if booking["status"] not in ("provisional", "confirmed", "no_show"):
+                raise StateError(
+                    f"booking {booking['code']} is {booking['status']};"
+                    " no balance is collectable",
+                    code="bad_transition",
+                )
+            settles = amount_cents >= int(summary["balance_cents"])
+            if int(summary["deposit_shortfall_cents"]) > 0 and not settles:
+                raise StateError(
+                    f"deposit short by {summary['deposit_shortfall_cents']} cents;"
+                    " take the deposit before the balance",
+                    code="deposit_outstanding",
+                )
+        else:  # refund
+            if not clean_reason:
+                raise ValidationError("a refund needs a reason", code="refund_reason_required")
+            if not approved_by.strip():
+                raise ValidationError("a refund needs an approver", code="refund_approval_required")
+            approver = _check_separation(approved_by, booking, actor, "refund")
+            if booking["status"] == "cancelled":
+                if amount_cents > int(summary["refund_outstanding_cents"]):
+                    raise ConflictError(
+                        f"refund {amount_cents} exceeds the"
+                        f" {summary['refund_outstanding_cents']} still due back",
+                        code="refund_overpay",
+                    )
+            elif booking["status"] in ("provisional", "confirmed"):
+                if amount_cents > int(summary["paid_cents"]):
+                    raise ConflictError(
+                        f"refund {amount_cents} exceeds {summary['paid_cents']} paid",
+                        code="refund_overpay",
+                    )
+                if booking["status"] == "confirmed" and int(
+                    summary["paid_cents"]
+                ) - amount_cents < int(summary["deposit_due_cents"]):
+                    raise ConflictError(
+                        "the refund would drop a confirmed booking below its deposit",
+                        code="deposit_shortfall",
+                    )
+            else:
+                raise StateError(
+                    f"booking {booking['code']} is {booking['status']}; nothing to refund",
+                    code="bad_transition",
+                )
+        if kind in ("deposit", "balance") and amount_cents > int(summary["balance_cents"]):
+            raise ConflictError(
+                f"payment {amount_cents} overpays the {summary['balance_cents']}"
+                " balance outstanding",
+                code="overpayment",
+            )
         cursor = conn.execute(
             "INSERT INTO hospitality_payments"
             " (booking_id, kind, amount_cents, method, reference, paid_on,"
@@ -1733,30 +1739,30 @@ def issue_invoice(
     calendar year of issue. A booking already paid in full invoices
     as paid on the issue date.
     """
-    booking = _booking_row(conn, code)
-    if booking["status"] not in ("provisional", "confirmed", "fulfilled", "no_show"):
-        raise StateError(
-            f"booking {booking['code']} is {booking['status']}; it cannot be invoiced",
-            code="bad_transition",
-        )
-    issued = parse_date(issued_on, "issued_on")
-    due = parse_date(due_on, "due_on")
-    if due < issued:
-        raise ValidationError("due_on is before issued_on", code="bad_date_range")
-    if booking["status"] in ("provisional", "confirmed") and due.isoformat() > str(
-        booking["balance_due_on"]
-    ):
-        raise ValidationError(
-            "invoice due date is after the balance due date", code="invoice_due_too_late"
-        )
-    if _live_invoice(conn, int(booking["id"])) is not None:
-        raise ConflictError(
-            f"booking {booking['code']} already has a live invoice",
-            code="invoice_exists",
-        )
-    _gross, _refunds, net_paid = _paid_totals(conn, int(booking["id"]))
-    already_paid = net_paid >= int(booking["total_cents"])
     with mutate(conn):
+        booking = _booking_row(conn, code)
+        if booking["status"] not in ("provisional", "confirmed", "fulfilled", "no_show"):
+            raise StateError(
+                f"booking {booking['code']} is {booking['status']}; it cannot be invoiced",
+                code="bad_transition",
+            )
+        issued = parse_date(issued_on, "issued_on")
+        due = parse_date(due_on, "due_on")
+        if due < issued:
+            raise ValidationError("due_on is before issued_on", code="bad_date_range")
+        if booking["status"] in ("provisional", "confirmed") and due.isoformat() > str(
+            booking["balance_due_on"]
+        ):
+            raise ValidationError(
+                "invoice due date is after the balance due date", code="invoice_due_too_late"
+            )
+        if _live_invoice(conn, int(booking["id"])) is not None:
+            raise ConflictError(
+                f"booking {booking['code']} already has a live invoice",
+                code="invoice_exists",
+            )
+        _gross, _refunds, net_paid = _paid_totals(conn, int(booking["id"]))
+        already_paid = net_paid >= int(booking["total_cents"])
         number, sequence = _next_invoice_number(conn, "invoice", issued.year)
         cursor = conn.execute(
             "INSERT INTO hospitality_invoices"
@@ -1809,23 +1815,23 @@ def void_invoice(
     The approver is neither the issuer nor the person voiding it.
     Paid invoices and credit notes cannot be voided.
     """
-    invoice = _row_by(conn, "hospitality_invoices", "number", number.strip().upper())
-    if invoice is None:
-        raise NotFoundError(f"invoice {number} not found", code="invoice_not_found")
-    if invoice["kind"] != "invoice" or invoice["status"] != "issued":
-        raise StateError(
-            f"{invoice['number']} is a {invoice['kind']} with status"
-            f" {invoice['status']}; only an issued invoice can be voided",
-            code="invoice_not_voidable",
-        )
-    approver = clean_text(approved_by, "approved_by")
-    if approver.lower() in (str(invoice["issued_by"]).lower(), actor.strip().lower()):
-        raise StateError(
-            "the void approver cannot be the issuer or the person voiding it",
-            code="self_approval",
-        )
-    clean_reason = clean_text(reason, "reason", max_length=500)
     with mutate(conn):
+        invoice = _row_by(conn, "hospitality_invoices", "number", number.strip().upper())
+        if invoice is None:
+            raise NotFoundError(f"invoice {number} not found", code="invoice_not_found")
+        if invoice["kind"] != "invoice" or invoice["status"] != "issued":
+            raise StateError(
+                f"{invoice['number']} is a {invoice['kind']} with status"
+                f" {invoice['status']}; only an issued invoice can be voided",
+                code="invoice_not_voidable",
+            )
+        approver = clean_text(approved_by, "approved_by")
+        if approver.lower() in (str(invoice["issued_by"]).lower(), actor.strip().lower()):
+            raise StateError(
+                "the void approver cannot be the issuer or the person voiding it",
+                code="self_approval",
+            )
+        clean_reason = clean_text(reason, "reason", max_length=500)
         conn.execute(
             "UPDATE hospitality_invoices SET status = 'void', void_reason = ?" " WHERE id = ?",
             (clean_reason, invoice["id"]),

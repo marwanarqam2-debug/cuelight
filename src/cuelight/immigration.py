@@ -310,42 +310,46 @@ def set_licence_status(
     rating. Suspension and revocation block new certificates and
     submissions but leave granted visas standing.
     """
-    licence = get_licence(conn, code)
-    status = _choice(status, LICENCE_STATUSES, "status")
-    day = parse_date(on, "on")
-    current = str(licence["status"])
-    allowed = {
-        "applied": ("active", "revoked"),
-        "active": ("suspended", "revoked", "expired"),
-        "suspended": ("active", "revoked", "expired"),
-        "revoked": (),
-        "expired": (),
-    }
-    if status not in allowed[current]:
-        raise StateError(
-            f"{licence['code']} is {current}; it cannot become {status}",
-            code="bad_transition",
-        )
-    number = licence["licence_number"]
-    issued = licence["issued_on"]
-    expires = licence["expires_on"]
-    grade = licence["rating"]
-    allocation = int(licence["allocation_total"])
-    if status == "active" and current == "applied":
-        number = clean_text(licence_number or "", "licence_number", max_length=40)
-        if issued_on is None or expires_on is None:
-            raise ValidationError("activation needs issued_on and expires_on", code="bad_licence")
-        issued_day = parse_date(issued_on, "issued_on")
-        expires_day = parse_date(expires_on, "expires_on")
-        if expires_day <= issued_day:
-            raise ValidationError("expires_on must follow issued_on", code="bad_range")
-        issued, expires = issued_day.isoformat(), expires_day.isoformat()
-        grade = _choice(rating or "A", LICENCE_RATINGS, "rating")
-        if allocation_total is not None:
-            allocation = bounded_int(allocation_total, "allocation_total", minimum=0, maximum=10000)
-    if status in ("suspended", "revoked") and not note.strip():
-        raise ValidationError(f"{status} needs a note", code="note_required")
     with mutate(conn):
+        licence = get_licence(conn, code)
+        status = _choice(status, LICENCE_STATUSES, "status")
+        day = parse_date(on, "on")
+        current = str(licence["status"])
+        allowed = {
+            "applied": ("active", "revoked"),
+            "active": ("suspended", "revoked", "expired"),
+            "suspended": ("active", "revoked", "expired"),
+            "revoked": (),
+            "expired": (),
+        }
+        if status not in allowed[current]:
+            raise StateError(
+                f"{licence['code']} is {current}; it cannot become {status}",
+                code="bad_transition",
+            )
+        number = licence["licence_number"]
+        issued = licence["issued_on"]
+        expires = licence["expires_on"]
+        grade = licence["rating"]
+        allocation = int(licence["allocation_total"])
+        if status == "active" and current == "applied":
+            number = clean_text(licence_number or "", "licence_number", max_length=40)
+            if issued_on is None or expires_on is None:
+                raise ValidationError(
+                    "activation needs issued_on and expires_on", code="bad_licence"
+                )
+            issued_day = parse_date(issued_on, "issued_on")
+            expires_day = parse_date(expires_on, "expires_on")
+            if expires_day <= issued_day:
+                raise ValidationError("expires_on must follow issued_on", code="bad_range")
+            issued, expires = issued_day.isoformat(), expires_day.isoformat()
+            grade = _choice(rating or "A", LICENCE_RATINGS, "rating")
+            if allocation_total is not None:
+                allocation = bounded_int(
+                    allocation_total, "allocation_total", minimum=0, maximum=10000
+                )
+        if status in ("suspended", "revoked") and not note.strip():
+            raise ValidationError(f"{status} needs a note", code="note_required")
         if (
             number
             and number != licence["licence_number"]
@@ -388,17 +392,17 @@ def set_licence_allocation(
     conn: sqlite3.Connection, actor: str, code: str, *, allocation_total: int, on: str
 ) -> dict[str, Any]:
     """Resize a licence's certificate allocation, never below usage."""
-    licence = get_licence(conn, code)
-    if licence["status"] in ("revoked", "expired"):
-        raise StateError(f"{licence['code']} is {licence['status']}", code="bad_transition")
-    allocation = bounded_int(allocation_total, "allocation_total", minimum=0, maximum=10000)
-    if allocation < int(licence["allocation_used"]):
-        raise ValidationError(
-            "allocation cannot fall below certificates already assigned or used",
-            code="allocation_below_usage",
-        )
-    day = parse_date(on, "on")
     with mutate(conn):
+        licence = get_licence(conn, code)
+        if licence["status"] in ("revoked", "expired"):
+            raise StateError(f"{licence['code']} is {licence['status']}", code="bad_transition")
+        allocation = bounded_int(allocation_total, "allocation_total", minimum=0, maximum=10000)
+        if allocation < int(licence["allocation_used"]):
+            raise ValidationError(
+                "allocation cannot fall below certificates already assigned or used",
+                code="allocation_below_usage",
+            )
+        day = parse_date(on, "on")
         conn.execute(
             "UPDATE sponsor_licences SET allocation_total = ?, status_on = ? WHERE id = ?",
             (allocation, day.isoformat(), licence["id"]),
@@ -507,34 +511,36 @@ def create_application(
     """
     application_code = clean_code(code, "application code")
     route = _choice(route, ROUTES, "route")
-    person = people.get_person(conn, person_code)
-    production = productions.get_production(conn, production_code) if production_code else None
-    licence = get_licence(conn, licence_code) if licence_code else None
-    if route in SPONSORED_ROUTES and licence is None:
-        raise ValidationError(f"the {route} route needs a sponsor licence", code="licence_required")
-    starts = parse_date(engagement_starts_on, "engagement_starts_on")
-    ends = parse_date(engagement_ends_on, "engagement_ends_on")
-    if ends < starts:
-        raise ValidationError(
-            "engagement_ends_on cannot precede engagement_starts_on", code="bad_range"
-        )
-    salary = bounded_cents(salary_cents, "salary_cents", maximum=MAX_MONEY_CENTS)
-    passport_expires = (
-        parse_date(passport_expires_on, "passport_expires_on") if passport_expires_on else None
-    )
-    overlap = conn.execute(
-        "SELECT code FROM immigration_applications WHERE person_id = ?"
-        " AND status IN ('draft', 'ready', 'submitted', 'biometrics', 'appeal', 'granted')"
-        " AND engagement_starts_on <= ? AND engagement_ends_on >= ?",
-        (person["id"], ends.isoformat(), starts.isoformat()),
-    ).fetchone()
-    if overlap is not None:
-        raise ConflictError(
-            f"{person['code']} already has live application {overlap['code']}"
-            " overlapping this engagement",
-            code="application_overlap",
-        )
     with mutate(conn):
+        person = people.get_person(conn, person_code)
+        production = productions.get_production(conn, production_code) if production_code else None
+        licence = get_licence(conn, licence_code) if licence_code else None
+        if route in SPONSORED_ROUTES and licence is None:
+            raise ValidationError(
+                f"the {route} route needs a sponsor licence", code="licence_required"
+            )
+        starts = parse_date(engagement_starts_on, "engagement_starts_on")
+        ends = parse_date(engagement_ends_on, "engagement_ends_on")
+        if ends < starts:
+            raise ValidationError(
+                "engagement_ends_on cannot precede engagement_starts_on", code="bad_range"
+            )
+        salary = bounded_cents(salary_cents, "salary_cents", maximum=MAX_MONEY_CENTS)
+        passport_expires = (
+            parse_date(passport_expires_on, "passport_expires_on") if passport_expires_on else None
+        )
+        overlap = conn.execute(
+            "SELECT code FROM immigration_applications WHERE person_id = ?"
+            " AND status IN ('draft', 'ready', 'submitted', 'biometrics', 'appeal', 'granted')"
+            " AND engagement_starts_on <= ? AND engagement_ends_on >= ?",
+            (person["id"], ends.isoformat(), starts.isoformat()),
+        ).fetchone()
+        if overlap is not None:
+            raise ConflictError(
+                f"{person['code']} already has live application {overlap['code']}"
+                " overlapping this engagement",
+                code="application_overlap",
+            )
         _check_unique(conn, "immigration_applications", application_code, "application")
         cursor = conn.execute(
             "INSERT INTO immigration_applications (code, person_id, production_id,"
@@ -716,36 +722,38 @@ def assign_certificate(
     The certificate is valid for ninety days from assignment; the
     application must be submitted inside that window.
     """
-    application = get_application(conn, application_code)
-    if application["route"] not in SPONSORED_ROUTES:
-        raise StateError(f"the {application['route']} route is not sponsored", code="not_sponsored")
-    if application["status"] not in ("draft", "ready"):
-        raise StateError(
-            f"{application['code']} is {application['status']}; certificates are"
-            " assigned before submission",
-            code="bad_transition",
-        )
-    if application["certificate_status"] == "assigned":
-        raise ConflictError(
-            f"{application['code']} already holds certificate"
-            f" {application['certificate_code']}",
-            code="certificate_assigned",
-        )
-    licence = _licence_view(conn, int(application["licence_id"]))
-    if licence["status"] != "active":
-        raise StateError(
-            f"licence {licence['code']} is {licence['status']}", code="licence_not_active"
-        )
-    if int(licence["allocation_left"]) < 1:
-        raise StateError(
-            f"licence {licence['code']} has no certificate allocation left",
-            code="allocation_exhausted",
-        )
-    certificate_code = clean_code(code, "certificate code")
-    ref = clean_text(reference, "reference", max_length=40)
-    assigned = parse_date(assigned_on, "assigned_on")
-    valid_until = assigned + timedelta(days=CERTIFICATE_VALID_DAYS)
     with mutate(conn):
+        application = get_application(conn, application_code)
+        if application["route"] not in SPONSORED_ROUTES:
+            raise StateError(
+                f"the {application['route']} route is not sponsored", code="not_sponsored"
+            )
+        if application["status"] not in ("draft", "ready"):
+            raise StateError(
+                f"{application['code']} is {application['status']}; certificates are"
+                " assigned before submission",
+                code="bad_transition",
+            )
+        if application["certificate_status"] == "assigned":
+            raise ConflictError(
+                f"{application['code']} already holds certificate"
+                f" {application['certificate_code']}",
+                code="certificate_assigned",
+            )
+        licence = _licence_view(conn, int(application["licence_id"]))
+        if licence["status"] != "active":
+            raise StateError(
+                f"licence {licence['code']} is {licence['status']}", code="licence_not_active"
+            )
+        if int(licence["allocation_left"]) < 1:
+            raise StateError(
+                f"licence {licence['code']} has no certificate allocation left",
+                code="allocation_exhausted",
+            )
+        certificate_code = clean_code(code, "certificate code")
+        ref = clean_text(reference, "reference", max_length=40)
+        assigned = parse_date(assigned_on, "assigned_on")
+        valid_until = assigned + timedelta(days=CERTIFICATE_VALID_DAYS)
         _check_unique(conn, "certificates_of_sponsorship", certificate_code, "certificate")
         if conn.execute(
             "SELECT id FROM certificates_of_sponsorship WHERE reference = ?", (ref,)
@@ -783,16 +791,16 @@ def withdraw_certificate(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str, note: str
 ) -> dict[str, Any]:
     """Withdraw an unused certificate, returning its allocation."""
-    row = _by_code(conn, "certificates_of_sponsorship", code, "certificate", "certificate code")
-    certificate = _certificate_view(conn, int(row["id"]))
-    if certificate["status"] != "assigned":
-        raise StateError(
-            f"certificate {certificate['code']} is {certificate['status']} and cannot"
-            " be withdrawn",
-            code="bad_transition",
-        )
-    day = _transition_day(certificate["assigned_on"], on)
     with mutate(conn):
+        row = _by_code(conn, "certificates_of_sponsorship", code, "certificate", "certificate code")
+        certificate = _certificate_view(conn, int(row["id"]))
+        if certificate["status"] != "assigned":
+            raise StateError(
+                f"certificate {certificate['code']} is {certificate['status']} and cannot"
+                " be withdrawn",
+                code="bad_transition",
+            )
+        day = _transition_day(certificate["assigned_on"], on)
         conn.execute(
             "UPDATE certificates_of_sponsorship SET status = 'withdrawn',"
             " decided_on = ?, decision_note = ? WHERE id = ?",
@@ -819,13 +827,13 @@ def expire_certificates(conn: sqlite3.Connection, actor: str, *, on: str) -> lis
     Expiry does not return allocation: the certificate was spent.
     """
     day = parse_date(on, "on")
-    rows = conn.execute(
-        "SELECT id FROM certificates_of_sponsorship"
-        " WHERE status = 'assigned' AND valid_until < ? ORDER BY id",
-        (day.isoformat(),),
-    ).fetchall()
-    expired: list[dict[str, Any]] = []
     with mutate(conn):
+        rows = conn.execute(
+            "SELECT id FROM certificates_of_sponsorship"
+            " WHERE status = 'assigned' AND valid_until < ? ORDER BY id",
+            (day.isoformat(),),
+        ).fetchall()
+        expired: list[dict[str, Any]] = []
         for row in rows:
             conn.execute(
                 "UPDATE certificates_of_sponsorship SET status = 'expired',"
@@ -900,27 +908,27 @@ def add_dependant(
     passport_expires_on: str | None = None,
 ) -> dict[str, Any]:
     """Add a dependant to a draft application (children under eighteen)."""
-    application = get_application(conn, application_code)
-    if application["status"] not in ("draft", "ready"):
-        raise StateError(
-            f"{application['code']} is {application['status']}; dependants are added"
-            " before submission",
-            code="bad_transition",
-        )
-    relation = _choice(relation, DEPENDANT_RELATIONS, "relation")
-    born = parse_date(date_of_birth, "date_of_birth")
-    starts = parse_date(str(application["engagement_starts_on"]), "engagement_starts_on")
-    if born >= starts:
-        raise ValidationError("date_of_birth must precede the engagement", code="bad_range")
-    if relation == "child" and _age_on(born, starts) >= 18:
-        raise ValidationError(
-            "a child dependant must be under eighteen at the engagement start",
-            code="dependant_too_old",
-        )
-    passport_expires = (
-        parse_date(passport_expires_on, "passport_expires_on") if passport_expires_on else None
-    )
     with mutate(conn):
+        application = get_application(conn, application_code)
+        if application["status"] not in ("draft", "ready"):
+            raise StateError(
+                f"{application['code']} is {application['status']}; dependants are added"
+                " before submission",
+                code="bad_transition",
+            )
+        relation = _choice(relation, DEPENDANT_RELATIONS, "relation")
+        born = parse_date(date_of_birth, "date_of_birth")
+        starts = parse_date(str(application["engagement_starts_on"]), "engagement_starts_on")
+        if born >= starts:
+            raise ValidationError("date_of_birth must precede the engagement", code="bad_range")
+        if relation == "child" and _age_on(born, starts) >= 18:
+            raise ValidationError(
+                "a child dependant must be under eighteen at the engagement start",
+                code="dependant_too_old",
+            )
+        passport_expires = (
+            parse_date(passport_expires_on, "passport_expires_on") if passport_expires_on else None
+        )
         cursor = conn.execute(
             "INSERT INTO immigration_dependants (application_id, full_name, relation,"
             " date_of_birth, passport_expires_on) VALUES (?, ?, ?, ?, ?)",
@@ -948,13 +956,13 @@ def withdraw_dependant(
     conn: sqlite3.Connection, actor: str, dependant_id: int, *, on: str
 ) -> dict[str, Any]:
     """Withdraw an included dependant before decision."""
-    dependant = _dependant_view(conn, dependant_id)
-    if dependant["status"] != "included":
-        raise StateError(
-            f"dependant #{dependant_id} is {dependant['status']}", code="bad_transition"
-        )
-    day = parse_date(on, "on")
     with mutate(conn):
+        dependant = _dependant_view(conn, dependant_id)
+        if dependant["status"] != "included":
+            raise StateError(
+                f"dependant #{dependant_id} is {dependant['status']}", code="bad_transition"
+            )
+        day = parse_date(on, "on")
         conn.execute(
             "UPDATE immigration_dependants SET status = 'withdrawn', decided_on = ?"
             " WHERE id = ?",
@@ -1011,14 +1019,16 @@ def record_fee(
     notes: str = "",
 ) -> dict[str, Any]:
     """Record a fee due on an application."""
-    application = get_application(conn, application_code)
-    if application["status"] in ("withdrawn", "expired"):
-        raise StateError(f"{application['code']} is {application['status']}", code="bad_transition")
-    fee_code = clean_code(code, "fee code")
-    kind = _choice(kind, FEE_KINDS, "kind")
-    amount = bounded_cents(amount_cents, "amount_cents", minimum=1, maximum=MAX_MONEY_CENTS)
-    due = parse_date(due_on, "due_on")
     with mutate(conn):
+        application = get_application(conn, application_code)
+        if application["status"] in ("withdrawn", "expired"):
+            raise StateError(
+                f"{application['code']} is {application['status']}", code="bad_transition"
+            )
+        fee_code = clean_code(code, "fee code")
+        kind = _choice(kind, FEE_KINDS, "kind")
+        amount = bounded_cents(amount_cents, "amount_cents", minimum=1, maximum=MAX_MONEY_CENTS)
+        due = parse_date(due_on, "due_on")
         _check_unique(conn, "immigration_fees", fee_code, "fee")
         cursor = conn.execute(
             "INSERT INTO immigration_fees (code, application_id, kind, amount_cents,"
@@ -1087,24 +1097,24 @@ def advance_fee(
     note: str = "",
 ) -> dict[str, Any]:
     """Pay, waive or refund a fee along its state machine."""
-    row = _by_code(conn, "immigration_fees", code, "fee", "fee code")
-    fee = _fee_view(conn, int(row["id"]))
-    outcome = _choice(outcome, ("paid", "waived", "refunded"), "outcome")
-    allowed = {"due": ("paid", "waived"), "refund_pending": ("refunded",)}
-    if outcome not in allowed.get(str(fee["status"]), ()):
-        raise StateError(
-            f"fee {fee['code']} is {fee['status']} and cannot become {outcome}",
-            code="bad_transition",
-        )
-    if outcome == "waived" and not note.strip():
-        raise ValidationError("waiving a fee needs a note", code="note_required")
-    day = _transition_day(fee["due_on"], on) if outcome == "paid" else parse_date(on, "on")
-    column = records.require_identifier(
-        {"paid": "paid_on", "waived": "decided_on", "refunded": "decided_on"}[outcome],
-        frozenset({"decided_on", "paid_on"}),
-        "column",
-    )
     with mutate(conn):
+        row = _by_code(conn, "immigration_fees", code, "fee", "fee code")
+        fee = _fee_view(conn, int(row["id"]))
+        outcome = _choice(outcome, ("paid", "waived", "refunded"), "outcome")
+        allowed = {"due": ("paid", "waived"), "refund_pending": ("refunded",)}
+        if outcome not in allowed.get(str(fee["status"]), ()):
+            raise StateError(
+                f"fee {fee['code']} is {fee['status']} and cannot become {outcome}",
+                code="bad_transition",
+            )
+        if outcome == "waived" and not note.strip():
+            raise ValidationError("waiving a fee needs a note", code="note_required")
+        day = _transition_day(fee["due_on"], on) if outcome == "paid" else parse_date(on, "on")
+        column = records.require_identifier(
+            {"paid": "paid_on", "waived": "decided_on", "refunded": "decided_on"}[outcome],
+            frozenset({"decided_on", "paid_on"}),
+            "column",
+        )
         conn.execute(
             f"UPDATE immigration_fees SET status = ?, {column} = ?, reference = ?,"
             " decision_note = ? WHERE id = ?",
@@ -1156,19 +1166,19 @@ def submit_application(
     The certificate, if any, must still be inside its ninety-day
     validity and is marked used.
     """
-    application = get_application(conn, code)
-    day = parse_date(on, "on")
-    reasons = submission_reasons(conn, application, day)
-    if application["certificate_id"] is not None:
-        certificate = _certificate_view(conn, int(application["certificate_id"]))
-        if day.isoformat() > certificate["valid_until"]:
-            reasons.append("the certificate of sponsorship has expired")
-    if reasons:
-        raise StateError(
-            f"{application['code']} cannot be submitted: {'; '.join(reasons)}",
-            code="not_ready",
-        )
     with mutate(conn):
+        application = get_application(conn, code)
+        day = parse_date(on, "on")
+        reasons = submission_reasons(conn, application, day)
+        if application["certificate_id"] is not None:
+            certificate = _certificate_view(conn, int(application["certificate_id"]))
+            if day.isoformat() > certificate["valid_until"]:
+                reasons.append("the certificate of sponsorship has expired")
+        if reasons:
+            raise StateError(
+                f"{application['code']} cannot be submitted: {'; '.join(reasons)}",
+                code="not_ready",
+            )
         if application["certificate_id"] is not None:
             conn.execute(
                 "UPDATE certificates_of_sponsorship SET status = 'used', decided_on = ?"
@@ -1195,14 +1205,15 @@ def record_biometrics(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str
 ) -> dict[str, Any]:
     """Record biometrics enrolment on a submitted application."""
-    application = get_application(conn, code)
-    if application["status"] != "submitted":
-        raise StateError(
-            f"{application['code']} is {application['status']}; biometrics follow" " submission",
-            code="bad_transition",
-        )
-    day = _transition_day(application["submitted_on"], on)
     with mutate(conn):
+        application = get_application(conn, code)
+        if application["status"] != "submitted":
+            raise StateError(
+                f"{application['code']} is {application['status']}; biometrics follow"
+                " submission",
+                code="bad_transition",
+            )
+        day = _transition_day(application["submitted_on"], on)
         conn.execute(
             "UPDATE immigration_applications SET status = 'biometrics',"
             " biometrics_on = ? WHERE id = ?",
@@ -1239,30 +1250,34 @@ def decide_application(
     health-surcharge fees to refund-pending; the application fee is
     never refundable.
     """
-    application = get_application(conn, code)
-    outcome = _choice(outcome, ("granted", "refused"), "outcome")
-    if application["status"] not in ("submitted", "biometrics"):
-        raise StateError(
-            f"{application['code']} is {application['status']} and cannot be decided",
-            code="bad_transition",
-        )
-    day = _transition_day(application["submitted_on"], on)
-    starts: date | None = None
-    ends: date | None = None
-    appeal_by: date | None = None
-    if outcome == "granted":
-        if valid_from is None or valid_until is None:
-            raise ValidationError("a grant needs valid_from and valid_until", code="bad_decision")
-        starts = parse_date(valid_from, "valid_from")
-        ends = parse_date(valid_until, "valid_until")
-        if ends < starts:
-            raise ValidationError("valid_until cannot precede valid_from", code="bad_range")
-    else:
-        if not refusal_reasons.strip():
-            raise ValidationError("a refusal needs reasons", code="reasons_required")
-        window = APPEAL_DAYS_IN_COUNTRY if application["in_country"] else APPEAL_DAYS_OUT_COUNTRY
-        appeal_by = day + timedelta(days=window)
     with mutate(conn):
+        application = get_application(conn, code)
+        outcome = _choice(outcome, ("granted", "refused"), "outcome")
+        if application["status"] not in ("submitted", "biometrics"):
+            raise StateError(
+                f"{application['code']} is {application['status']} and cannot be decided",
+                code="bad_transition",
+            )
+        day = _transition_day(application["submitted_on"], on)
+        starts: date | None = None
+        ends: date | None = None
+        appeal_by: date | None = None
+        if outcome == "granted":
+            if valid_from is None or valid_until is None:
+                raise ValidationError(
+                    "a grant needs valid_from and valid_until", code="bad_decision"
+                )
+            starts = parse_date(valid_from, "valid_from")
+            ends = parse_date(valid_until, "valid_until")
+            if ends < starts:
+                raise ValidationError("valid_until cannot precede valid_from", code="bad_range")
+        else:
+            if not refusal_reasons.strip():
+                raise ValidationError("a refusal needs reasons", code="reasons_required")
+            window = (
+                APPEAL_DAYS_IN_COUNTRY if application["in_country"] else APPEAL_DAYS_OUT_COUNTRY
+            )
+            appeal_by = day + timedelta(days=window)
         conn.execute(
             "UPDATE immigration_applications SET status = ?, decided_on = ?,"
             " valid_from = ?, valid_until = ?, conditions_text = ?,"
@@ -1311,19 +1326,19 @@ def lodge_appeal(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str, grounds: str
 ) -> dict[str, Any]:
     """Lodge an appeal against a refusal, inside its deadline."""
-    application = get_application(conn, code)
-    if application["status"] != "refused":
-        raise StateError(
-            f"{application['code']} is {application['status']}; only refusals appeal",
-            code="bad_transition",
-        )
-    day = _transition_day(application["decided_on"], on)
-    if application["appeal_by_on"] and day.isoformat() > application["appeal_by_on"]:
-        raise StateError(
-            f"the appeal deadline {application['appeal_by_on']} has passed",
-            code="appeal_late",
-        )
     with mutate(conn):
+        application = get_application(conn, code)
+        if application["status"] != "refused":
+            raise StateError(
+                f"{application['code']} is {application['status']}; only refusals appeal",
+                code="bad_transition",
+            )
+        day = _transition_day(application["decided_on"], on)
+        if application["appeal_by_on"] and day.isoformat() > application["appeal_by_on"]:
+            raise StateError(
+                f"the appeal deadline {application['appeal_by_on']} has passed",
+                code="appeal_late",
+            )
         conn.execute(
             "UPDATE immigration_applications SET status = 'appeal', appeal_on = ?,"
             " appeal_grounds = ? WHERE id = ?",
@@ -1350,13 +1365,13 @@ def decide_appeal(
     note: str = "",
 ) -> dict[str, Any]:
     """Decide an appeal: allowed returns the case for a fresh decision."""
-    application = get_application(conn, code)
-    outcome = _choice(outcome, APPEAL_OUTCOMES, "outcome")
-    if application["status"] != "appeal":
-        raise StateError(f"{application['code']} is not under appeal", code="bad_transition")
-    day = _transition_day(application["appeal_on"], on)
-    status = "submitted" if outcome == "allowed" else "refused"
     with mutate(conn):
+        application = get_application(conn, code)
+        outcome = _choice(outcome, APPEAL_OUTCOMES, "outcome")
+        if application["status"] != "appeal":
+            raise StateError(f"{application['code']} is not under appeal", code="bad_transition")
+        day = _transition_day(application["appeal_on"], on)
+        status = "submitted" if outcome == "allowed" else "refused"
         conn.execute(
             "UPDATE immigration_applications SET status = ?, appeal_outcome = ?,"
             " appeal_decided_on = ?, decision_note = ? WHERE id = ?",
@@ -1395,14 +1410,14 @@ def withdraw_application(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str, note: str = ""
 ) -> dict[str, Any]:
     """Withdraw a live application; paid surcharge becomes refundable."""
-    application = get_application(conn, code)
-    if application["status"] not in LIVE_STATUSES:
-        raise StateError(
-            f"{application['code']} is {application['status']} and cannot be withdrawn",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
     with mutate(conn):
+        application = get_application(conn, code)
+        if application["status"] not in LIVE_STATUSES:
+            raise StateError(
+                f"{application['code']} is {application['status']} and cannot be withdrawn",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
         if application["certificate_status"] == "assigned":
             conn.execute(
                 "UPDATE certificates_of_sponsorship SET status = 'withdrawn',"
@@ -1449,19 +1464,19 @@ def curtail_application(
     reason: str,
 ) -> dict[str, Any]:
     """Curtail a grant when the engagement ends early."""
-    application = get_application(conn, code)
-    if application["status"] != "granted":
-        raise StateError(
-            f"{application['code']} is {application['status']}; only grants curtail",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
-    new_end = parse_date(new_valid_until, "new_valid_until")
-    if application["valid_until"] and new_end.isoformat() >= application["valid_until"]:
-        raise ValidationError("curtailment must shorten the validity window", code="bad_range")
-    if application["valid_from"] and new_end.isoformat() < application["valid_from"]:
-        raise ValidationError("new_valid_until precedes the validity start", code="bad_range")
     with mutate(conn):
+        application = get_application(conn, code)
+        if application["status"] != "granted":
+            raise StateError(
+                f"{application['code']} is {application['status']}; only grants curtail",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
+        new_end = parse_date(new_valid_until, "new_valid_until")
+        if application["valid_until"] and new_end.isoformat() >= application["valid_until"]:
+            raise ValidationError("curtailment must shorten the validity window", code="bad_range")
+        if application["valid_from"] and new_end.isoformat() < application["valid_from"]:
+            raise ValidationError("new_valid_until precedes the validity start", code="bad_range")
         conn.execute(
             "UPDATE immigration_applications SET status = 'curtailed',"
             " valid_until = ?, decided_on = ?, decision_note = ? WHERE id = ?",
@@ -1487,18 +1502,18 @@ def record_arrival(
     conn: sqlite3.Connection, actor: str, code: str, *, entered_on: str
 ) -> dict[str, Any]:
     """Record entry on a granted visa, inside its validity window."""
-    application = get_application(conn, code)
-    if application["status"] not in ("granted", "curtailed"):
-        raise StateError(
-            f"{application['code']} is {application['status']}; arrival needs a grant",
-            code="bad_transition",
-        )
-    day = parse_date(entered_on, "entered_on")
-    if application["valid_from"] and day.isoformat() < application["valid_from"]:
-        raise ValidationError("entry precedes the validity window", code="bad_range")
-    if application["valid_until"] and day.isoformat() > application["valid_until"]:
-        raise ValidationError("entry falls after the validity window", code="bad_range")
     with mutate(conn):
+        application = get_application(conn, code)
+        if application["status"] not in ("granted", "curtailed"):
+            raise StateError(
+                f"{application['code']} is {application['status']}; arrival needs a grant",
+                code="bad_transition",
+            )
+        day = parse_date(entered_on, "entered_on")
+        if application["valid_from"] and day.isoformat() < application["valid_from"]:
+            raise ValidationError("entry precedes the validity window", code="bad_range")
+        if application["valid_until"] and day.isoformat() > application["valid_until"]:
+            raise ValidationError("entry falls after the validity window", code="bad_range")
         conn.execute(
             "UPDATE immigration_applications SET entered_on = ? WHERE id = ?",
             (day.isoformat(), application["id"]),
@@ -1517,13 +1532,13 @@ def record_arrival(
 def expire_applications(conn: sqlite3.Connection, actor: str, *, on: str) -> list[dict[str, Any]]:
     """Expire grants whose validity window has ended."""
     day = parse_date(on, "on")
-    rows = conn.execute(
-        "SELECT id FROM immigration_applications"
-        " WHERE status IN ('granted', 'curtailed') AND valid_until < ? ORDER BY id",
-        (day.isoformat(),),
-    ).fetchall()
-    expired: list[dict[str, Any]] = []
     with mutate(conn):
+        rows = conn.execute(
+            "SELECT id FROM immigration_applications"
+            " WHERE status IN ('granted', 'curtailed') AND valid_until < ? ORDER BY id",
+            (day.isoformat(),),
+        ).fetchall()
+        expired: list[dict[str, Any]] = []
         for row in rows:
             conn.execute(
                 "UPDATE immigration_applications SET status = 'expired' WHERE id = ?",
@@ -1574,26 +1589,28 @@ def record_check(
     A clear check on time-limited permission needs the permission end
     date; the follow-up defaults to thirty days before it.
     """
-    person = people.get_person(conn, person_code)
-    kind = _choice(kind, CHECK_KINDS, "kind")
-    outcome = _choice(outcome, CHECK_OUTCOMES, "outcome")
-    checked = parse_date(checked_on, "checked_on")
-    permission = parse_date(permission_until, "permission_until") if permission_until else None
-    if outcome == "clear" and permission is None:
-        raise ValidationError("a clear check needs permission_until", code="permission_required")
-    if permission is not None and permission < checked:
-        raise ValidationError("permission_until precedes the check", code="bad_range")
-    follow_up = parse_date(follow_up_on, "follow_up_on") if follow_up_on else None
-    if follow_up is None and permission is not None and outcome == "clear":
-        follow_up = permission - timedelta(days=30)
-    if follow_up is not None and permission is not None and follow_up > permission:
-        raise ValidationError("follow_up_on cannot follow permission_until", code="bad_range")
-    application = get_application(conn, application_code) if application_code else None
-    if application is not None and int(application["person_id"]) != int(person["id"]):
-        raise ValidationError(
-            "the application belongs to a different person", code="person_mismatch"
-        )
     with mutate(conn):
+        person = people.get_person(conn, person_code)
+        kind = _choice(kind, CHECK_KINDS, "kind")
+        outcome = _choice(outcome, CHECK_OUTCOMES, "outcome")
+        checked = parse_date(checked_on, "checked_on")
+        permission = parse_date(permission_until, "permission_until") if permission_until else None
+        if outcome == "clear" and permission is None:
+            raise ValidationError(
+                "a clear check needs permission_until", code="permission_required"
+            )
+        if permission is not None and permission < checked:
+            raise ValidationError("permission_until precedes the check", code="bad_range")
+        follow_up = parse_date(follow_up_on, "follow_up_on") if follow_up_on else None
+        if follow_up is None and permission is not None and outcome == "clear":
+            follow_up = permission - timedelta(days=30)
+        if follow_up is not None and permission is not None and follow_up > permission:
+            raise ValidationError("follow_up_on cannot follow permission_until", code="bad_range")
+        application = get_application(conn, application_code) if application_code else None
+        if application is not None and int(application["person_id"]) != int(person["id"]):
+            raise ValidationError(
+                "the application belongs to a different person", code="person_mismatch"
+            )
         cursor = conn.execute(
             "INSERT INTO right_to_work_checks (person_id, application_id, kind, outcome,"
             " checked_on, checked_by, permission_until, follow_up_on, notes)"
@@ -1723,11 +1740,11 @@ def record_event(
             "name an application or a licence, not both and not neither",
             code="bad_scope",
         )
-    application = get_application(conn, application_code) if application_code else None
-    licence = get_licence(conn, licence_code) if licence_code else None
-    occurred = parse_date(occurred_on, "occurred_on")
-    due = occurred + timedelta(days=REPORT_DUE_DAYS)
     with mutate(conn):
+        application = get_application(conn, application_code) if application_code else None
+        licence = get_licence(conn, licence_code) if licence_code else None
+        occurred = parse_date(occurred_on, "occurred_on")
+        due = occurred + timedelta(days=REPORT_DUE_DAYS)
         cursor = conn.execute(
             "INSERT INTO immigration_events (application_id, licence_id, kind,"
             " occurred_on, due_on, notes) VALUES (?, ?, ?, ?, ?, ?)",
@@ -1749,12 +1766,12 @@ def record_event(
 
 def report_event(conn: sqlite3.Connection, actor: str, event_id: int, *, on: str) -> dict[str, Any]:
     """Mark a sponsor event reported; lateness is recorded in days."""
-    event = _event_view(conn, event_id)
-    if event["reported_on"] is not None:
-        raise StateError(f"event #{event_id} is already reported", code="bad_transition")
-    day = _transition_day(event["occurred_on"], on)
-    late = max((day - parse_date(str(event["due_on"]), "due_on")).days, 0)
     with mutate(conn):
+        event = _event_view(conn, event_id)
+        if event["reported_on"] is not None:
+            raise StateError(f"event #{event_id} is already reported", code="bad_transition")
+        day = _transition_day(event["occurred_on"], on)
+        late = max((day - parse_date(str(event["due_on"]), "due_on")).days, 0)
         conn.execute(
             "UPDATE immigration_events SET reported_on = ?, reported_by = ?,"
             " late_days = ? WHERE id = ?",

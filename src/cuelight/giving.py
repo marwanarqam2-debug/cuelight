@@ -252,12 +252,12 @@ def add_campaign(
     ends = parse_date(ends_on, "ends_on")
     if ends < starts:
         raise ValidationError("ends_on is before starts_on", code="bad_date_range")
-    production_id = (
-        int(productions.get_production(conn, production_code)["id"])
-        if production_code is not None
-        else None
-    )
     with mutate(conn):
+        production_id = (
+            int(productions.get_production(conn, production_code)["id"])
+            if production_code is not None
+            else None
+        )
         clash = conn.execute(
             "SELECT id FROM giving_campaigns WHERE code = ?", (campaign_code,)
         ).fetchone()
@@ -288,19 +288,19 @@ def set_campaign_status(
 ) -> dict[str, Any]:
     """Move a campaign draft -> open -> closed, or cancel it."""
     _choice(status, CAMPAIGN_STATUSES, "status")
-    campaign = get_campaign(conn, code)
-    allowed: dict[str, tuple[str, ...]] = {
-        "draft": ("open", "cancelled"),
-        "open": ("closed", "cancelled"),
-        "closed": (),
-        "cancelled": (),
-    }
-    if status not in allowed[str(campaign["status"])]:
-        raise StateError(
-            f"campaign {code} is {campaign['status']}; cannot become {status}",
-            code="bad_transition",
-        )
     with mutate(conn):
+        campaign = get_campaign(conn, code)
+        allowed: dict[str, tuple[str, ...]] = {
+            "draft": ("open", "cancelled"),
+            "open": ("closed", "cancelled"),
+            "closed": (),
+            "cancelled": (),
+        }
+        if status not in allowed[str(campaign["status"])]:
+            raise StateError(
+                f"campaign {code} is {campaign['status']}; cannot become {status}",
+                code="bad_transition",
+            )
         conn.execute(
             "UPDATE giving_campaigns SET status = ? WHERE id = ?",
             (status, int(campaign["id"])),
@@ -387,17 +387,17 @@ def add_donation(
     bounded_int(amount_cents, "amount", minimum=1, maximum=10_000_000_000)
     bounded_int(reclaim_bp, "reclaim rate", minimum=0, maximum=10_000)
     day = parse_date(given_on, "given_on")
-    donor = get_donor(conn, donor_code)
-    campaign_id = (
-        int(_open_campaign(conn, campaign_code)["id"]) if campaign_code is not None else None
-    )
-    production_id = (
-        int(productions.get_production(conn, production_code)["id"])
-        if production_code is not None
-        else None
-    )
-    is_anonymous = bool(donor["anonymous_default"]) if anonymous is None else anonymous
     with mutate(conn):
+        donor = get_donor(conn, donor_code)
+        campaign_id = (
+            int(_open_campaign(conn, campaign_code)["id"]) if campaign_code is not None else None
+        )
+        production_id = (
+            int(productions.get_production(conn, production_code)["id"])
+            if production_code is not None
+            else None
+        )
+        is_anonymous = bool(donor["anonymous_default"]) if anonymous is None else anonymous
         cursor = conn.execute(
             "INSERT INTO donations (donor_id, campaign_id, production_id, amount_cents,"
             " given_on, method, gift_aid, reclaim_bp, anonymous, reference)"
@@ -431,13 +431,13 @@ def refund_donation(
     conn: sqlite3.Connection, actor: str, donation_id: int, *, reason: str
 ) -> dict[str, Any]:
     """Refund a donation; it leaves every total and the reclaim claim."""
-    donation = _donation_view(conn, donation_id)
-    if donation["status"] != "received":
-        raise StateError(
-            f"donation #{donation_id} is already {donation['status']}",
-            code="bad_transition",
-        )
     with mutate(conn):
+        donation = _donation_view(conn, donation_id)
+        if donation["status"] != "received":
+            raise StateError(
+                f"donation #{donation_id} is already {donation['status']}",
+                code="bad_transition",
+            )
         conn.execute(
             "UPDATE donations SET status = 'refunded', refund_reason = ? WHERE id = ?",
             (clean_text(reason, "reason"), donation_id),
@@ -574,11 +574,11 @@ def add_pledge(
             "each instalment must be at least one cent", code="instalment_too_small"
         )
     starts = parse_date(starts_on, "starts_on")
-    donor = get_donor(conn, donor_code)
-    campaign_id = (
-        int(_open_campaign(conn, campaign_code)["id"]) if campaign_code is not None else None
-    )
     with mutate(conn):
+        donor = get_donor(conn, donor_code)
+        campaign_id = (
+            int(_open_campaign(conn, campaign_code)["id"]) if campaign_code is not None else None
+        )
         cursor = conn.execute(
             "INSERT INTO pledges (donor_id, campaign_id, total_cents, instalments,"
             " frequency, starts_on, gift_aid) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -618,12 +618,12 @@ def pay_pledge(
     _choice(method, DONATION_METHODS, "method")
     bounded_int(amount_cents, "amount", minimum=1, maximum=10_000_000_000)
     day = parse_date(paid_on, "paid_on")
-    pledge = _pledge_view(conn, pledge_id)
-    if pledge["status"] != "active":
-        raise StateError(f"pledge #{pledge_id} is {pledge['status']}", code="pledge_closed")
-    if amount_cents > int(pledge["balance_cents"]):
-        raise ConflictError("payment exceeds the pledged balance", code="overpayment")
     with mutate(conn):
+        pledge = _pledge_view(conn, pledge_id)
+        if pledge["status"] != "active":
+            raise StateError(f"pledge #{pledge_id} is {pledge['status']}", code="pledge_closed")
+        if amount_cents > int(pledge["balance_cents"]):
+            raise ConflictError("payment exceeds the pledged balance", code="overpayment")
         conn.execute(
             "INSERT INTO pledge_payments (pledge_id, paid_on, amount_cents, method,"
             " reference) VALUES (?, ?, ?, ?, ?)",
@@ -652,10 +652,10 @@ def cancel_pledge(
     conn: sqlite3.Connection, actor: str, pledge_id: int, *, reason: str
 ) -> dict[str, Any]:
     """Cancel an active pledge; money already paid stays given."""
-    pledge = _pledge_view(conn, pledge_id)
-    if pledge["status"] != "active":
-        raise StateError(f"pledge #{pledge_id} is {pledge['status']}", code="pledge_closed")
     with mutate(conn):
+        pledge = _pledge_view(conn, pledge_id)
+        if pledge["status"] != "active":
+            raise StateError(f"pledge #{pledge_id} is {pledge['status']}", code="pledge_closed")
         conn.execute(
             "UPDATE pledges SET status = 'cancelled', cancel_reason = ? WHERE id = ?",
             (clean_text(reason, "reason"), pledge_id),
@@ -741,9 +741,9 @@ def add_sponsorship(
     ends = parse_date(ends_on, "ends_on") if ends_on else None
     if starts and ends and ends < starts:
         raise ValidationError("ends_on is before starts_on", code="bad_date_range")
-    donor = get_donor(conn, donor_code)
-    production = productions.get_production(conn, production_code)
     with mutate(conn):
+        donor = get_donor(conn, donor_code)
+        production = productions.get_production(conn, production_code)
         cursor = conn.execute(
             "INSERT INTO sponsorships (donor_id, production_id, amount_cents, benefits,"
             " starts_on, ends_on) VALUES (?, ?, ?, ?, ?, ?)",
@@ -773,24 +773,25 @@ def set_sponsorship_status(
 ) -> dict[str, Any]:
     """Move a sponsorship through its lifecycle."""
     _choice(status, SPONSORSHIP_STATUSES, "status")
-    sponsorship = _sponsorship_view(conn, sponsorship_id)
-    allowed: dict[str, tuple[str, ...]] = {
-        "proposed": ("agreed", "cancelled"),
-        "agreed": ("active", "cancelled"),
-        "active": ("fulfilled", "cancelled"),
-        "fulfilled": (),
-        "cancelled": (),
-    }
-    if status not in allowed[str(sponsorship["status"])]:
-        raise StateError(
-            f"sponsorship #{sponsorship_id} is {sponsorship['status']};" f" cannot become {status}",
-            code="bad_transition",
-        )
-    if status == "fulfilled" and int(sponsorship["balance_cents"]) > 0:
-        raise StateError(
-            "sponsorship is not paid in full; cannot fulfil", code="balance_outstanding"
-        )
     with mutate(conn):
+        sponsorship = _sponsorship_view(conn, sponsorship_id)
+        allowed: dict[str, tuple[str, ...]] = {
+            "proposed": ("agreed", "cancelled"),
+            "agreed": ("active", "cancelled"),
+            "active": ("fulfilled", "cancelled"),
+            "fulfilled": (),
+            "cancelled": (),
+        }
+        if status not in allowed[str(sponsorship["status"])]:
+            raise StateError(
+                f"sponsorship #{sponsorship_id} is {sponsorship['status']};"
+                f" cannot become {status}",
+                code="bad_transition",
+            )
+        if status == "fulfilled" and int(sponsorship["balance_cents"]) > 0:
+            raise StateError(
+                "sponsorship is not paid in full; cannot fulfil", code="balance_outstanding"
+            )
         conn.execute("UPDATE sponsorships SET status = ? WHERE id = ?", (status, sponsorship_id))
         audit.record(
             conn,
@@ -817,16 +818,16 @@ def pay_sponsorship(
     _choice(method, DONATION_METHODS, "method")
     bounded_int(amount_cents, "amount", minimum=1, maximum=10_000_000_000)
     day = parse_date(paid_on, "paid_on")
-    sponsorship = _sponsorship_view(conn, sponsorship_id)
-    if sponsorship["status"] not in ("agreed", "active"):
-        raise StateError(
-            f"sponsorship #{sponsorship_id} is {sponsorship['status']};"
-            " payments need agreed or active",
-            code="sponsorship_closed",
-        )
-    if amount_cents > int(sponsorship["balance_cents"]):
-        raise ConflictError("payment exceeds the sponsorship balance", code="overpayment")
     with mutate(conn):
+        sponsorship = _sponsorship_view(conn, sponsorship_id)
+        if sponsorship["status"] not in ("agreed", "active"):
+            raise StateError(
+                f"sponsorship #{sponsorship_id} is {sponsorship['status']};"
+                " payments need agreed or active",
+                code="sponsorship_closed",
+            )
+        if amount_cents > int(sponsorship["balance_cents"]):
+            raise ConflictError("payment exceeds the sponsorship balance", code="overpayment")
         conn.execute(
             "INSERT INTO sponsorship_payments (sponsorship_id, paid_on, amount_cents,"
             " method, reference) VALUES (?, ?, ?, ?, ?)",

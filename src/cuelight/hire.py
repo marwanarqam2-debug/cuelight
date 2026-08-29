@@ -132,11 +132,11 @@ def add_space(
             "a hire space needs an hourly rate, a day rate, or both",
             code="no_rate",
         )
-    venue = venues.get_venue(conn, venue_code)
-    stage_id: int | None = None
-    if stage_code is not None:
-        stage_id = int(venues.get_stage(conn, venue_code, stage_code)["id"])
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
+        stage_id: int | None = None
+        if stage_code is not None:
+            stage_id = int(venues.get_stage(conn, venue_code, stage_code)["id"])
         clash = conn.execute(
             "SELECT id FROM hire_spaces WHERE venue_id = ? AND code = ?",
             (int(venue["id"]), space_code),
@@ -173,8 +173,8 @@ def set_space_status(
 ) -> dict[str, Any]:
     """Activate or retire a hire space; live bookings block retiring."""
     _choice(status, ("active", "inactive"), "status")
-    space = get_space(conn, venue_code, space_code)
     with mutate(conn):
+        space = get_space(conn, venue_code, space_code)
         if status == "inactive" and int(space["live_bookings"]) > 0:
             raise ConflictError(
                 f"space {space_code} has {space['live_bookings']} live booking(s)",
@@ -469,17 +469,17 @@ def add_booking(
     ends = parse_datetime(ends_at, "ends_at")
     if ends <= starts:
         raise ValidationError("ends_at must be after starts_at", code="bad_window")
-    space = get_space(conn, venue_code, space_code)
-    if space["status"] != "active":
-        raise StateError(f"hire space {space_code} is inactive", code="space_inactive")
-    if int(space["capacity"]) > 0 and attendees > int(space["capacity"]):
-        raise ConflictError(
-            f"{attendees} attendees exceed space capacity {space['capacity']}",
-            code="over_capacity",
-        )
-    client = get_client(conn, client_code)
-    units, gross, discount = _quote(space, client, starts, ends, rate_basis)
     with mutate(conn):
+        space = get_space(conn, venue_code, space_code)
+        if space["status"] != "active":
+            raise StateError(f"hire space {space_code} is inactive", code="space_inactive")
+        if int(space["capacity"]) > 0 and attendees > int(space["capacity"]):
+            raise ConflictError(
+                f"{attendees} attendees exceed space capacity {space['capacity']}",
+                code="over_capacity",
+            )
+        client = get_client(conn, client_code)
+        units, gross, discount = _quote(space, client, starts, ends, rate_basis)
         clash = conn.execute(
             "SELECT id FROM hire_bookings WHERE code = ?", (booking_code,)
         ).fetchone()
@@ -564,23 +564,23 @@ def set_booking_status(
 ) -> dict[str, Any]:
     """Move a booking through its lifecycle, enforcing each gate."""
     _choice(status, BOOKING_STATUSES, "status")
-    booking = get_booking(conn, code)
-    current = str(booking["status"])
-    allowed: dict[str, tuple[str, ...]] = {
-        "enquiry": ("provisional", "cancelled"),
-        "provisional": ("confirmed", "cancelled"),
-        "confirmed": ("completed", "cancelled"),
-        "completed": (),
-        "cancelled": (),
-    }
-    if status not in allowed[current]:
-        raise StateError(
-            f"booking {code} is {current}; cannot become {status}", code="bad_transition"
-        )
-    starts = parse_datetime(str(booking["starts_at"]))
-    ends = parse_datetime(str(booking["ends_at"]))
-    moment = parse_datetime(as_of, "as_of") if as_of else None
     with mutate(conn):
+        booking = get_booking(conn, code)
+        current = str(booking["status"])
+        allowed: dict[str, tuple[str, ...]] = {
+            "enquiry": ("provisional", "cancelled"),
+            "provisional": ("confirmed", "cancelled"),
+            "confirmed": ("completed", "cancelled"),
+            "completed": (),
+            "cancelled": (),
+        }
+        if status not in allowed[current]:
+            raise StateError(
+                f"booking {code} is {current}; cannot become {status}", code="bad_transition"
+            )
+        starts = parse_datetime(str(booking["starts_at"]))
+        ends = parse_datetime(str(booking["ends_at"]))
+        moment = parse_datetime(as_of, "as_of") if as_of else None
         if status in LIVE_STATUSES:
             _check_conflicts(conn, booking, starts, ends)
             venue = venues.get_venue(conn, str(booking["venue_code"]))
@@ -647,13 +647,13 @@ def add_extra(
     _choice(kind, EXTRA_KINDS, "kind")
     bounded_int(quantity, "quantity", minimum=1, maximum=100_000)
     bounded_int(unit_cents, "unit price", minimum=0, maximum=100_000_000)
-    booking = get_booking(conn, booking_code)
-    if booking["status"] in ("completed", "cancelled"):
-        raise StateError(
-            f"booking {booking_code} is {booking['status']}; extras are closed",
-            code="booking_closed",
-        )
     with mutate(conn):
+        booking = get_booking(conn, booking_code)
+        if booking["status"] in ("completed", "cancelled"):
+            raise StateError(
+                f"booking {booking_code} is {booking['status']}; extras are closed",
+                code="booking_closed",
+            )
         cursor = conn.execute(
             "INSERT INTO hire_extras (booking_id, kind, description, quantity, unit_cents)"
             " VALUES (?, ?, ?, ?, ?)",
@@ -681,13 +681,13 @@ def remove_extra(
     conn: sqlite3.Connection, actor: str, booking_code: str, extra_id: int
 ) -> dict[str, Any]:
     """Remove an extra from a live booking and refresh its total."""
-    booking = get_booking(conn, booking_code)
-    if booking["status"] in ("completed", "cancelled"):
-        raise StateError(
-            f"booking {booking_code} is {booking['status']}; extras are closed",
-            code="booking_closed",
-        )
     with mutate(conn):
+        booking = get_booking(conn, booking_code)
+        if booking["status"] in ("completed", "cancelled"):
+            raise StateError(
+                f"booking {booking_code} is {booking['status']}; extras are closed",
+                code="booking_closed",
+            )
         cursor = conn.execute(
             "DELETE FROM hire_extras WHERE id = ? AND booking_id = ?",
             (extra_id, int(booking["id"])),
@@ -727,24 +727,24 @@ def record_payment(
     _choice(method, PAYMENT_METHODS, "method")
     bounded_int(amount_cents, "amount", minimum=1, maximum=1_000_000_000)
     day = parse_date(paid_on, "paid_on")
-    booking = get_booking(conn, booking_code)
-    if booking["status"] == "cancelled" and not refund:
-        raise StateError("a cancelled booking takes no payments", code="booking_closed")
-    if refund:
-        if amount_cents > int(booking["paid_cents"]):
-            raise ConflictError(
-                "refund exceeds money taken for this booking", code="refund_too_large"
-            )
-        kind = "refund"
-    else:
-        if amount_cents > int(booking["balance_cents"]):
-            raise ConflictError("payment exceeds the outstanding balance", code="overpayment")
-        kind = (
-            "deposit"
-            if int(booking["paid_cents"]) < int(booking["deposit_due_cents"])
-            else "balance"
-        )
     with mutate(conn):
+        booking = get_booking(conn, booking_code)
+        if booking["status"] == "cancelled" and not refund:
+            raise StateError("a cancelled booking takes no payments", code="booking_closed")
+        if refund:
+            if amount_cents > int(booking["paid_cents"]):
+                raise ConflictError(
+                    "refund exceeds money taken for this booking", code="refund_too_large"
+                )
+            kind = "refund"
+        else:
+            if amount_cents > int(booking["balance_cents"]):
+                raise ConflictError("payment exceeds the outstanding balance", code="overpayment")
+            kind = (
+                "deposit"
+                if int(booking["paid_cents"]) < int(booking["deposit_due_cents"])
+                else "balance"
+            )
         conn.execute(
             "INSERT INTO hire_payments (booking_id, kind, paid_on, amount_cents, method,"
             " reference) VALUES (?, ?, ?, ?, ?, ?)",

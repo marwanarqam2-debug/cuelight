@@ -861,32 +861,33 @@ def _retire_asset(
 ) -> dict[str, Any]:
     """Retire a system or component; terminal, never while out."""
     actor = require_actor(actor)
-    asset = _asset_record(conn, asset_kind, code)
-    table = asset_column(_ASSET_TABLES, asset_kind)
-    column = asset_column(_ASSET_COLUMNS, asset_kind)
-    if asset["status"] == "retired":
-        raise StateError(
-            f"flying {asset_kind} {asset['code']} is already retired", code="no_change"
-        )
-    hire = conn.execute(
-        f"SELECT code FROM flying_hires WHERE {column} = ? AND status = 'out'",
-        (asset["id"],),
-    ).fetchone()
-    if hire is not None:
-        raise StateError(
-            f"flying {asset_kind} {asset['code']} is out on hire {hire['code']}",
-            code="flying_asset_on_hire",
-        )
-    job = conn.execute(
-        f"SELECT code FROM flying_maintenance WHERE {column} = ?" " AND status = 'in_progress'",
-        (asset["id"],),
-    ).fetchone()
-    if job is not None:
-        raise StateError(
-            f"flying {asset_kind} {asset['code']} has maintenance" f" {job['code']} in progress",
-            code="flying_asset_in_maintenance",
-        )
     with mutate(conn):
+        asset = _asset_record(conn, asset_kind, code)
+        table = asset_column(_ASSET_TABLES, asset_kind)
+        column = asset_column(_ASSET_COLUMNS, asset_kind)
+        if asset["status"] == "retired":
+            raise StateError(
+                f"flying {asset_kind} {asset['code']} is already retired", code="no_change"
+            )
+        hire = conn.execute(
+            f"SELECT code FROM flying_hires WHERE {column} = ? AND status = 'out'",
+            (asset["id"],),
+        ).fetchone()
+        if hire is not None:
+            raise StateError(
+                f"flying {asset_kind} {asset['code']} is out on hire {hire['code']}",
+                code="flying_asset_on_hire",
+            )
+        job = conn.execute(
+            f"SELECT code FROM flying_maintenance WHERE {column} = ?" " AND status = 'in_progress'",
+            (asset["id"],),
+        ).fetchone()
+        if job is not None:
+            raise StateError(
+                f"flying {asset_kind} {asset['code']} has maintenance"
+                f" {job['code']} in progress",
+                code="flying_asset_in_maintenance",
+            )
         conn.execute(f"UPDATE {table} SET status = 'retired' WHERE id = ?", (asset["id"],))
         dropped = _drop_plots_touching(
             conn,
@@ -1109,34 +1110,34 @@ def release_hardware(
     """
     actor = require_actor(actor)
     day = parse_date(as_of, "as_of")
-    hardware = _hardware_record(conn, code)
-    if hardware["status"] != "quarantined":
-        raise StateError(
-            f"flying hardware {hardware['code']} is {hardware['status']}," " not quarantined",
-            code="flying_hardware_not_quarantined",
-        )
-    open_count = _open_incident_count(conn, "hardware", int(hardware["id"]))
-    if open_count:
-        raise StateError(
-            f"flying hardware {hardware['code']} has {open_count} open"
-            " incident(s); resolve them before release",
-            code="flying_hardware_open_incidents",
-        )
-    life = _hardware_life(hardware, day)
-    if life["inspection_expired"]:
-        raise StateError(
-            f"flying hardware {hardware['code']} inspection expired"
-            f" {hardware['inspection_expires_on']}",
-            code="flying_inspection_expired",
-        )
-    if life["age_expired"] or life["cycles_exhausted"]:
-        raise StateError(
-            f"flying hardware {hardware['code']} is at the end of its life"
-            f" (retires {life['retires_on']}, cycles"
-            f" {hardware['cycles_used']}/{hardware['max_cycles']})",
-            code="flying_hardware_life_exhausted",
-        )
     with mutate(conn):
+        hardware = _hardware_record(conn, code)
+        if hardware["status"] != "quarantined":
+            raise StateError(
+                f"flying hardware {hardware['code']} is {hardware['status']}," " not quarantined",
+                code="flying_hardware_not_quarantined",
+            )
+        open_count = _open_incident_count(conn, "hardware", int(hardware["id"]))
+        if open_count:
+            raise StateError(
+                f"flying hardware {hardware['code']} has {open_count} open"
+                " incident(s); resolve them before release",
+                code="flying_hardware_open_incidents",
+            )
+        life = _hardware_life(hardware, day)
+        if life["inspection_expired"]:
+            raise StateError(
+                f"flying hardware {hardware['code']} inspection expired"
+                f" {hardware['inspection_expires_on']}",
+                code="flying_inspection_expired",
+            )
+        if life["age_expired"] or life["cycles_exhausted"]:
+            raise StateError(
+                f"flying hardware {hardware['code']} is at the end of its life"
+                f" (retires {life['retires_on']}, cycles"
+                f" {hardware['cycles_used']}/{hardware['max_cycles']})",
+                code="flying_hardware_life_exhausted",
+            )
         conn.execute(
             "UPDATE flying_hardware SET status = 'active' WHERE id = ?",
             (hardware["id"],),
@@ -1174,8 +1175,8 @@ def add_operator(
     expires = parse_date(expires_on, "expires_on")
     if expires <= certified:
         raise ValidationError("expires_on must be after certified_on", code="certification_window")
-    person = active_person(conn, person_code, role)
     with mutate(conn):
+        person = active_person(conn, person_code, role)
         unique_code(conn, "flying_operators", operator_code, "flying operator", _EXISTS_CODES)
         clash = conn.execute(
             "SELECT code FROM flying_operators WHERE person_id = ? AND role = ?",
@@ -1250,17 +1251,17 @@ def list_operators(
 def suspend_operator(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Suspend a certification at once; it counts for nothing."""
     actor = require_actor(actor)
-    operator = _operator_record(conn, code)
-    if operator["status"] == "suspended":
-        raise StateError(
-            f"flying operator {operator['code']} is already suspended", code="no_change"
-        )
-    if operator["status"] == "expired":
-        raise StateError(
-            f"flying operator {operator['code']} is expired",
-            code="flying_operator_expired",
-        )
     with mutate(conn):
+        operator = _operator_record(conn, code)
+        if operator["status"] == "suspended":
+            raise StateError(
+                f"flying operator {operator['code']} is already suspended", code="no_change"
+            )
+        if operator["status"] == "expired":
+            raise StateError(
+                f"flying operator {operator['code']} is expired",
+                code="flying_operator_expired",
+            )
         conn.execute(
             "UPDATE flying_operators SET status = 'suspended' WHERE id = ?",
             (operator["id"],),
@@ -1408,25 +1409,25 @@ def add_plot(
     plot_code = clean_code(code, "plot code")
     bounded_int(safety_factor_x10, "safety_factor_x10", minimum=10, maximum=200)
     bounded_int(ceiling_height_m_x10, "ceiling_height_m_x10", minimum=1, maximum=10_000)
-    production = productions.get_production(conn, production_code)
-    if production["status"] in productions.FROZEN:
-        raise StateError(
-            f"production {production['code']} is {production['status']}",
-            code="production_frozen",
-        )
-    crew: dict[str, tuple[int | None, str | None]] = {}
-    for role, person_code in (("operator", operator_code), ("rigger", rigger_code)):
-        if person_code is None:
-            crew[role] = (None, None)
-        else:
-            person = active_person(conn, person_code, role)
-            crew[role] = (int(person["id"]), str(person["code"]))
-    if crew["operator"][0] is not None and crew["operator"][0] == crew["rigger"][0]:
-        raise ValidationError(
-            "the operator and rigger must be different people",
-            code="flying_operator_is_rigger",
-        )
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        if production["status"] in productions.FROZEN:
+            raise StateError(
+                f"production {production['code']} is {production['status']}",
+                code="production_frozen",
+            )
+        crew: dict[str, tuple[int | None, str | None]] = {}
+        for role, person_code in (("operator", operator_code), ("rigger", rigger_code)):
+            if person_code is None:
+                crew[role] = (None, None)
+            else:
+                person = active_person(conn, person_code, role)
+                crew[role] = (int(person["id"]), str(person["code"]))
+        if crew["operator"][0] is not None and crew["operator"][0] == crew["rigger"][0]:
+            raise ValidationError(
+                "the operator and rigger must be different people",
+                code="flying_operator_is_rigger",
+            )
         unique_code(conn, "flying_plots", plot_code, "flying plot", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO flying_plots (code, production_id, title,"
@@ -1531,39 +1532,41 @@ def set_plot_crew(
     actor = require_actor(actor)
     choice(role, OPERATOR_ROLES, "role")
     day = parse_date(as_of, "as_of") if as_of is not None else None
-    plot = _plot_record(conn, code)
-    _refuse_frozen_plot(plot, "crew changes")
-    person = active_person(conn, person_code, role)
-    other_id = plot["rigger_person_id"] if role == "operator" else plot["operator_person_id"]
-    if other_id is not None and int(other_id) == int(person["id"]):
-        raise StateError(
-            f"{person['code']} already crews {plot['code']} in the other role",
-            code="flying_operator_is_rigger",
-        )
-    record = _certification(conn, int(person["id"]), role)
-    if record is None:
-        raise StateError(
-            f"{person['code']} holds no {role} certification",
-            code=f"{role}_uncertified",
-        )
-    if day is not None:
-        state = certification_state(record, day)
-        if state != "current":
-            raise StateError(
-                f"{role} {person['code']} certification is {state} on"
-                f" {day.isoformat()} (expires {record['expires_on']})",
-                code=f"{role}_{state}",
-            )
-    current_id = plot["operator_person_id"] if role == "operator" else plot["rigger_person_id"]
-    if current_id is not None and int(current_id) == int(person["id"]):
-        raise StateError(f"{person['code']} is already {role} of {plot['code']}", code="no_change")
-    column = records.require_identifier(
-        "operator_person_id" if role == "operator" else "rigger_person_id",
-        frozenset({"operator_person_id", "rigger_person_id"}),
-        "column",
-    )
-    was = plot["operator_code"] if role == "operator" else plot["rigger_code"]
     with mutate(conn):
+        plot = _plot_record(conn, code)
+        _refuse_frozen_plot(plot, "crew changes")
+        person = active_person(conn, person_code, role)
+        other_id = plot["rigger_person_id"] if role == "operator" else plot["operator_person_id"]
+        if other_id is not None and int(other_id) == int(person["id"]):
+            raise StateError(
+                f"{person['code']} already crews {plot['code']} in the other role",
+                code="flying_operator_is_rigger",
+            )
+        record = _certification(conn, int(person["id"]), role)
+        if record is None:
+            raise StateError(
+                f"{person['code']} holds no {role} certification",
+                code=f"{role}_uncertified",
+            )
+        if day is not None:
+            state = certification_state(record, day)
+            if state != "current":
+                raise StateError(
+                    f"{role} {person['code']} certification is {state} on"
+                    f" {day.isoformat()} (expires {record['expires_on']})",
+                    code=f"{role}_{state}",
+                )
+        current_id = plot["operator_person_id"] if role == "operator" else plot["rigger_person_id"]
+        if current_id is not None and int(current_id) == int(person["id"]):
+            raise StateError(
+                f"{person['code']} is already {role} of {plot['code']}", code="no_change"
+            )
+        column = records.require_identifier(
+            "operator_person_id" if role == "operator" else "rigger_person_id",
+            frozenset({"operator_person_id", "rigger_person_id"}),
+            "column",
+        )
+        was = plot["operator_code"] if role == "operator" else plot["rigger_code"]
         conn.execute(
             f"UPDATE flying_plots SET {column} = ? WHERE id = ?", (person["id"], plot["id"])
         )
@@ -1589,22 +1592,24 @@ def assess_plot(conn: sqlite3.Connection, actor: str, code: str, *, as_of: str) 
     """
     actor = require_actor(actor)
     day = parse_date(as_of, "as_of")
-    plot = _plot_record(conn, code)
-    if plot["status"] == "risk_assessed":
-        raise StateError(f"flying plot {plot['code']} is already risk assessed", code="no_change")
-    _refuse_frozen_plot(plot, "assessment")
-    blockers = _crew_blockers(conn, plot, day)
-    if not list_performers(conn, plot_code=str(plot["code"])):
-        blockers.append({"code": "no_performers", "message": "no performers to assess"})
-    if not list_cues(conn, plot_code=str(plot["code"])):
-        blockers.append({"code": "no_cues", "message": "no cues to assess"})
-    if blockers:
-        reasons = "; ".join(blocker["message"] for blocker in blockers)
-        raise StateError(
-            f"flying plot {plot['code']} cannot be risk assessed: {reasons}",
-            code="flying_plot_not_assessable",
-        )
     with mutate(conn):
+        plot = _plot_record(conn, code)
+        if plot["status"] == "risk_assessed":
+            raise StateError(
+                f"flying plot {plot['code']} is already risk assessed", code="no_change"
+            )
+        _refuse_frozen_plot(plot, "assessment")
+        blockers = _crew_blockers(conn, plot, day)
+        if not list_performers(conn, plot_code=str(plot["code"])):
+            blockers.append({"code": "no_performers", "message": "no performers to assess"})
+        if not list_cues(conn, plot_code=str(plot["code"])):
+            blockers.append({"code": "no_cues", "message": "no cues to assess"})
+        if blockers:
+            reasons = "; ".join(blocker["message"] for blocker in blockers)
+            raise StateError(
+                f"flying plot {plot['code']} cannot be risk assessed: {reasons}",
+                code="flying_plot_not_assessable",
+            )
         conn.execute("UPDATE flying_plots SET status = 'risk_assessed' WHERE id = ?", (plot["id"],))
         audit.record(
             conn,
@@ -1640,32 +1645,32 @@ def approve_plot(
     actor = require_actor(actor)
     day = parse_date(as_of, "as_of")
     signer = clean_text(approver, "approver") if approver is not None else actor
-    plot = _plot_record(conn, code)
-    if plot["status"] == "approved":
-        raise StateError(f"flying plot {plot['code']} is already approved", code="no_change")
-    if plot["status"] != "risk_assessed":
-        raise StateError(
-            f"flying plot {plot['code']} is {plot['status']};"
-            " only a risk-assessed plot can be approved",
-            code="flying_plot_not_assessed",
-        )
-    if (
-        plot["operator_name"] is not None
-        and signer.casefold() == str(plot["operator_name"]).casefold()
-    ):
-        raise StateError(
-            f"approver {signer} is the operator of {plot['code']};"
-            " approval needs a second person",
-            code="approver_is_operator",
-        )
-    report = readiness(conn, str(plot["code"]), as_of=day.isoformat())
-    if report["blockers"]:
-        reasons = "; ".join(blocker["message"] for blocker in report["blockers"])
-        raise StateError(
-            f"flying plot {plot['code']} is not ready to approve: {reasons}",
-            code="flying_plot_not_ready",
-        )
     with mutate(conn):
+        plot = _plot_record(conn, code)
+        if plot["status"] == "approved":
+            raise StateError(f"flying plot {plot['code']} is already approved", code="no_change")
+        if plot["status"] != "risk_assessed":
+            raise StateError(
+                f"flying plot {plot['code']} is {plot['status']};"
+                " only a risk-assessed plot can be approved",
+                code="flying_plot_not_assessed",
+            )
+        if (
+            plot["operator_name"] is not None
+            and signer.casefold() == str(plot["operator_name"]).casefold()
+        ):
+            raise StateError(
+                f"approver {signer} is the operator of {plot['code']};"
+                " approval needs a second person",
+                code="approver_is_operator",
+            )
+        report = readiness(conn, str(plot["code"]), as_of=day.isoformat())
+        if report["blockers"]:
+            reasons = "; ".join(blocker["message"] for blocker in report["blockers"])
+            raise StateError(
+                f"flying plot {plot['code']} is not ready to approve: {reasons}",
+                code="flying_plot_not_ready",
+            )
         conn.execute(
             "UPDATE flying_plots SET status = 'approved', approved_by = ? WHERE id = ?",
             (signer, plot["id"]),
@@ -1684,10 +1689,10 @@ def approve_plot(
 def retire_plot(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Retire a plot from any live state; retirement is terminal."""
     actor = require_actor(actor)
-    plot = _plot_record(conn, code)
-    if plot["status"] == "retired":
-        raise StateError(f"flying plot {plot['code']} is already retired", code="no_change")
     with mutate(conn):
+        plot = _plot_record(conn, code)
+        if plot["status"] == "retired":
+            raise StateError(f"flying plot {plot['code']} is already retired", code="no_change")
         conn.execute(
             "UPDATE flying_plots SET status = 'retired', approved_by = '' WHERE id = ?",
             (plot["id"],),
@@ -1771,21 +1776,21 @@ def add_performer(
     bounded_int(weight_kg_x10, "weight_kg_x10", minimum=1, maximum=10_000)
     bounded_int(costume_allowance_kg_x10, "costume_allowance_kg_x10", minimum=0, maximum=10_000)
     fit_on = parse_date(fit_checked_on, "fit_checked_on")
-    plot = _plot_record(conn, plot_code)
-    _refuse_frozen_plot(plot, "performers")
-    person = active_person(conn, person_code, "performer")
-    harness = _hardware_record(conn, harness_code)
-    if harness["kind"] != "harness":
-        raise ValidationError(
-            f"{harness['code']} is a {harness['kind']}, not a harness",
-            code="flying_not_a_harness",
-        )
-    if harness["status"] != "active":
-        raise StateError(
-            f"harness {harness['code']} is {harness['status']}",
-            code="flying_hardware_not_active",
-        )
     with mutate(conn):
+        plot = _plot_record(conn, plot_code)
+        _refuse_frozen_plot(plot, "performers")
+        person = active_person(conn, person_code, "performer")
+        harness = _hardware_record(conn, harness_code)
+        if harness["kind"] != "harness":
+            raise ValidationError(
+                f"{harness['code']} is a {harness['kind']}, not a harness",
+                code="flying_not_a_harness",
+            )
+        if harness["status"] != "active":
+            raise StateError(
+                f"harness {harness['code']} is {harness['status']}",
+                code="flying_hardware_not_active",
+            )
         clash = conn.execute(
             "SELECT id FROM flying_performers WHERE plot_id = ? AND person_id = ?",
             (plot["id"], person["id"]),
@@ -1898,26 +1903,26 @@ def record_fit_check(
     if costume_allowance_kg_x10 is not None:
         bounded_int(costume_allowance_kg_x10, "costume_allowance_kg_x10", minimum=0, maximum=10_000)
     fit_on = parse_date(fit_checked_on, "fit_checked_on")
-    plot = _plot_record(conn, plot_code)
-    _refuse_retired_plot(plot, "fit checks")
-    person = people.get_person(conn, person_code)
-    row = conn.execute(
-        "SELECT id FROM flying_performers WHERE plot_id = ? AND person_id = ?",
-        (plot["id"], person["id"]),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(
-            f"{person['code']} does not fly in {plot['code']}",
-            code="flying_performer_not_found",
-        )
-    performer = _performer_record(conn, int(row["id"]))
-    if fit_on < parse_date(str(performer["fit_checked_on"])):
-        raise ValidationError(
-            f"fit_checked_on {fit_on.isoformat()} predates the current"
-            f" check {performer['fit_checked_on']}",
-            code="flying_fit_check_backdated",
-        )
     with mutate(conn):
+        plot = _plot_record(conn, plot_code)
+        _refuse_retired_plot(plot, "fit checks")
+        person = people.get_person(conn, person_code)
+        row = conn.execute(
+            "SELECT id FROM flying_performers WHERE plot_id = ? AND person_id = ?",
+            (plot["id"], person["id"]),
+        ).fetchone()
+        if row is None:
+            raise NotFoundError(
+                f"{person['code']} does not fly in {plot['code']}",
+                code="flying_performer_not_found",
+            )
+        performer = _performer_record(conn, int(row["id"]))
+        if fit_on < parse_date(str(performer["fit_checked_on"])):
+            raise ValidationError(
+                f"fit_checked_on {fit_on.isoformat()} predates the current"
+                f" check {performer['fit_checked_on']}",
+                code="flying_fit_check_backdated",
+            )
         conn.execute(
             "UPDATE flying_performers SET fit_checked_on = ?, fit_result = ?,"
             " fit_checked_by = ?, weight_kg_x10 = COALESCE(?, weight_kg_x10),"
@@ -1958,34 +1963,34 @@ def withdraw_performer(
 ) -> dict[str, Any]:
     """Withdraw a performer who flies no cues; their harness frees."""
     actor = require_actor(actor)
-    plot = _plot_record(conn, plot_code)
-    _refuse_frozen_plot(plot, "performer changes")
-    person = people.get_person(conn, person_code)
-    row = conn.execute(
-        "SELECT id FROM flying_performers WHERE plot_id = ? AND person_id = ?",
-        (plot["id"], person["id"]),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(
-            f"{person['code']} does not fly in {plot['code']}",
-            code="flying_performer_not_found",
-        )
-    performer = _performer_record(conn, int(row["id"]))
-    if performer["status"] == "withdrawn":
-        raise StateError(
-            f"{person['code']} is already withdrawn from {plot['code']}", code="no_change"
-        )
-    cues = conn.execute(
-        "SELECT COUNT(*) AS n FROM flying_cues WHERE performer_id = ?",
-        (performer["id"],),
-    ).fetchone()
-    if int(cues["n"]):
-        raise StateError(
-            f"{person['code']} flies {cues['n']} cue(s) in {plot['code']};"
-            " a cued performer cannot withdraw",
-            code="flying_performer_cued",
-        )
     with mutate(conn):
+        plot = _plot_record(conn, plot_code)
+        _refuse_frozen_plot(plot, "performer changes")
+        person = people.get_person(conn, person_code)
+        row = conn.execute(
+            "SELECT id FROM flying_performers WHERE plot_id = ? AND person_id = ?",
+            (plot["id"], person["id"]),
+        ).fetchone()
+        if row is None:
+            raise NotFoundError(
+                f"{person['code']} does not fly in {plot['code']}",
+                code="flying_performer_not_found",
+            )
+        performer = _performer_record(conn, int(row["id"]))
+        if performer["status"] == "withdrawn":
+            raise StateError(
+                f"{person['code']} is already withdrawn from {plot['code']}", code="no_change"
+            )
+        cues = conn.execute(
+            "SELECT COUNT(*) AS n FROM flying_cues WHERE performer_id = ?",
+            (performer["id"],),
+        ).fetchone()
+        if int(cues["n"]):
+            raise StateError(
+                f"{person['code']} flies {cues['n']} cue(s) in {plot['code']};"
+                " a cued performer cannot withdraw",
+                code="flying_performer_cued",
+            )
         conn.execute(
             "UPDATE flying_performers SET status = 'withdrawn' WHERE id = ?",
             (performer["id"],),
@@ -2099,98 +2104,99 @@ def add_cue(
     bounded_int(ramp_seconds_x10, "ramp_seconds_x10", minimum=1, maximum=100_000)
     bounded_int(duration_seconds, "duration_seconds", minimum=1, maximum=86_400)
     bounded_int(start_offset_seconds, "start_offset_seconds", minimum=0, maximum=604_800)
-    plot = _plot_record(conn, plot_code)
-    _refuse_frozen_plot(plot, "cues")
-    person = people.get_person(conn, person_code)
-    row = conn.execute(
-        "SELECT id FROM flying_performers WHERE plot_id = ? AND person_id = ?",
-        (plot["id"], person["id"]),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(
-            f"{person['code']} does not fly in {plot['code']}",
-            code="flying_performer_not_found",
-        )
-    performer = _performer_record(conn, int(row["id"]))
-    if performer["status"] != "active":
-        raise StateError(
-            f"{person['code']} is withdrawn from {plot['code']}",
-            code="flying_performer_withdrawn",
-        )
-    system = _system_record(conn, system_code)
-    if system["status"] != "active":
-        raise StateError(
-            f"flying system {system['code']} is {system['status']}",
-            code="flying_system_not_active",
-        )
-    if height_m_x10 > int(plot["ceiling_height_m_x10"]):
-        raise ValidationError(
-            f"height {height_m_x10 / 10:.1f} m exceeds the plot ceiling"
-            f" {int(plot['ceiling_height_m_x10']) / 10:.1f} m",
-            code="flying_cue_over_ceiling",
-        )
-    if peak_speed_m_s_x100 > int(system["max_speed_m_s_x100"]):
-        raise ValidationError(
-            f"peak speed {peak_speed_m_s_x100 / 100:.2f} m/s exceeds system"
-            f" {system['code']} maximum {int(system['max_speed_m_s_x100']) / 100:.2f} m/s",
-            code="flying_cue_over_system_speed",
-        )
-    if system["kind"] == "track" and travel_m_x10 > int(system["track_length_m_x10"]):
-        raise ValidationError(
-            f"travel {travel_m_x10 / 10:.1f} m exceeds track {system['code']}"
-            f" length {int(system['track_length_m_x10']) / 10:.1f} m",
-            code="flying_cue_over_track",
-        )
-    average = average_speed_m_s_x100(travel_m_x10, duration_seconds)
-    if average > peak_speed_m_s_x100:
-        raise ValidationError(
-            f"average speed {average / 100:.2f} m/s exceeds the stated peak"
-            f" {peak_speed_m_s_x100 / 100:.2f} m/s; the cue cannot be flown"
-            " as written",
-            code="flying_cue_speed_impossible",
-        )
-    existing = list_cues(conn, plot_code=str(plot["code"]))
-    for other in existing:
-        if int(other["sequence"]) == sequence:
-            raise ConflictError(
-                f"cue sequence {sequence} already exists in {plot['code']}",
-                code="flying_cue_sequence_exists",
-            )
-        if (
-            int(other["sequence"]) < sequence
-            and int(other["start_offset_seconds"]) > start_offset_seconds
-        ):
-            raise ValidationError(
-                f"cue {sequence} starts at {start_offset_seconds}s, before cue"
-                f" {other['sequence']} at {other['start_offset_seconds']}s;"
-                " offsets do not go backwards",
-                code="flying_cue_offset_backwards",
-            )
-        if (
-            int(other["sequence"]) > sequence
-            and int(other["start_offset_seconds"]) < start_offset_seconds
-        ):
-            raise ValidationError(
-                f"cue {sequence} starts at {start_offset_seconds}s, after cue"
-                f" {other['sequence']} at {other['start_offset_seconds']}s;"
-                " offsets do not go backwards",
-                code="flying_cue_offset_backwards",
-            )
-        overlaps = (
-            start_offset_seconds < int(other["end_offset_seconds"])
-            and int(other["start_offset_seconds"]) < start_offset_seconds + duration_seconds
-        )
-        if overlaps and int(other["performer_id"]) == int(performer["id"]):
-            raise ConflictError(
-                f"{person['code']} already flies cue {other['sequence']}" " at that time",
-                code="flying_cue_performer_overlap",
-            )
-        if overlaps and int(other["system_id"]) == int(system["id"]):
-            raise ConflictError(
-                f"system {system['code']} already flies cue" f" {other['sequence']} at that time",
-                code="flying_cue_system_overlap",
-            )
     with mutate(conn):
+        plot = _plot_record(conn, plot_code)
+        _refuse_frozen_plot(plot, "cues")
+        person = people.get_person(conn, person_code)
+        row = conn.execute(
+            "SELECT id FROM flying_performers WHERE plot_id = ? AND person_id = ?",
+            (plot["id"], person["id"]),
+        ).fetchone()
+        if row is None:
+            raise NotFoundError(
+                f"{person['code']} does not fly in {plot['code']}",
+                code="flying_performer_not_found",
+            )
+        performer = _performer_record(conn, int(row["id"]))
+        if performer["status"] != "active":
+            raise StateError(
+                f"{person['code']} is withdrawn from {plot['code']}",
+                code="flying_performer_withdrawn",
+            )
+        system = _system_record(conn, system_code)
+        if system["status"] != "active":
+            raise StateError(
+                f"flying system {system['code']} is {system['status']}",
+                code="flying_system_not_active",
+            )
+        if height_m_x10 > int(plot["ceiling_height_m_x10"]):
+            raise ValidationError(
+                f"height {height_m_x10 / 10:.1f} m exceeds the plot ceiling"
+                f" {int(plot['ceiling_height_m_x10']) / 10:.1f} m",
+                code="flying_cue_over_ceiling",
+            )
+        if peak_speed_m_s_x100 > int(system["max_speed_m_s_x100"]):
+            raise ValidationError(
+                f"peak speed {peak_speed_m_s_x100 / 100:.2f} m/s exceeds system"
+                f" {system['code']} maximum {int(system['max_speed_m_s_x100']) / 100:.2f} m/s",
+                code="flying_cue_over_system_speed",
+            )
+        if system["kind"] == "track" and travel_m_x10 > int(system["track_length_m_x10"]):
+            raise ValidationError(
+                f"travel {travel_m_x10 / 10:.1f} m exceeds track {system['code']}"
+                f" length {int(system['track_length_m_x10']) / 10:.1f} m",
+                code="flying_cue_over_track",
+            )
+        average = average_speed_m_s_x100(travel_m_x10, duration_seconds)
+        if average > peak_speed_m_s_x100:
+            raise ValidationError(
+                f"average speed {average / 100:.2f} m/s exceeds the stated peak"
+                f" {peak_speed_m_s_x100 / 100:.2f} m/s; the cue cannot be flown"
+                " as written",
+                code="flying_cue_speed_impossible",
+            )
+        existing = list_cues(conn, plot_code=str(plot["code"]))
+        for other in existing:
+            if int(other["sequence"]) == sequence:
+                raise ConflictError(
+                    f"cue sequence {sequence} already exists in {plot['code']}",
+                    code="flying_cue_sequence_exists",
+                )
+            if (
+                int(other["sequence"]) < sequence
+                and int(other["start_offset_seconds"]) > start_offset_seconds
+            ):
+                raise ValidationError(
+                    f"cue {sequence} starts at {start_offset_seconds}s, before cue"
+                    f" {other['sequence']} at {other['start_offset_seconds']}s;"
+                    " offsets do not go backwards",
+                    code="flying_cue_offset_backwards",
+                )
+            if (
+                int(other["sequence"]) > sequence
+                and int(other["start_offset_seconds"]) < start_offset_seconds
+            ):
+                raise ValidationError(
+                    f"cue {sequence} starts at {start_offset_seconds}s, after cue"
+                    f" {other['sequence']} at {other['start_offset_seconds']}s;"
+                    " offsets do not go backwards",
+                    code="flying_cue_offset_backwards",
+                )
+            overlaps = (
+                start_offset_seconds < int(other["end_offset_seconds"])
+                and int(other["start_offset_seconds"]) < start_offset_seconds + duration_seconds
+            )
+            if overlaps and int(other["performer_id"]) == int(performer["id"]):
+                raise ConflictError(
+                    f"{person['code']} already flies cue {other['sequence']}" " at that time",
+                    code="flying_cue_performer_overlap",
+                )
+            if overlaps and int(other["system_id"]) == int(system["id"]):
+                raise ConflictError(
+                    f"system {system['code']} already flies cue"
+                    f" {other['sequence']} at that time",
+                    code="flying_cue_system_overlap",
+                )
         cursor = conn.execute(
             "INSERT INTO flying_cues (plot_id, performer_id, system_id, sequence,"
             " description, travel_m_x10, height_m_x10, peak_speed_m_s_x100,"
@@ -2275,30 +2281,30 @@ def rig_cue_hardware(
     """
     actor = require_actor(actor)
     choice(role, LOAD_PATH_ROLES, "role")
-    plot = _plot_record(conn, plot_code)
-    _refuse_frozen_plot(plot, "load-path hardware")
-    row = conn.execute(
-        "SELECT id FROM flying_cues WHERE plot_id = ? AND sequence = ?",
-        (plot["id"], sequence),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(
-            f"cue {sequence} not found in {plot['code']}", code="flying_cue_not_found"
-        )
-    cue = _cue_record(conn, int(row["id"]))
-    hardware = _hardware_record(conn, hardware_code)
-    if hardware["status"] != "active":
-        raise StateError(
-            f"flying hardware {hardware['code']} is {hardware['status']}",
-            code="flying_hardware_not_active",
-        )
-    performer = _performer_record(conn, int(cue["performer_id"]))
-    if int(hardware["id"]) == int(performer["harness_id"]):
-        raise ConflictError(
-            f"harness {hardware['code']} is already the performer's harness",
-            code="flying_hardware_already_rigged",
-        )
     with mutate(conn):
+        plot = _plot_record(conn, plot_code)
+        _refuse_frozen_plot(plot, "load-path hardware")
+        row = conn.execute(
+            "SELECT id FROM flying_cues WHERE plot_id = ? AND sequence = ?",
+            (plot["id"], sequence),
+        ).fetchone()
+        if row is None:
+            raise NotFoundError(
+                f"cue {sequence} not found in {plot['code']}", code="flying_cue_not_found"
+            )
+        cue = _cue_record(conn, int(row["id"]))
+        hardware = _hardware_record(conn, hardware_code)
+        if hardware["status"] != "active":
+            raise StateError(
+                f"flying hardware {hardware['code']} is {hardware['status']}",
+                code="flying_hardware_not_active",
+            )
+        performer = _performer_record(conn, int(cue["performer_id"]))
+        if int(hardware["id"]) == int(performer["harness_id"]):
+            raise ConflictError(
+                f"harness {hardware['code']} is already the performer's harness",
+                code="flying_hardware_already_rigged",
+            )
         clash = conn.execute(
             "SELECT id FROM flying_cue_hardware WHERE cue_id = ? AND hardware_id = ?",
             (cue["id"], hardware["id"]),
@@ -2375,48 +2381,48 @@ def add_signoff(
             f"a full sign-off is flown above" f" {LOW_SIGNOFF_MAX_HEIGHT_M_X10 / 10:.1f} m",
             code="flying_signoff_height",
         )
-    plot = _plot_record(conn, plot_code)
-    _refuse_retired_plot(plot, "sign-offs")
-    person = people.get_person(conn, person_code)
-    row = conn.execute(
-        "SELECT id FROM flying_performers WHERE plot_id = ? AND person_id = ?",
-        (plot["id"], person["id"]),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(
-            f"{person['code']} does not fly in {plot['code']}",
-            code="flying_performer_not_found",
-        )
-    performer = _performer_record(conn, int(row["id"]))
-    signer = active_person(conn, signed_by_code, "signer")
-    if int(signer["id"]) == int(person["id"]):
-        raise StateError(
-            "a performer cannot sign off their own progression",
-            code="flying_signoff_self",
-        )
-    certified = False
-    for role in OPERATOR_ROLES:
-        record = _certification(conn, int(signer["id"]), role)
-        if record is not None and certification_state(record, signed) == "current":
-            certified = True
-    if not certified:
-        raise StateError(
-            f"{signer['code']} holds no current operator or rigger"
-            f" certification on {signed.isoformat()}",
-            code="flying_signer_uncertified",
-        )
-    latest = _latest_signoffs(conn, int(performer["id"]))
-    stage_index = SIGNOFF_STAGES.index(stage)
-    if stage_index > 0:
-        previous = SIGNOFF_STAGES[stage_index - 1]
-        prior = latest[previous]
-        if prior is None or prior["result"] != "pass":
-            raise StateError(
-                f"{person['code']} has no current {previous} pass;"
-                f" progression is ground, then low, then full",
-                code="flying_signoff_progression",
-            )
     with mutate(conn):
+        plot = _plot_record(conn, plot_code)
+        _refuse_retired_plot(plot, "sign-offs")
+        person = people.get_person(conn, person_code)
+        row = conn.execute(
+            "SELECT id FROM flying_performers WHERE plot_id = ? AND person_id = ?",
+            (plot["id"], person["id"]),
+        ).fetchone()
+        if row is None:
+            raise NotFoundError(
+                f"{person['code']} does not fly in {plot['code']}",
+                code="flying_performer_not_found",
+            )
+        performer = _performer_record(conn, int(row["id"]))
+        signer = active_person(conn, signed_by_code, "signer")
+        if int(signer["id"]) == int(person["id"]):
+            raise StateError(
+                "a performer cannot sign off their own progression",
+                code="flying_signoff_self",
+            )
+        certified = False
+        for role in OPERATOR_ROLES:
+            record = _certification(conn, int(signer["id"]), role)
+            if record is not None and certification_state(record, signed) == "current":
+                certified = True
+        if not certified:
+            raise StateError(
+                f"{signer['code']} holds no current operator or rigger"
+                f" certification on {signed.isoformat()}",
+                code="flying_signer_uncertified",
+            )
+        latest = _latest_signoffs(conn, int(performer["id"]))
+        stage_index = SIGNOFF_STAGES.index(stage)
+        if stage_index > 0:
+            previous = SIGNOFF_STAGES[stage_index - 1]
+            prior = latest[previous]
+            if prior is None or prior["result"] != "pass":
+                raise StateError(
+                    f"{person['code']} has no current {previous} pass;"
+                    f" progression is ground, then low, then full",
+                    code="flying_signoff_progression",
+                )
         unique_code(conn, "flying_signoffs", signoff_code, "flying sign-off", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO flying_signoffs (code, plot_id, performer_id, stage,"
@@ -2510,17 +2516,17 @@ def add_check(
     choice(kind, CHECK_KINDS, "kind")
     choice(result, CHECK_RESULTS, "result")
     checked = parse_datetime(checked_at, "checked_at")
-    plot = _plot_record(conn, plot_code)
-    _refuse_retired_plot(plot, "checks")
-    if performance_id is not None:
-        performance = performance_record(conn, performance_id)
-        if int(performance["production_id"]) != int(plot["production_id"]):
-            raise ValidationError(
-                f"performance #{performance_id} belongs to"
-                f" {performance['production_code']}, not {plot['production_code']}",
-                code="performance_plot_mismatch",
-            )
     with mutate(conn):
+        plot = _plot_record(conn, plot_code)
+        _refuse_retired_plot(plot, "checks")
+        if performance_id is not None:
+            performance = performance_record(conn, performance_id)
+            if int(performance["production_id"]) != int(plot["production_id"]):
+                raise ValidationError(
+                    f"performance #{performance_id} belongs to"
+                    f" {performance['production_code']}, not {plot['production_code']}",
+                    code="performance_plot_mismatch",
+                )
         unique_code(conn, "flying_checks", check_code, "flying check", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO flying_checks (code, plot_id, performance_id, kind,"
@@ -2663,24 +2669,24 @@ def record_flights(
     bounded_int(flights_count, "flights_count", minimum=1, maximum=10_000)
     bounded_cents(operator_fee_cents, "operator_fee_cents", maximum=MAX_VALUE_CENTS)
     recorded = parse_date(recorded_on, "recorded_on")
-    plot = _plot_record(conn, plot_code)
-    if plot["status"] != "approved":
-        raise StateError(
-            f"flying plot {plot['code']} is {plot['status']};" " only an approved plot flies",
-            code="flying_plot_not_approved",
-        )
-    performance = performance_record(conn, performance_id)
-    if int(performance["production_id"]) != int(plot["production_id"]):
-        raise ValidationError(
-            f"performance #{performance_id} belongs to"
-            f" {performance['production_code']}, not {plot['production_code']}",
-            code="performance_plot_mismatch",
-        )
-    increments = {
-        hardware_id: appearances * flights_count
-        for hardware_id, appearances in _load_path_hardware_ids(conn, int(plot["id"])).items()
-    }
     with mutate(conn):
+        plot = _plot_record(conn, plot_code)
+        if plot["status"] != "approved":
+            raise StateError(
+                f"flying plot {plot['code']} is {plot['status']};" " only an approved plot flies",
+                code="flying_plot_not_approved",
+            )
+        performance = performance_record(conn, performance_id)
+        if int(performance["production_id"]) != int(plot["production_id"]):
+            raise ValidationError(
+                f"performance #{performance_id} belongs to"
+                f" {performance['production_code']}, not {plot['production_code']}",
+                code="performance_plot_mismatch",
+            )
+        increments = {
+            hardware_id: appearances * flights_count
+            for hardware_id, appearances in _load_path_hardware_ids(conn, int(plot["id"])).items()
+        }
         unique_code(conn, "flying_flights", flight_code, "flying flight", _EXISTS_CODES)
         clash = conn.execute(
             "SELECT code FROM flying_flights WHERE plot_id = ? AND performance_id = ?",
@@ -2879,14 +2885,14 @@ def add_incident(
             "asset_kind and asset_code are given together",
             code="flying_incident_target_required",
         )
-    plot = _plot_record(conn, plot_code) if plot_code is not None else None
-    asset = (
-        _asset_record(conn, asset_kind, asset_code)
-        if asset_kind is not None and asset_code is not None
-        else None
-    )
-    reporter = clean_text(reported_by, "reported_by") if reported_by is not None else actor
     with mutate(conn):
+        plot = _plot_record(conn, plot_code) if plot_code is not None else None
+        asset = (
+            _asset_record(conn, asset_kind, asset_code)
+            if asset_kind is not None and asset_code is not None
+            else None
+        )
+        reporter = clean_text(reported_by, "reported_by") if reported_by is not None else actor
         unique_code(conn, "flying_incidents", incident_code, "flying incident", _EXISTS_CODES)
         view = _insert_incident(
             conn,
@@ -2948,13 +2954,13 @@ def list_incidents(
 def review_incident(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Move an open incident under review."""
     actor = require_actor(actor)
-    incident = _incident_record(conn, code)
-    if incident["status"] != "open":
-        raise StateError(
-            f"flying incident {incident['code']} is {incident['status']}",
-            code="flying_incident_not_open",
-        )
     with mutate(conn):
+        incident = _incident_record(conn, code)
+        if incident["status"] != "open":
+            raise StateError(
+                f"flying incident {incident['code']} is {incident['status']}",
+                code="flying_incident_not_open",
+            )
         conn.execute(
             "UPDATE flying_incidents SET status = 'under_review' WHERE id = ?",
             (incident["id"],),
@@ -2985,17 +2991,17 @@ def resolve_incident(
     """
     actor = require_actor(actor)
     resolver = clean_text(resolved_by, "resolved_by") if resolved_by is not None else actor
-    incident = _incident_record(conn, code)
-    if incident["status"] == "resolved":
-        raise StateError(
-            f"flying incident {incident['code']} is already resolved", code="no_change"
-        )
-    if resolver.casefold() == str(incident["reported_by"]).casefold():
-        raise StateError(
-            f"{resolver} reported {incident['code']}; resolution needs" " a second person",
-            code="resolver_is_reporter",
-        )
     with mutate(conn):
+        incident = _incident_record(conn, code)
+        if incident["status"] == "resolved":
+            raise StateError(
+                f"flying incident {incident['code']} is already resolved", code="no_change"
+            )
+        if resolver.casefold() == str(incident["reported_by"]).casefold():
+            raise StateError(
+                f"{resolver} reported {incident['code']}; resolution needs" " a second person",
+                code="resolver_is_reporter",
+            )
         conn.execute(
             "UPDATE flying_incidents SET status = 'resolved', resolution = ?,"
             " resolved_by = ? WHERE id = ?",
@@ -3123,19 +3129,19 @@ def _job_asset(job: dict[str, Any]) -> tuple[str, int, str]:
 def start_maintenance(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Start a scheduled job; repair-class work downs the asset."""
     actor = require_actor(actor)
-    job = _maintenance_record(conn, code)
-    if job["status"] != "scheduled":
-        raise StateError(
-            f"flying maintenance {job['code']} is {job['status']}",
-            code="flying_maintenance_not_scheduled",
-        )
-    asset_kind, asset_id, asset_code = _job_asset(job)
-    asset = _asset_record(conn, asset_kind, asset_code)
-    if asset["status"] == "retired":
-        raise StateError(
-            f"flying {asset_kind} {asset_code} is retired", code="flying_asset_retired"
-        )
     with mutate(conn):
+        job = _maintenance_record(conn, code)
+        if job["status"] != "scheduled":
+            raise StateError(
+                f"flying maintenance {job['code']} is {job['status']}",
+                code="flying_maintenance_not_scheduled",
+            )
+        asset_kind, asset_id, asset_code = _job_asset(job)
+        asset = _asset_record(conn, asset_kind, asset_code)
+        if asset["status"] == "retired":
+            raise StateError(
+                f"flying {asset_kind} {asset_code} is retired", code="flying_asset_retired"
+            )
         conn.execute(
             "UPDATE flying_maintenance SET status = 'in_progress' WHERE id = ?",
             (job["id"],),
@@ -3199,29 +3205,30 @@ def complete_maintenance(
         if next_inspection_on is not None
         else None
     )
-    job = _maintenance_record(conn, code)
-    if job["status"] != "in_progress":
-        raise StateError(
-            f"flying maintenance {job['code']} is {job['status']}",
-            code="flying_maintenance_not_in_progress",
-        )
-    if completed < parse_date(str(job["scheduled_on"])):
-        raise ValidationError(
-            f"completed_on {completed.isoformat()} predates scheduled_on" f" {job['scheduled_on']}",
-            code="flying_maintenance_backdated",
-        )
-    if next_inspection is not None and job["kind"] != "inspection":
-        raise ValidationError(
-            "only an inspection states the next inspection date",
-            code="flying_next_inspection_kind",
-        )
-    if next_inspection is not None and next_inspection <= completed:
-        raise ValidationError(
-            "next_inspection_on must be after completed_on",
-            code="flying_inspection_window",
-        )
-    asset_kind, asset_id, asset_code = _job_asset(job)
     with mutate(conn):
+        job = _maintenance_record(conn, code)
+        if job["status"] != "in_progress":
+            raise StateError(
+                f"flying maintenance {job['code']} is {job['status']}",
+                code="flying_maintenance_not_in_progress",
+            )
+        if completed < parse_date(str(job["scheduled_on"])):
+            raise ValidationError(
+                f"completed_on {completed.isoformat()} predates scheduled_on"
+                f" {job['scheduled_on']}",
+                code="flying_maintenance_backdated",
+            )
+        if next_inspection is not None and job["kind"] != "inspection":
+            raise ValidationError(
+                "only an inspection states the next inspection date",
+                code="flying_next_inspection_kind",
+            )
+        if next_inspection is not None and next_inspection <= completed:
+            raise ValidationError(
+                "next_inspection_on must be after completed_on",
+                code="flying_inspection_window",
+            )
+        asset_kind, asset_id, asset_code = _job_asset(job)
         conn.execute(
             "UPDATE flying_maintenance SET status = 'done', completed_on = ?,"
             " cost_cents = ? WHERE id = ?",
@@ -3268,14 +3275,14 @@ def complete_maintenance(
 def cancel_maintenance(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Cancel a scheduled or in-progress job, releasing the asset."""
     actor = require_actor(actor)
-    job = _maintenance_record(conn, code)
-    if job["status"] in ("done", "cancelled"):
-        raise StateError(
-            f"flying maintenance {job['code']} is {job['status']}",
-            code="flying_maintenance_closed",
-        )
-    asset_kind, asset_id, asset_code = _job_asset(job)
     with mutate(conn):
+        job = _maintenance_record(conn, code)
+        if job["status"] in ("done", "cancelled"):
+            raise StateError(
+                f"flying maintenance {job['code']} is {job['status']}",
+                code="flying_maintenance_closed",
+            )
+        asset_kind, asset_id, asset_code = _job_asset(job)
         conn.execute(
             "UPDATE flying_maintenance SET status = 'cancelled' WHERE id = ?",
             (job["id"],),
@@ -3330,14 +3337,14 @@ def add_hire(
         raise ValidationError("ends_on must not precede starts_on", code="hire_window")
     bounded_cents(fee_cents, "fee_cents", maximum=MAX_VALUE_CENTS)
     bounded_cents(deposit_cents, "deposit_cents", maximum=MAX_VALUE_CENTS)
-    asset = _asset_record(conn, asset_kind, asset_code)
-    if asset["status"] != "active":
-        raise StateError(
-            f"flying {asset_kind} {asset['code']} is {asset['status']}",
-            code="flying_asset_not_active",
-        )
-    column = asset_column(_ASSET_COLUMNS, asset_kind)
     with mutate(conn):
+        asset = _asset_record(conn, asset_kind, asset_code)
+        if asset["status"] != "active":
+            raise StateError(
+                f"flying {asset_kind} {asset['code']} is {asset['status']}",
+                code="flying_asset_not_active",
+            )
+        column = asset_column(_ASSET_COLUMNS, asset_kind)
         unique_code(conn, "flying_hires", hire_code, "flying hire", _EXISTS_CODES)
         clash = conn.execute(
             f"SELECT code FROM flying_hires WHERE {column} = ?"
@@ -3412,20 +3419,20 @@ def list_hires(
 def hire_out(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Send a booked hire out of the building."""
     actor = require_actor(actor)
-    hire = _hire_record(conn, code)
-    if hire["status"] != "booked":
-        raise StateError(
-            f"flying hire {hire['code']} is {hire['status']}",
-            code="flying_hire_not_booked",
-        )
-    asset_kind = str(hire["asset_kind"])
-    asset = _asset_record(conn, asset_kind, str(hire["asset_code"]))
-    if asset["status"] != "active":
-        raise StateError(
-            f"flying {asset_kind} {asset['code']} is {asset['status']}",
-            code="flying_asset_not_active",
-        )
     with mutate(conn):
+        hire = _hire_record(conn, code)
+        if hire["status"] != "booked":
+            raise StateError(
+                f"flying hire {hire['code']} is {hire['status']}",
+                code="flying_hire_not_booked",
+            )
+        asset_kind = str(hire["asset_kind"])
+        asset = _asset_record(conn, asset_kind, str(hire["asset_code"]))
+        if asset["status"] != "active":
+            raise StateError(
+                f"flying {asset_kind} {asset['code']} is {asset['status']}",
+                code="flying_asset_not_active",
+            )
         conn.execute("UPDATE flying_hires SET status = 'out' WHERE id = ?", (hire["id"],))
         dropped = _drop_plots_touching(
             conn,
@@ -3514,13 +3521,13 @@ def hire_return(
 def hire_cancel(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Cancel a booked hire that never went out."""
     actor = require_actor(actor)
-    hire = _hire_record(conn, code)
-    if hire["status"] != "booked":
-        raise StateError(
-            f"flying hire {hire['code']} is {hire['status']}",
-            code="flying_hire_not_booked",
-        )
     with mutate(conn):
+        hire = _hire_record(conn, code)
+        if hire["status"] != "booked":
+            raise StateError(
+                f"flying hire {hire['code']} is {hire['status']}",
+                code="flying_hire_not_booked",
+            )
         conn.execute("UPDATE flying_hires SET status = 'cancelled' WHERE id = ?", (hire["id"],))
         audit.record(
             conn,

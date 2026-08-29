@@ -158,30 +158,30 @@ def add_shift(
     end = parse_datetime(ends_at, "ends_at")
     if end <= start:
         raise ValidationError("shift ends_at must follow starts_at", code="bad_time_range")
-    performance = boxoffice.get_performance(conn, performance_id)
-    if performance["status"] in ("cancelled", "postponed", "performed"):
-        raise StateError(
-            f"performance #{performance_id} is {performance['status']};"
-            " its house staffing is closed",
-            code="performance_not_staffable",
-        )
-    curtain = parse_datetime(str(performance["starts_at"]))
-    doors = curtain - timedelta(minutes=int(performance["doors_minutes_before"]))
-    show_end = parse_datetime(str(performance["ends_at"]))
-    if end <= doors or start >= show_end + timedelta(hours=2):
-        raise ValidationError(
-            f"shift {starts_at}..{ends_at} does not overlap the performance"
-            f" evening (doors {format_datetime(doors)}, curtain"
-            f" {performance['starts_at']})",
-            code="shift_outside_performance",
-        )
-    if role in HOUSE_FACING_ROLES and (start > doors or end < curtain):
-        raise ValidationError(
-            f"a {role} shift must cover doors ({format_datetime(doors)})"
-            f" through curtain ({performance['starts_at']})",
-            code="shift_misses_doors",
-        )
     with mutate(conn):
+        performance = boxoffice.get_performance(conn, performance_id)
+        if performance["status"] in ("cancelled", "postponed", "performed"):
+            raise StateError(
+                f"performance #{performance_id} is {performance['status']};"
+                " its house staffing is closed",
+                code="performance_not_staffable",
+            )
+        curtain = parse_datetime(str(performance["starts_at"]))
+        doors = curtain - timedelta(minutes=int(performance["doors_minutes_before"]))
+        show_end = parse_datetime(str(performance["ends_at"]))
+        if end <= doors or start >= show_end + timedelta(hours=2):
+            raise ValidationError(
+                f"shift {starts_at}..{ends_at} does not overlap the performance"
+                f" evening (doors {format_datetime(doors)}, curtain"
+                f" {performance['starts_at']})",
+                code="shift_outside_performance",
+            )
+        if role in HOUSE_FACING_ROLES and (start > doors or end < curtain):
+            raise ValidationError(
+                f"a {role} shift must cover doors ({format_datetime(doors)})"
+                f" through curtain ({performance['starts_at']})",
+                code="shift_misses_doors",
+            )
         if role == "house_manager":
             clash = conn.execute(
                 "SELECT id FROM foh_shifts WHERE performance_id = ?"
@@ -264,15 +264,15 @@ def _refresh_shift_status(conn: sqlite3.Connection, shift_id: int) -> None:
 
 def cancel_shift(conn: sqlite3.Connection, actor: str, shift_id: int) -> dict[str, Any]:
     """Cancel a shift; live assignments are declined with it."""
-    shift = _shift_view(conn, shift_id)
-    if shift["status"] in ("cancelled", "closed"):
-        raise StateError(f"shift {shift_id} is {shift['status']}", code="shift_state")
-    if int(shift["completed_count"]):
-        raise StateError(
-            f"shift {shift_id} has completed assignments and cannot be cancelled",
-            code="shift_state",
-        )
     with mutate(conn):
+        shift = _shift_view(conn, shift_id)
+        if shift["status"] in ("cancelled", "closed"):
+            raise StateError(f"shift {shift_id} is {shift['status']}", code="shift_state")
+        if int(shift["completed_count"]):
+            raise StateError(
+                f"shift {shift_id} has completed assignments and cannot be cancelled",
+                code="shift_state",
+            )
         conn.execute(
             "UPDATE foh_assignments SET status = 'declined'"
             " WHERE shift_id = ? AND status IN ('assigned', 'confirmed')",
@@ -285,16 +285,16 @@ def cancel_shift(conn: sqlite3.Connection, actor: str, shift_id: int) -> dict[st
 
 def close_shift(conn: sqlite3.Connection, actor: str, shift_id: int) -> dict[str, Any]:
     """Close a shift after the performance; live assignments must settle."""
-    shift = _shift_view(conn, shift_id)
-    if shift["status"] in ("cancelled", "closed"):
-        raise StateError(f"shift {shift_id} is {shift['status']}", code="shift_state")
-    if int(shift["assigned_count"]) or int(shift["confirmed_count"]):
-        raise StateError(
-            f"shift {shift_id} still has unsettled assignments;"
-            " complete, decline or no-show them first",
-            code="shift_unsettled",
-        )
     with mutate(conn):
+        shift = _shift_view(conn, shift_id)
+        if shift["status"] in ("cancelled", "closed"):
+            raise StateError(f"shift {shift_id} is {shift['status']}", code="shift_state")
+        if int(shift["assigned_count"]) or int(shift["confirmed_count"]):
+            raise StateError(
+                f"shift {shift_id} still has unsettled assignments;"
+                " complete, decline or no-show them first",
+                code="shift_unsettled",
+            )
         conn.execute("UPDATE foh_shifts SET status = 'closed' WHERE id = ?", (shift_id,))
         audit.record(conn, actor, "foh.shift_close", "foh_shift", shift_id, {})
     return _shift_view(conn, shift_id)
@@ -395,13 +395,13 @@ def assign(
     note: str = "",
 ) -> dict[str, Any]:
     """Put a person on a shift (status ``assigned`` until they confirm)."""
-    shift = _shift_view(conn, shift_id)
-    if shift["status"] in ("cancelled", "closed"):
-        raise StateError(f"shift {shift_id} is {shift['status']}", code="shift_state")
-    person = people.get_person(conn, person_code)
-    if person["status"] != "active":
-        raise StateError(f"person {person['code']} is inactive", code="person_inactive")
     with mutate(conn):
+        shift = _shift_view(conn, shift_id)
+        if shift["status"] in ("cancelled", "closed"):
+            raise StateError(f"shift {shift_id} is {shift['status']}", code="shift_state")
+        person = people.get_person(conn, person_code)
+        if person["status"] != "active":
+            raise StateError(f"person {person['code']} is inactive", code="person_inactive")
         existing = conn.execute(
             "SELECT id, status FROM foh_assignments WHERE shift_id = ? AND person_id = ?",
             (shift_id, person["id"]),
@@ -462,14 +462,14 @@ def _set_assignment_status(
     to_status: str,
     action: str,
 ) -> dict[str, Any]:
-    assignment = _assignment_view(conn, assignment_id)
-    if assignment["status"] not in allowed_from:
-        raise StateError(
-            f"assignment {assignment_id} is {assignment['status']};"
-            f" it cannot become {to_status}",
-            code="assignment_state",
-        )
     with mutate(conn):
+        assignment = _assignment_view(conn, assignment_id)
+        if assignment["status"] not in allowed_from:
+            raise StateError(
+                f"assignment {assignment_id} is {assignment['status']};"
+                f" it cannot become {to_status}",
+                code="assignment_state",
+            )
         if to_status == "confirmed":
             _check_person_free(
                 conn,
@@ -536,18 +536,18 @@ def complete(
     Without ``worked_minutes`` the planned window is assumed worked.
     Minutes beyond the planned window earn time-and-a-half.
     """
-    assignment = _assignment_view(conn, assignment_id)
-    if assignment["status"] != "confirmed":
-        raise StateError(
-            f"assignment {assignment_id} is {assignment['status']};"
-            " only a confirmed assignment completes",
-            code="assignment_state",
-        )
-    planned = int(assignment["planned_minutes"])
-    worked = planned if worked_minutes is None else worked_minutes
-    bounded_int(worked, "worked_minutes", minimum=0, maximum=24 * 60)
-    pay = pay_for_minutes(int(assignment["hourly_rate_cents"]), planned, worked)
     with mutate(conn):
+        assignment = _assignment_view(conn, assignment_id)
+        if assignment["status"] != "confirmed":
+            raise StateError(
+                f"assignment {assignment_id} is {assignment['status']};"
+                " only a confirmed assignment completes",
+                code="assignment_state",
+            )
+        planned = int(assignment["planned_minutes"])
+        worked = planned if worked_minutes is None else worked_minutes
+        bounded_int(worked, "worked_minutes", minimum=0, maximum=24 * 60)
+        pay = pay_for_minutes(int(assignment["hourly_rate_cents"]), planned, worked)
         conn.execute(
             "UPDATE foh_assignments SET status = 'completed',"
             " hours_worked_minutes = ?, pay_cents = ? WHERE id = ?",

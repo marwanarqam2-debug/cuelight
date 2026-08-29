@@ -113,21 +113,21 @@ def add_certificate(
     expires_on: str,
 ) -> dict[str, Any]:
     """Record an operator certificate with its expiry."""
-    person = people.get_person(conn, person_code)
-    if person["status"] != "active":
-        raise StateError(f"{person['code']} is inactive", code="person_inactive")
-    kind = _choice(kind, CERT_KINDS, "kind")
-    issued, expires = _day(issued_on, "issued_on"), _day(expires_on, "expires_on")
-    if expires <= issued:
-        raise ValidationError("expires_on must be after issued_on", code="bad_date_range")
-    number = clean_text(certificate_number, "certificate_number", max_length=60)
-    if conn.execute(
-        "SELECT 1 FROM fx_certificates WHERE certificate_number = ?", (number,)
-    ).fetchone():
-        raise ConflictError(
-            f"certificate {number} is already recorded", code="duplicate_certificate"
-        )
     with mutate(conn):
+        person = people.get_person(conn, person_code)
+        if person["status"] != "active":
+            raise StateError(f"{person['code']} is inactive", code="person_inactive")
+        kind = _choice(kind, CERT_KINDS, "kind")
+        issued, expires = _day(issued_on, "issued_on"), _day(expires_on, "expires_on")
+        if expires <= issued:
+            raise ValidationError("expires_on must be after issued_on", code="bad_date_range")
+        number = clean_text(certificate_number, "certificate_number", max_length=60)
+        if conn.execute(
+            "SELECT 1 FROM fx_certificates WHERE certificate_number = ?", (number,)
+        ).fetchone():
+            raise ConflictError(
+                f"certificate {number} is already recorded", code="duplicate_certificate"
+            )
         cursor = conn.execute(
             "INSERT INTO fx_certificates (person_id, kind, certificate_number,"
             " issued_on, expires_on) VALUES (?, ?, ?, ?, ?)",
@@ -228,18 +228,18 @@ def add_store(
     licence_reference: str = "",
 ) -> dict[str, Any]:
     """Register a licensed effects store with its weight limit."""
-    venue = venues.get_venue(conn, venue_code)
-    code = clean_code(code, "store code")
-    licence_limit_grams = bounded_int(
-        licence_limit_grams, "licence_limit_grams", minimum=1, maximum=10_000_000
-    )
-    if conn.execute(
-        "SELECT 1 FROM fx_stores WHERE venue_id = ? AND code = ?", (venue["id"], code)
-    ).fetchone():
-        raise ConflictError(
-            f"store {code} already exists at {venue['code']}", code="duplicate_store"
-        )
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
+        code = clean_code(code, "store code")
+        licence_limit_grams = bounded_int(
+            licence_limit_grams, "licence_limit_grams", minimum=1, maximum=10_000_000
+        )
+        if conn.execute(
+            "SELECT 1 FROM fx_stores WHERE venue_id = ? AND code = ?", (venue["id"], code)
+        ).fetchone():
+            raise ConflictError(
+                f"store {code} already exists at {venue['code']}", code="duplicate_store"
+            )
         cursor = conn.execute(
             "INSERT INTO fx_stores (venue_id, code, name, licence_limit_grams,"
             " licence_reference) VALUES (?, ?, ?, ?, ?)",
@@ -261,15 +261,15 @@ def set_store_status(
 ) -> dict[str, Any]:
     """Suspend or close a store; closing needs it empty first."""
     status = _choice(status, STORE_STATUSES, "status")
-    store = get_store(conn, venue_code, store_code)
-    if store["status"] == status:
-        raise StateError(f"store {store['code']} is already {status}", code="bad_transition")
-    if status == "closed" and int(store["stored_grams"]) > 0:
-        raise StateError(
-            f"store {store['code']} still holds {store['stored_grams']}g of consumables",
-            code="store_not_empty",
-        )
     with mutate(conn):
+        store = get_store(conn, venue_code, store_code)
+        if store["status"] == status:
+            raise StateError(f"store {store['code']} is already {status}", code="bad_transition")
+        if status == "closed" and int(store["stored_grams"]) > 0:
+            raise StateError(
+                f"store {store['code']} still holds {store['stored_grams']}g of consumables",
+                code="store_not_empty",
+            )
         conn.execute("UPDATE fx_stores SET status = ? WHERE id = ?", (status, store["id"]))
         audit.record(
             conn, actor, "fx.store_status", "fx_store", int(store["id"]), {"status": status}
@@ -347,23 +347,23 @@ def add_effect(
     notes: str = "",
 ) -> dict[str, Any]:
     """Design an effect for a production (approval comes later)."""
-    production = productions.get_production(conn, production_code)
-    if production["status"] in productions.FROZEN:
-        raise StateError(
-            f"production {production['code']} is {production['status']}",
-            code="production_frozen",
-        )
-    code = clean_code(code, "effect code")
-    kind = _choice(kind, EFFECT_KINDS, "kind")
-    device_count = bounded_int(device_count, "device_count", minimum=1, maximum=500)
-    if conn.execute(
-        "SELECT 1 FROM fx_effects WHERE production_id = ? AND code = ?",
-        (production["id"], code),
-    ).fetchone():
-        raise ConflictError(
-            f"effect {code} already exists on {production['code']}", code="duplicate_effect"
-        )
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        if production["status"] in productions.FROZEN:
+            raise StateError(
+                f"production {production['code']} is {production['status']}",
+                code="production_frozen",
+            )
+        code = clean_code(code, "effect code")
+        kind = _choice(kind, EFFECT_KINDS, "kind")
+        device_count = bounded_int(device_count, "device_count", minimum=1, maximum=500)
+        if conn.execute(
+            "SELECT 1 FROM fx_effects WHERE production_id = ? AND code = ?",
+            (production["id"], code),
+        ).fetchone():
+            raise ConflictError(
+                f"effect {code} already exists on {production['code']}", code="duplicate_effect"
+            )
         cursor = conn.execute(
             "INSERT INTO fx_effects (production_id, code, name, kind,"
             " cue_reference, device_count, notes) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -400,16 +400,16 @@ def approve_effect(
     conditions: str = "",
 ) -> dict[str, Any]:
     """Risk-sign-off an effect so it may be installed."""
-    effect = get_effect(conn, production_code, effect_code)
-    if effect["status"] != "designed":
-        raise StateError(
-            f"effect {effect['code']} is {effect['status']}; only designed approves",
-            code="bad_transition",
-        )
-    approver = people.get_person(conn, approver_code)
-    if approver["status"] != "active":
-        raise StateError(f"{approver['code']} is inactive", code="person_inactive")
     with mutate(conn):
+        effect = get_effect(conn, production_code, effect_code)
+        if effect["status"] != "designed":
+            raise StateError(
+                f"effect {effect['code']} is {effect['status']}; only designed approves",
+                code="bad_transition",
+            )
+        approver = people.get_person(conn, approver_code)
+        if approver["status"] != "active":
+            raise StateError(f"{approver['code']} is inactive", code="person_inactive")
         conn.execute(
             "UPDATE fx_effects SET status = 'approved', approver_person_id = ?,"
             " approved_on = ?, conditions = ? WHERE id = ?",
@@ -436,22 +436,22 @@ def set_effect_status(
 ) -> dict[str, Any]:
     """Install an approved effect, or retire one."""
     status = _choice(status, EFFECT_STATUSES, "status")
-    effect = get_effect(conn, production_code, effect_code)
-    if status == "approved":
-        raise StateError(
-            "approval needs a named approver; use the approve command", code="bad_transition"
-        )
-    if status not in EFFECT_TRANSITIONS[str(effect["status"])]:
-        raise StateError(
-            f"effect {effect['code']} is {effect['status']}; it cannot become {status}",
-            code="bad_transition",
-        )
-    if status == "retired" and int(effect["open_incidents"]) > 0:
-        raise StateError(
-            f"effect {effect['code']} has {effect['open_incidents']} open incident(s)",
-            code="incident_open",
-        )
     with mutate(conn):
+        effect = get_effect(conn, production_code, effect_code)
+        if status == "approved":
+            raise StateError(
+                "approval needs a named approver; use the approve command", code="bad_transition"
+            )
+        if status not in EFFECT_TRANSITIONS[str(effect["status"])]:
+            raise StateError(
+                f"effect {effect['code']} is {effect['status']}; it cannot become {status}",
+                code="bad_transition",
+            )
+        if status == "retired" and int(effect["open_incidents"]) > 0:
+            raise StateError(
+                f"effect {effect['code']} has {effect['open_incidents']} open incident(s)",
+                code="incident_open",
+            )
         conn.execute("UPDATE fx_effects SET status = ? WHERE id = ?", (status, effect["id"]))
         audit.record(
             conn, actor, "fx.effect_status", "fx_effect", int(effect["id"]), {"status": status}
@@ -529,25 +529,25 @@ def add_batch(
     expires_on: str,
 ) -> dict[str, Any]:
     """Receive consumables into a licensed store, within its limit."""
-    effect = get_effect(conn, production_code, effect_code)
-    if effect["status"] == "retired":
-        raise StateError(f"effect {effect['code']} is retired", code="effect_closed")
-    store = get_store(conn, venue_code, store_code)
-    if store["status"] != "active":
-        raise StateError(f"store {store['code']} is {store['status']}", code="store_not_active")
-    quantity = bounded_int(quantity, "quantity", minimum=1, maximum=100_000)
-    unit_grams = bounded_int(unit_grams, "unit_grams", minimum=0, maximum=100_000)
-    received, expires = _day(received_on, "received_on"), _day(expires_on, "expires_on")
-    if expires <= received:
-        raise ValidationError("expires_on must be after received_on", code="bad_date_range")
-    incoming = quantity * unit_grams
-    if int(store["stored_grams"]) + incoming > int(store["licence_limit_grams"]):
-        raise ConflictError(
-            f"store {store['code']} licence allows {store['licence_limit_grams']}g;"
-            f" it holds {store['stored_grams']}g and this batch adds {incoming}g",
-            code="store_over_licence",
-        )
     with mutate(conn):
+        effect = get_effect(conn, production_code, effect_code)
+        if effect["status"] == "retired":
+            raise StateError(f"effect {effect['code']} is retired", code="effect_closed")
+        store = get_store(conn, venue_code, store_code)
+        if store["status"] != "active":
+            raise StateError(f"store {store['code']} is {store['status']}", code="store_not_active")
+        quantity = bounded_int(quantity, "quantity", minimum=1, maximum=100_000)
+        unit_grams = bounded_int(unit_grams, "unit_grams", minimum=0, maximum=100_000)
+        received, expires = _day(received_on, "received_on"), _day(expires_on, "expires_on")
+        if expires <= received:
+            raise ValidationError("expires_on must be after received_on", code="bad_date_range")
+        incoming = quantity * unit_grams
+        if int(store["stored_grams"]) + incoming > int(store["licence_limit_grams"]):
+            raise ConflictError(
+                f"store {store['code']} licence allows {store['licence_limit_grams']}g;"
+                f" it holds {store['stored_grams']}g and this batch adds {incoming}g",
+                code="store_over_licence",
+            )
         cursor = conn.execute(
             "INSERT INTO fx_batches (effect_id, store_id, batch_code, quantity,"
             " unit_grams, received_on, expires_on) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -653,77 +653,84 @@ def log_firing(
     and any consumables come from an unexpired batch with stock.
     A misfire opens an incident automatically.
     """
-    effect = get_effect(conn, production_code, effect_code)
-    if effect["status"] != "installed":
-        raise StateError(
-            f"effect {effect['code']} is {effect['status']}; only installed effects fire",
-            code="effect_not_installed",
-        )
-    if int(effect["open_incidents"]) > 0:
-        raise StateError(
-            f"effect {effect['code']} has {effect['open_incidents']} open incident(s);"
-            " resolve them before firing again",
-            code="incident_open",
-        )
-    outcome = _choice(outcome, FIRING_OUTCOMES, "outcome")
-    performance = conn.execute(
-        "SELECT id, production_id, starts_at, status FROM performances WHERE id = ?",
-        (performance_id,),
-    ).fetchone()
-    if performance is None:
-        raise NotFoundError(
-            f"performance #{performance_id} does not exist", code="performance_not_found"
-        )
-    if int(performance["production_id"]) != int(effect["production_id"]):
-        raise ValidationError(
-            "the performance belongs to a different production", code="performance_mismatch"
-        )
-    if performance["status"] in ("cancelled", "postponed"):
-        raise StateError(
-            f"performance #{performance_id} is {performance['status']}",
-            code="performance_final",
-        )
-    operator = people.get_person(conn, operator_code)
-    if operator["status"] != "active":
-        raise StateError(f"{operator['code']} is inactive", code="person_inactive")
-    fired = parse_datetime(fired_at, "fired_at")
-    cert_kind = CERT_FOR_KIND[str(effect["kind"])]
-    if _valid_certificate(conn, int(operator["id"]), cert_kind, fired.date().isoformat()) is None:
-        raise StateError(
-            f"{operator['code']} holds no current {cert_kind} certificate"
-            f" for a {effect['kind']} effect",
-            code="certificate_missing",
-        )
-    if conn.execute(
-        "SELECT 1 FROM fx_firings WHERE effect_id = ? AND performance_id = ?",
-        (effect["id"], performance_id),
-    ).fetchone():
-        raise ConflictError(
-            f"effect {effect['code']} is already logged for performance #{performance_id}",
-            code="firing_already_logged",
-        )
-    units_used = bounded_int(units_used, "units_used", minimum=0, maximum=100_000)
-    batch = None
-    if units_used > 0:
-        if batch_id is None:
-            raise ValidationError("units_used needs a batch to draw from", code="batch_required")
-        batch = _batch_view(conn, batch_id)
-        if int(batch["effect_id"]) != int(effect["id"]):
-            raise ValidationError("that batch belongs to a different effect", code="batch_mismatch")
-        if str(batch["expires_on"]) < fired.date().isoformat():
-            raise StateError(
-                f"batch {batch['batch_code']} expired {batch['expires_on']}",
-                code="batch_expired",
-            )
-        if int(batch["quantity"]) < units_used:
-            raise ConflictError(
-                f"batch {batch['batch_code']} holds {batch['quantity']} unit(s),"
-                f" not {units_used}",
-                code="batch_short",
-            )
-    elif batch_id is not None:
-        batch = _batch_view(conn, batch_id)
     with mutate(conn):
+        effect = get_effect(conn, production_code, effect_code)
+        if effect["status"] != "installed":
+            raise StateError(
+                f"effect {effect['code']} is {effect['status']}; only installed effects fire",
+                code="effect_not_installed",
+            )
+        if int(effect["open_incidents"]) > 0:
+            raise StateError(
+                f"effect {effect['code']} has {effect['open_incidents']} open incident(s);"
+                " resolve them before firing again",
+                code="incident_open",
+            )
+        outcome = _choice(outcome, FIRING_OUTCOMES, "outcome")
+        performance = conn.execute(
+            "SELECT id, production_id, starts_at, status FROM performances WHERE id = ?",
+            (performance_id,),
+        ).fetchone()
+        if performance is None:
+            raise NotFoundError(
+                f"performance #{performance_id} does not exist", code="performance_not_found"
+            )
+        if int(performance["production_id"]) != int(effect["production_id"]):
+            raise ValidationError(
+                "the performance belongs to a different production", code="performance_mismatch"
+            )
+        if performance["status"] in ("cancelled", "postponed"):
+            raise StateError(
+                f"performance #{performance_id} is {performance['status']}",
+                code="performance_final",
+            )
+        operator = people.get_person(conn, operator_code)
+        if operator["status"] != "active":
+            raise StateError(f"{operator['code']} is inactive", code="person_inactive")
+        fired = parse_datetime(fired_at, "fired_at")
+        cert_kind = CERT_FOR_KIND[str(effect["kind"])]
+        if (
+            _valid_certificate(conn, int(operator["id"]), cert_kind, fired.date().isoformat())
+            is None
+        ):
+            raise StateError(
+                f"{operator['code']} holds no current {cert_kind} certificate"
+                f" for a {effect['kind']} effect",
+                code="certificate_missing",
+            )
+        if conn.execute(
+            "SELECT 1 FROM fx_firings WHERE effect_id = ? AND performance_id = ?",
+            (effect["id"], performance_id),
+        ).fetchone():
+            raise ConflictError(
+                f"effect {effect['code']} is already logged for performance #{performance_id}",
+                code="firing_already_logged",
+            )
+        units_used = bounded_int(units_used, "units_used", minimum=0, maximum=100_000)
+        batch = None
+        if units_used > 0:
+            if batch_id is None:
+                raise ValidationError(
+                    "units_used needs a batch to draw from", code="batch_required"
+                )
+            batch = _batch_view(conn, batch_id)
+            if int(batch["effect_id"]) != int(effect["id"]):
+                raise ValidationError(
+                    "that batch belongs to a different effect", code="batch_mismatch"
+                )
+            if str(batch["expires_on"]) < fired.date().isoformat():
+                raise StateError(
+                    f"batch {batch['batch_code']} expired {batch['expires_on']}",
+                    code="batch_expired",
+                )
+            if int(batch["quantity"]) < units_used:
+                raise ConflictError(
+                    f"batch {batch['batch_code']} holds {batch['quantity']} unit(s),"
+                    f" not {units_used}",
+                    code="batch_short",
+                )
+        elif batch_id is not None:
+            batch = _batch_view(conn, batch_id)
         cursor = conn.execute(
             "INSERT INTO fx_firings (effect_id, performance_id, operator_person_id,"
             " batch_id, units_used, outcome, fired_at, notes)"
@@ -830,9 +837,9 @@ def report_incident(
     reported_on: str,
 ) -> dict[str, Any]:
     """Open an incident against a firing (misfires open their own)."""
-    firing = _firing_view(conn, firing_id)
-    severity = _choice(severity, INCIDENT_SEVERITIES, "severity")
     with mutate(conn):
+        firing = _firing_view(conn, firing_id)
+        severity = _choice(severity, INCIDENT_SEVERITIES, "severity")
         cursor = conn.execute(
             "INSERT INTO fx_incidents (firing_id, severity, description, reported_on)"
             " VALUES (?, ?, ?, ?)",
@@ -859,13 +866,13 @@ def resolve_incident(
     conn: sqlite3.Connection, actor: str, incident_id: int, *, resolved_on: str, resolution: str
 ) -> dict[str, Any]:
     """Resolve an incident in writing, unblocking the effect."""
-    incident = _incident_view(conn, incident_id)
-    if incident["resolved_on"] is not None:
-        raise StateError(f"incident #{incident_id} is already resolved", code="bad_transition")
-    day = _day(resolved_on, "resolved_on")
-    if day < str(incident["reported_on"]):
-        raise ValidationError("resolution cannot predate the report", code="bad_time")
     with mutate(conn):
+        incident = _incident_view(conn, incident_id)
+        if incident["resolved_on"] is not None:
+            raise StateError(f"incident #{incident_id} is already resolved", code="bad_transition")
+        day = _day(resolved_on, "resolved_on")
+        if day < str(incident["reported_on"]):
+            raise ValidationError("resolution cannot predate the report", code="bad_time")
         conn.execute(
             "UPDATE fx_incidents SET resolved_on = ?, resolution = ? WHERE id = ?",
             (day, clean_text(resolution, "resolution", max_length=1000), incident_id),

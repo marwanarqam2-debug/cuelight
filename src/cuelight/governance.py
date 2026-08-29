@@ -475,23 +475,23 @@ def reappoint_trustee(
     their maximum terms must retire by rotation instead.
     """
     actor = require_actor(actor)
-    trustee = _trustee_record(conn, code)
-    if trustee["status"] != "serving":
-        raise StateError(
-            f"trustee {trustee['code']} is {trustee['status']}; only a serving"
-            " trustee can be reappointed",
-            code="trustee_not_serving",
-        )
-    if int(trustee["terms_served"]) >= int(trustee["max_terms"]):
-        raise StateError(
-            f"trustee {trustee['code']} has served {trustee['terms_served']} of"
-            f" {trustee['max_terms']} terms and must retire by rotation",
-            code="reappointment_limit",
-        )
-    current_end = parse_date(str(trustee["term_ends_on"]), "term_ends_on")
-    new_end = parse_date(new_term_ends_on, "new_term_ends_on")
-    _check_term(current_end + timedelta(days=1), new_end)
     with mutate(conn):
+        trustee = _trustee_record(conn, code)
+        if trustee["status"] != "serving":
+            raise StateError(
+                f"trustee {trustee['code']} is {trustee['status']}; only a serving"
+                " trustee can be reappointed",
+                code="trustee_not_serving",
+            )
+        if int(trustee["terms_served"]) >= int(trustee["max_terms"]):
+            raise StateError(
+                f"trustee {trustee['code']} has served {trustee['terms_served']} of"
+                f" {trustee['max_terms']} terms and must retire by rotation",
+                code="reappointment_limit",
+            )
+        current_end = parse_date(str(trustee["term_ends_on"]), "term_ends_on")
+        new_end = parse_date(new_term_ends_on, "new_term_ends_on")
+        _check_term(current_end + timedelta(days=1), new_end)
         conn.execute(
             "UPDATE gov_trustees SET term_ends_on = ?, terms_served = terms_served + 1"
             " WHERE id = ?",
@@ -517,16 +517,16 @@ def set_trustee_role(conn: sqlite3.Connection, actor: str, code: str, role: str)
     """Move a serving trustee to another role, keeping officers unique."""
     actor = require_actor(actor)
     choice(role, TRUSTEE_ROLES, "role")
-    trustee = _trustee_record(conn, code)
-    if trustee["status"] != "serving":
-        raise StateError(
-            f"trustee {trustee['code']} is {trustee['status']}", code="trustee_not_serving"
-        )
-    if role == trustee["role"]:
-        raise StateError(
-            f"trustee {trustee['code']} already serves as {role}", code="no_transition"
-        )
     with mutate(conn):
+        trustee = _trustee_record(conn, code)
+        if trustee["status"] != "serving":
+            raise StateError(
+                f"trustee {trustee['code']} is {trustee['status']}", code="trustee_not_serving"
+            )
+        if role == trustee["role"]:
+            raise StateError(
+                f"trustee {trustee['code']} already serves as {role}", code="no_transition"
+            )
         if role in OFFICER_ROLES:
             holder = conn.execute(
                 "SELECT code FROM gov_trustees WHERE status = 'serving'"
@@ -567,23 +567,23 @@ def leave_trustee(
     choice(status, TRUSTEE_STATUSES, "status")
     if status == "serving":
         raise ValidationError("status must record a departure", code="bad_choice")
-    trustee = _trustee_record(conn, code)
-    if trustee["status"] != "serving":
-        raise StateError(
-            f"trustee {trustee['code']} is already {trustee['status']}",
-            code="trustee_not_serving",
-        )
-    left = parse_date(on, "on")
-    if left < parse_date(str(trustee["appointed_on"]), "appointed_on"):
-        raise ValidationError("on must not precede appointed_on", code="bad_leave_date")
-    if int(trustee["live_risks"]) > 0:
-        raise StateError(
-            f"trustee {trustee['code']} owns {trustee['live_risks']} live risk(s);"
-            " hand them over first",
-            code="trustee_owns_risks",
-        )
-    clean_reason = clean_text(reason, "reason", max_length=500)
     with mutate(conn):
+        trustee = _trustee_record(conn, code)
+        if trustee["status"] != "serving":
+            raise StateError(
+                f"trustee {trustee['code']} is already {trustee['status']}",
+                code="trustee_not_serving",
+            )
+        left = parse_date(on, "on")
+        if left < parse_date(str(trustee["appointed_on"]), "appointed_on"):
+            raise ValidationError("on must not precede appointed_on", code="bad_leave_date")
+        if int(trustee["live_risks"]) > 0:
+            raise StateError(
+                f"trustee {trustee['code']} owns {trustee['live_risks']} live risk(s);"
+                " hand them over first",
+                code="trustee_owns_risks",
+            )
+        clean_reason = clean_text(reason, "reason", max_length=500)
         conn.execute(
             "UPDATE gov_trustees SET status = ?, left_on = ?, leave_reason = ? WHERE id = ?",
             (status, left.isoformat(), clean_reason, trustee["id"]),
@@ -707,20 +707,22 @@ def add_committee_member(
     """Seat a serving trustee on an active committee (one chair)."""
     actor = require_actor(actor)
     choice(member_role, MEMBER_ROLES, "member_role")
-    committee = _committee_record(conn, committee_code)
-    if committee["status"] != "active":
-        raise StateError(f"committee {committee['code']} is dissolved", code="committee_dissolved")
-    trustee = _trustee_record(conn, trustee_code)
-    if trustee["status"] != "serving":
-        raise StateError(
-            f"trustee {trustee['code']} is {trustee['status']}", code="trustee_not_serving"
-        )
-    joined = parse_date(joined_on, "joined_on")
-    if joined < parse_date(str(trustee["appointed_on"]), "appointed_on"):
-        raise ValidationError(
-            "joined_on must not precede the trustee's appointment", code="bad_join_date"
-        )
     with mutate(conn):
+        committee = _committee_record(conn, committee_code)
+        if committee["status"] != "active":
+            raise StateError(
+                f"committee {committee['code']} is dissolved", code="committee_dissolved"
+            )
+        trustee = _trustee_record(conn, trustee_code)
+        if trustee["status"] != "serving":
+            raise StateError(
+                f"trustee {trustee['code']} is {trustee['status']}", code="trustee_not_serving"
+            )
+        joined = parse_date(joined_on, "joined_on")
+        if joined < parse_date(str(trustee["appointed_on"]), "appointed_on"):
+            raise ValidationError(
+                "joined_on must not precede the trustee's appointment", code="bad_join_date"
+            )
         if conn.execute(
             "SELECT id FROM gov_committee_members WHERE committee_id = ?"
             " AND trustee_id = ? AND left_on IS NULL",
@@ -766,10 +768,10 @@ def remove_committee_member(
 ) -> dict[str, Any]:
     """End a trustee's active seat on a committee."""
     actor = require_actor(actor)
-    committee = _committee_record(conn, committee_code)
-    trustee = _trustee_record(conn, trustee_code)
-    left = parse_date(on, "on")
     with mutate(conn):
+        committee = _committee_record(conn, committee_code)
+        trustee = _trustee_record(conn, trustee_code)
+        left = parse_date(on, "on")
         row = conn.execute(
             "SELECT id, joined_on FROM gov_committee_members"
             " WHERE committee_id = ? AND trustee_id = ? AND left_on IS NULL",
@@ -802,15 +804,15 @@ def dissolve_committee(
 ) -> dict[str, Any]:
     """Dissolve a committee, ending memberships and cancelling meetings."""
     actor = require_actor(actor)
-    committee = _committee_record(conn, code)
-    if committee["status"] != "active":
-        raise StateError(
-            f"committee {committee['code']} is already dissolved",
-            code="committee_dissolved",
-        )
-    dissolved = parse_date(on, "on")
-    clean_reason = clean_text(reason, "reason", max_length=500)
     with mutate(conn):
+        committee = _committee_record(conn, code)
+        if committee["status"] != "active":
+            raise StateError(
+                f"committee {committee['code']} is already dissolved",
+                code="committee_dissolved",
+            )
+        dissolved = parse_date(on, "on")
+        clean_reason = clean_text(reason, "reason", max_length=500)
         conn.execute(
             "UPDATE gov_committees SET status = 'dissolved', dissolved_on = ?,"
             " dissolve_reason = ? WHERE id = ?",
@@ -856,13 +858,13 @@ def schedule_meeting(
     meeting_code = clean_code(code, "meeting code")
     when = parse_datetime(scheduled_at, "scheduled_at")
     committee = None
-    if committee_code is not None:
-        committee = _committee_record(conn, committee_code)
-        if committee["status"] != "active":
-            raise StateError(
-                f"committee {committee['code']} is dissolved", code="committee_dissolved"
-            )
     with mutate(conn):
+        if committee_code is not None:
+            committee = _committee_record(conn, committee_code)
+            if committee["status"] != "active":
+                raise StateError(
+                    f"committee {committee['code']} is dissolved", code="committee_dissolved"
+                )
         if conn.execute("SELECT id FROM gov_meetings WHERE code = ?", (meeting_code,)).fetchone():
             raise ConflictError(f"meeting {meeting_code} already exists", code="meeting_exists")
         cursor = conn.execute(
@@ -953,24 +955,24 @@ def record_attendance(
     """
     actor = require_actor(actor)
     choice(attendance, ATTENDANCE_KINDS, "attendance")
-    meeting = _meeting_record(conn, meeting_code)
-    if meeting["status"] == "cancelled":
-        raise StateError(f"meeting {meeting['code']} is cancelled", code="meeting_cancelled")
-    if meeting["minutes_approved_on"]:
-        raise StateError(
-            f"minutes of {meeting['code']} are approved; attendance is frozen",
-            code="minutes_approved",
-        )
-    trustee = _trustee_record(conn, trustee_code)
-    day = parse_datetime(str(meeting["scheduled_at"]), "scheduled_at").date()
-    eligible = {int(t["id"]) for t in _eligible_for_meeting(conn, meeting, day)}
-    if int(trustee["id"]) not in eligible:
-        raise ConflictError(
-            f"{trustee['code']} is not entitled to sit in {meeting['code']}"
-            f" on {day.isoformat()}",
-            code="trustee_not_eligible",
-        )
     with mutate(conn):
+        meeting = _meeting_record(conn, meeting_code)
+        if meeting["status"] == "cancelled":
+            raise StateError(f"meeting {meeting['code']} is cancelled", code="meeting_cancelled")
+        if meeting["minutes_approved_on"]:
+            raise StateError(
+                f"minutes of {meeting['code']} are approved; attendance is frozen",
+                code="minutes_approved",
+            )
+        trustee = _trustee_record(conn, trustee_code)
+        day = parse_datetime(str(meeting["scheduled_at"]), "scheduled_at").date()
+        eligible = {int(t["id"]) for t in _eligible_for_meeting(conn, meeting, day)}
+        if int(trustee["id"]) not in eligible:
+            raise ConflictError(
+                f"{trustee['code']} is not entitled to sit in {meeting['code']}"
+                f" on {day.isoformat()}",
+                code="trustee_not_eligible",
+            )
         conn.execute(
             "INSERT INTO gov_attendance (meeting_id, trustee_id, attendance, note)"
             " VALUES (?, ?, ?, ?)"
@@ -1006,26 +1008,26 @@ def hold_meeting(conn: sqlite3.Connection, actor: str, code: str, *, on: str) ->
     decisions are refused while it is not.
     """
     actor = require_actor(actor)
-    meeting = _meeting_record(conn, code)
-    if meeting["status"] != "scheduled":
-        raise StateError(
-            f"meeting {meeting['code']} is {meeting['status']}", code="bad_meeting_transition"
-        )
-    held = parse_date(on, "on")
-    day = parse_datetime(str(meeting["scheduled_at"]), "scheduled_at").date()
-    if held < day:
-        raise ValidationError(
-            "a meeting cannot be held before its scheduled date", code="held_before_schedule"
-        )
-    eligible = _eligible_for_meeting(conn, meeting, day)
-    if not eligible:
-        raise StateError(
-            f"no trustees are entitled to sit in {meeting['code']} on {day.isoformat()}",
-            code="no_eligible_trustees",
-        )
-    bp, minimum = _quorum_rule(meeting)
-    quorum = quorum_for(len(eligible), bp, minimum)
     with mutate(conn):
+        meeting = _meeting_record(conn, code)
+        if meeting["status"] != "scheduled":
+            raise StateError(
+                f"meeting {meeting['code']} is {meeting['status']}", code="bad_meeting_transition"
+            )
+        held = parse_date(on, "on")
+        day = parse_datetime(str(meeting["scheduled_at"]), "scheduled_at").date()
+        if held < day:
+            raise ValidationError(
+                "a meeting cannot be held before its scheduled date", code="held_before_schedule"
+            )
+        eligible = _eligible_for_meeting(conn, meeting, day)
+        if not eligible:
+            raise StateError(
+                f"no trustees are entitled to sit in {meeting['code']} on {day.isoformat()}",
+                code="no_eligible_trustees",
+            )
+        bp, minimum = _quorum_rule(meeting)
+        quorum = quorum_for(len(eligible), bp, minimum)
         conn.execute(
             "UPDATE gov_meetings SET status = 'held', held_on = ?,"
             " serving_count = ?, quorum_required = ? WHERE id = ?",
@@ -1052,15 +1054,15 @@ def cancel_meeting(
 ) -> dict[str, Any]:
     """Cancel a scheduled meeting; proposed agenda items are withdrawn."""
     actor = require_actor(actor)
-    meeting = _meeting_record(conn, code)
-    if meeting["status"] != "scheduled":
-        raise StateError(
-            f"meeting {meeting['code']} is {meeting['status']}; only a scheduled"
-            " meeting can cancel",
-            code="bad_meeting_transition",
-        )
-    clean_reason = clean_text(reason, "reason", max_length=500)
     with mutate(conn):
+        meeting = _meeting_record(conn, code)
+        if meeting["status"] != "scheduled":
+            raise StateError(
+                f"meeting {meeting['code']} is {meeting['status']}; only a scheduled"
+                " meeting can cancel",
+                code="bad_meeting_transition",
+            )
+        clean_reason = clean_text(reason, "reason", max_length=500)
         conn.execute(
             "UPDATE gov_meetings SET status = 'cancelled', cancel_reason = ? WHERE id = ?",
             (clean_reason, meeting["id"]),
@@ -1094,33 +1096,33 @@ def approve_minutes(conn: sqlite3.Connection, actor: str, code: str, *, on: str)
     approve a decision still outstanding.
     """
     actor = require_actor(actor)
-    meeting = _meeting_record(conn, code)
-    if meeting["status"] != "held":
-        raise StateError(
-            f"meeting {meeting['code']} is {meeting['status']}; minutes need a" " held meeting",
-            code="bad_meeting_transition",
-        )
-    if meeting["minutes_approved_on"]:
-        raise StateError(
-            f"minutes of {meeting['code']} are already approved", code="minutes_approved"
-        )
-    approved = parse_date(on, "on")
-    if approved < parse_date(str(meeting["held_on"]), "held_on"):
-        raise ValidationError(
-            "minutes cannot be approved before the meeting was held",
-            code="minutes_before_meeting",
-        )
-    outstanding = conn.execute(
-        "SELECT COUNT(*) AS n FROM gov_agenda_items"
-        " WHERE meeting_id = ? AND status = 'proposed'",
-        (meeting["id"],),
-    ).fetchone()
-    if int(outstanding["n"]) > 0:
-        raise StateError(
-            f"{outstanding['n']} agenda item(s) are still proposed",
-            code="agenda_outstanding",
-        )
     with mutate(conn):
+        meeting = _meeting_record(conn, code)
+        if meeting["status"] != "held":
+            raise StateError(
+                f"meeting {meeting['code']} is {meeting['status']}; minutes need a" " held meeting",
+                code="bad_meeting_transition",
+            )
+        if meeting["minutes_approved_on"]:
+            raise StateError(
+                f"minutes of {meeting['code']} are already approved", code="minutes_approved"
+            )
+        approved = parse_date(on, "on")
+        if approved < parse_date(str(meeting["held_on"]), "held_on"):
+            raise ValidationError(
+                "minutes cannot be approved before the meeting was held",
+                code="minutes_before_meeting",
+            )
+        outstanding = conn.execute(
+            "SELECT COUNT(*) AS n FROM gov_agenda_items"
+            " WHERE meeting_id = ? AND status = 'proposed'",
+            (meeting["id"],),
+        ).fetchone()
+        if int(outstanding["n"]) > 0:
+            raise StateError(
+                f"{outstanding['n']} agenda item(s) are still proposed",
+                code="agenda_outstanding",
+            )
         conn.execute(
             "UPDATE gov_meetings SET minutes_approved_on = ? WHERE id = ?",
             (approved.isoformat(), meeting["id"]),
@@ -1161,33 +1163,33 @@ def add_agenda_item(
     actor = require_actor(actor)
     item_code = clean_code(code, "agenda item code")
     choice(kind, AGENDA_KINDS, "kind")
-    meeting = _meeting_record(conn, meeting_code)
-    if meeting["status"] == "cancelled":
-        raise StateError(f"meeting {meeting['code']} is cancelled", code="meeting_cancelled")
-    if meeting["minutes_approved_on"]:
-        raise StateError(f"minutes of {meeting['code']} are approved", code="minutes_approved")
-    proposer = _trustee_record(conn, proposer_code) if proposer_code else None
-    seconder = _trustee_record(conn, seconder_code) if seconder_code else None
-    if kind == "decision" and (proposer is None or seconder is None):
-        raise ValidationError(
-            "a decision item needs both a proposer and a seconder",
-            code="proposer_seconder_required",
-        )
-    if proposer is not None and seconder is not None and proposer["id"] == seconder["id"]:
-        raise ValidationError(
-            "proposer and seconder must be different trustees",
-            code="proposer_is_seconder",
-        )
-    day = parse_datetime(str(meeting["scheduled_at"]), "scheduled_at").date()
-    eligible = {int(t["id"]) for t in _eligible_for_meeting(conn, meeting, day)}
-    for person, label in ((proposer, "proposer"), (seconder, "seconder")):
-        if person is not None and int(person["id"]) not in eligible:
-            raise ConflictError(
-                f"{label} {person['code']} is not entitled to sit in"
-                f" {meeting['code']} on {day.isoformat()}",
-                code="trustee_not_eligible",
-            )
     with mutate(conn):
+        meeting = _meeting_record(conn, meeting_code)
+        if meeting["status"] == "cancelled":
+            raise StateError(f"meeting {meeting['code']} is cancelled", code="meeting_cancelled")
+        if meeting["minutes_approved_on"]:
+            raise StateError(f"minutes of {meeting['code']} are approved", code="minutes_approved")
+        proposer = _trustee_record(conn, proposer_code) if proposer_code else None
+        seconder = _trustee_record(conn, seconder_code) if seconder_code else None
+        if kind == "decision" and (proposer is None or seconder is None):
+            raise ValidationError(
+                "a decision item needs both a proposer and a seconder",
+                code="proposer_seconder_required",
+            )
+        if proposer is not None and seconder is not None and proposer["id"] == seconder["id"]:
+            raise ValidationError(
+                "proposer and seconder must be different trustees",
+                code="proposer_is_seconder",
+            )
+        day = parse_datetime(str(meeting["scheduled_at"]), "scheduled_at").date()
+        eligible = {int(t["id"]) for t in _eligible_for_meeting(conn, meeting, day)}
+        for person, label in ((proposer, "proposer"), (seconder, "seconder")):
+            if person is not None and int(person["id"]) not in eligible:
+                raise ConflictError(
+                    f"{label} {person['code']} is not entitled to sit in"
+                    f" {meeting['code']} on {day.isoformat()}",
+                    code="trustee_not_eligible",
+                )
         if conn.execute("SELECT id FROM gov_agenda_items WHERE code = ?", (item_code,)).fetchone():
             raise ConflictError(
                 f"agenda item {item_code} already exists", code="agenda_item_exists"
@@ -1277,80 +1279,83 @@ def decide_agenda_item(
     bounded_int(votes_for, "votes_for", minimum=0, maximum=1000)
     bounded_int(votes_against, "votes_against", minimum=0, maximum=1000)
     bounded_int(abstentions, "abstentions", minimum=0, maximum=1000)
-    item = _agenda_record(conn, code)
-    if item["kind"] != "decision":
-        raise StateError(
-            f"agenda item {item['code']} is {item['kind']}; only a decision" " item is voted on",
-            code="not_a_decision",
-        )
-    if item["status"] != "proposed":
-        raise StateError(
-            f"agenda item {item['code']} is already {item['status']}",
-            code="bad_agenda_transition",
-        )
-    meeting = _meeting_record(conn, str(item["meeting_code"]))
-    if meeting["status"] != "held":
-        raise StateError(
-            f"meeting {meeting['code']} is {meeting['status']}; decisions need" " a held meeting",
-            code="meeting_not_held",
-        )
-    if meeting["minutes_approved_on"]:
-        raise StateError(f"minutes of {meeting['code']} are approved", code="minutes_approved")
-    decided = parse_date(on, "on")
-    if decided < parse_date(str(meeting["held_on"]), "held_on"):
-        raise ValidationError(
-            "a decision cannot predate the meeting", code="decision_before_meeting"
-        )
-    present = _present_ids(conn, int(meeting["id"]))
-    quorum = int(meeting["quorum_required"] or 0)
-    if len(present) < quorum:
-        raise StateError(
-            f"meeting {meeting['code']} was not quorate: {len(present)} present,"
-            f" quorum {quorum}",
-            code="meeting_not_quorate",
-        )
-    conflicted = conflicted_trustee_ids(conn, item)
-    for label, person_id in (
-        ("proposer", item["proposer_id"]),
-        ("seconder", item["seconder_id"]),
-    ):
-        if person_id is None:
-            raise StateError(
-                f"agenda item {item['code']} has no {label}", code="proposer_seconder_required"
-            )
-        if int(person_id) in conflicted:
-            raise ConflictError(
-                f"the {label} is conflicted on {item['code']} and cannot move it",
-                code="trustee_conflicted",
-            )
-        if int(person_id) not in present:
-            raise ConflictError(
-                f"the {label} was not present at {meeting['code']}",
-                code="proposer_not_present",
-            )
-    eligible = present - conflicted
-    if len(eligible) < quorum:
-        raise StateError(
-            f"only {len(eligible)} unconflicted trustee(s) present on"
-            f" {item['code']}; quorum is {quorum}",
-            code="meeting_not_quorate",
-        )
-    ballots = votes_for + votes_against + abstentions
-    if ballots > len(eligible):
-        raise ConflictError(
-            f"{ballots} ballots exceed the {len(eligible)} eligible voters" f" on {item['code']}",
-            code="too_many_ballots",
-        )
-    if votes_for + votes_against == 0:
-        raise ValidationError(
-            "a decision needs at least one vote cast for or against", code="no_votes_cast"
-        )
-    if item["special_majority"]:
-        passed = votes_for > votes_against and votes_for * 3 >= (votes_for + votes_against) * 2
-    else:
-        passed = votes_for > votes_against
-    status = "passed" if passed else "rejected"
     with mutate(conn):
+        item = _agenda_record(conn, code)
+        if item["kind"] != "decision":
+            raise StateError(
+                f"agenda item {item['code']} is {item['kind']}; only a decision"
+                " item is voted on",
+                code="not_a_decision",
+            )
+        if item["status"] != "proposed":
+            raise StateError(
+                f"agenda item {item['code']} is already {item['status']}",
+                code="bad_agenda_transition",
+            )
+        meeting = _meeting_record(conn, str(item["meeting_code"]))
+        if meeting["status"] != "held":
+            raise StateError(
+                f"meeting {meeting['code']} is {meeting['status']}; decisions need"
+                " a held meeting",
+                code="meeting_not_held",
+            )
+        if meeting["minutes_approved_on"]:
+            raise StateError(f"minutes of {meeting['code']} are approved", code="minutes_approved")
+        decided = parse_date(on, "on")
+        if decided < parse_date(str(meeting["held_on"]), "held_on"):
+            raise ValidationError(
+                "a decision cannot predate the meeting", code="decision_before_meeting"
+            )
+        present = _present_ids(conn, int(meeting["id"]))
+        quorum = int(meeting["quorum_required"] or 0)
+        if len(present) < quorum:
+            raise StateError(
+                f"meeting {meeting['code']} was not quorate: {len(present)} present,"
+                f" quorum {quorum}",
+                code="meeting_not_quorate",
+            )
+        conflicted = conflicted_trustee_ids(conn, item)
+        for label, person_id in (
+            ("proposer", item["proposer_id"]),
+            ("seconder", item["seconder_id"]),
+        ):
+            if person_id is None:
+                raise StateError(
+                    f"agenda item {item['code']} has no {label}", code="proposer_seconder_required"
+                )
+            if int(person_id) in conflicted:
+                raise ConflictError(
+                    f"the {label} is conflicted on {item['code']} and cannot move it",
+                    code="trustee_conflicted",
+                )
+            if int(person_id) not in present:
+                raise ConflictError(
+                    f"the {label} was not present at {meeting['code']}",
+                    code="proposer_not_present",
+                )
+        eligible = present - conflicted
+        if len(eligible) < quorum:
+            raise StateError(
+                f"only {len(eligible)} unconflicted trustee(s) present on"
+                f" {item['code']}; quorum is {quorum}",
+                code="meeting_not_quorate",
+            )
+        ballots = votes_for + votes_against + abstentions
+        if ballots > len(eligible):
+            raise ConflictError(
+                f"{ballots} ballots exceed the {len(eligible)} eligible voters"
+                f" on {item['code']}",
+                code="too_many_ballots",
+            )
+        if votes_for + votes_against == 0:
+            raise ValidationError(
+                "a decision needs at least one vote cast for or against", code="no_votes_cast"
+            )
+        if item["special_majority"]:
+            passed = votes_for > votes_against and votes_for * 3 >= (votes_for + votes_against) * 2
+        else:
+            passed = votes_for > votes_against
+        status = "passed" if passed else "rejected"
         conn.execute(
             "UPDATE gov_agenda_items SET status = ?, votes_for = ?,"
             " votes_against = ?, abstentions = ?, eligible_voters = ?,"
@@ -1396,22 +1401,22 @@ def settle_agenda_item(
     """Defer or withdraw a proposed item, or note a non-decision item."""
     actor = require_actor(actor)
     choice(status, ("deferred", "withdrawn", "noted"), "status")
-    item = _agenda_record(conn, code)
-    if item["status"] != "proposed":
-        raise StateError(
-            f"agenda item {item['code']} is already {item['status']}",
-            code="bad_agenda_transition",
-        )
-    if status == "noted" and item["kind"] == "decision":
-        raise StateError(
-            "a decision item is voted on, deferred or withdrawn, not noted",
-            code="not_a_decision",
-        )
-    meeting = _meeting_record(conn, str(item["meeting_code"]))
-    if meeting["status"] == "cancelled":
-        raise StateError(f"meeting {meeting['code']} is cancelled", code="meeting_cancelled")
-    settled = parse_date(on, "on")
     with mutate(conn):
+        item = _agenda_record(conn, code)
+        if item["status"] != "proposed":
+            raise StateError(
+                f"agenda item {item['code']} is already {item['status']}",
+                code="bad_agenda_transition",
+            )
+        if status == "noted" and item["kind"] == "decision":
+            raise StateError(
+                "a decision item is voted on, deferred or withdrawn, not noted",
+                code="not_a_decision",
+            )
+        meeting = _meeting_record(conn, str(item["meeting_code"]))
+        if meeting["status"] == "cancelled":
+            raise StateError(f"meeting {meeting['code']} is cancelled", code="meeting_cancelled")
+        settled = parse_date(on, "on")
         conn.execute(
             "UPDATE gov_agenda_items SET status = ?, decided_on = ?,"
             " decision_note = ? WHERE id = ?",
@@ -1456,17 +1461,17 @@ def declare_interest(
     """
     actor = require_actor(actor)
     interest_code = clean_code(code, "interest code")
-    trustee = _trustee_record(conn, trustee_code)
-    declared = parse_date(declared_on, "declared_on")
-    valid_until = (
-        parse_date(valid_until_on, "valid_until_on") if valid_until_on is not None else None
-    )
-    if valid_until is not None and valid_until < declared:
-        raise ValidationError(
-            "valid_until_on must not precede declared_on", code="bad_interest_dates"
-        )
-    item = _agenda_record(conn, agenda_item_code) if agenda_item_code else None
     with mutate(conn):
+        trustee = _trustee_record(conn, trustee_code)
+        declared = parse_date(declared_on, "declared_on")
+        valid_until = (
+            parse_date(valid_until_on, "valid_until_on") if valid_until_on is not None else None
+        )
+        if valid_until is not None and valid_until < declared:
+            raise ValidationError(
+                "valid_until_on must not precede declared_on", code="bad_interest_dates"
+            )
+        item = _agenda_record(conn, agenda_item_code) if agenda_item_code else None
         if conn.execute("SELECT id FROM gov_interests WHERE code = ?", (interest_code,)).fetchone():
             raise ConflictError(f"interest {interest_code} already exists", code="interest_exists")
         cursor = conn.execute(
@@ -1534,16 +1539,16 @@ def withdraw_interest(
 ) -> dict[str, Any]:
     """Withdraw a declaration; it stops blocking votes from then on."""
     actor = require_actor(actor)
-    interest = _interest_record(conn, code)
-    if interest["status"] != "active":
-        raise StateError(
-            f"interest {interest['code']} is already withdrawn", code="interest_withdrawn"
-        )
-    withdrawn = parse_date(on, "on")
-    if withdrawn < parse_date(str(interest["declared_on"]), "declared_on"):
-        raise ValidationError("on must not precede declared_on", code="bad_interest_dates")
-    clean_reason = clean_text(reason, "reason", max_length=500)
     with mutate(conn):
+        interest = _interest_record(conn, code)
+        if interest["status"] != "active":
+            raise StateError(
+                f"interest {interest['code']} is already withdrawn", code="interest_withdrawn"
+            )
+        withdrawn = parse_date(on, "on")
+        if withdrawn < parse_date(str(interest["declared_on"]), "declared_on"):
+            raise ValidationError("on must not precede declared_on", code="bad_interest_dates")
+        clean_reason = clean_text(reason, "reason", max_length=500)
         conn.execute(
             "UPDATE gov_interests SET status = 'withdrawn', withdrawn_on = ?,"
             " withdraw_reason = ? WHERE id = ?",
@@ -1671,19 +1676,21 @@ def file_filing(
 ) -> dict[str, Any]:
     """Mark a filing submitted, pricing any lateness on the scale."""
     actor = require_actor(actor)
-    filing = _filing_record(conn, code)
-    if filing["status"] != "pending":
-        raise StateError(f"filing {filing['code']} is already filed", code="filing_already_filed")
-    filed = parse_date(filed_on, "filed_on")
-    if filed <= parse_date(str(filing["period_ends_on"]), "period_ends_on"):
-        raise ValidationError(
-            "a filing cannot be submitted on or before its period end",
-            code="filed_before_period_end",
-        )
-    due = parse_date(str(filing["due_on"]), "due_on")
-    late_days = max(0, (filed - due).days)
-    penalty = late_penalty_cents(late_days)
     with mutate(conn):
+        filing = _filing_record(conn, code)
+        if filing["status"] != "pending":
+            raise StateError(
+                f"filing {filing['code']} is already filed", code="filing_already_filed"
+            )
+        filed = parse_date(filed_on, "filed_on")
+        if filed <= parse_date(str(filing["period_ends_on"]), "period_ends_on"):
+            raise ValidationError(
+                "a filing cannot be submitted on or before its period end",
+                code="filed_before_period_end",
+            )
+        due = parse_date(str(filing["due_on"]), "due_on")
+        late_days = max(0, (filed - due).days)
+        penalty = late_penalty_cents(late_days)
         conn.execute(
             "UPDATE gov_filings SET status = 'filed', filed_on = ?, reference = ?,"
             " late_days = ?, penalty_cents = ? WHERE id = ?",
@@ -1778,14 +1785,14 @@ def create_risk(
     risk_code = clean_code(code, "risk code")
     choice(category, RISK_CATEGORIES, "category")
     _check_scores(likelihood, impact, residual_likelihood, residual_impact)
-    owner = _trustee_record(conn, owner_code)
-    if owner["status"] != "serving":
-        raise StateError(
-            f"risk owner {owner['code']} is {owner['status']}", code="trustee_not_serving"
-        )
-    review_due = parse_date(review_due_on, "review_due_on")
-    status = "mitigating" if mitigation.strip() else "open"
     with mutate(conn):
+        owner = _trustee_record(conn, owner_code)
+        if owner["status"] != "serving":
+            raise StateError(
+                f"risk owner {owner['code']} is {owner['status']}", code="trustee_not_serving"
+            )
+        review_due = parse_date(review_due_on, "review_due_on")
+        status = "mitigating" if mitigation.strip() else "open"
         if conn.execute("SELECT id FROM gov_risks WHERE code = ?", (risk_code,)).fetchone():
             raise ConflictError(f"risk {risk_code} already exists", code="risk_exists")
         cursor = conn.execute(
@@ -1867,37 +1874,39 @@ def review_risk(
 ) -> dict[str, Any]:
     """Review a live risk: rescore it and set the next review date."""
     actor = require_actor(actor)
-    risk = _risk_record(conn, code)
-    if risk["status"] not in LIVE_RISK_STATUSES:
-        raise StateError(
-            f"risk {risk['code']} is {risk['status']}; only a live risk is reviewed",
-            code="risk_not_live",
-        )
-    reviewed = parse_date(on, "on")
-    next_due = parse_date(next_review_due_on, "next_review_due_on")
-    if next_due <= reviewed:
-        raise ValidationError(
-            "next_review_due_on must fall after the review date", code="bad_review_dates"
-        )
-    new_likelihood = int(risk["likelihood"]) if likelihood is None else likelihood
-    new_impact = int(risk["impact"]) if impact is None else impact
-    new_residual_likelihood = (
-        risk["residual_likelihood"] if residual_likelihood is None else residual_likelihood
-    )
-    new_residual_impact = risk["residual_impact"] if residual_impact is None else residual_impact
-    _check_scores(
-        new_likelihood,
-        new_impact,
-        None if new_residual_likelihood is None else int(new_residual_likelihood),
-        None if new_residual_impact is None else int(new_residual_impact),
-    )
-    new_mitigation = (
-        str(risk["mitigation"])
-        if mitigation is None
-        else clean_text(mitigation, "mitigation", max_length=1000, allow_empty=True)
-    )
-    status = "mitigating" if new_mitigation else "open"
     with mutate(conn):
+        risk = _risk_record(conn, code)
+        if risk["status"] not in LIVE_RISK_STATUSES:
+            raise StateError(
+                f"risk {risk['code']} is {risk['status']}; only a live risk is reviewed",
+                code="risk_not_live",
+            )
+        reviewed = parse_date(on, "on")
+        next_due = parse_date(next_review_due_on, "next_review_due_on")
+        if next_due <= reviewed:
+            raise ValidationError(
+                "next_review_due_on must fall after the review date", code="bad_review_dates"
+            )
+        new_likelihood = int(risk["likelihood"]) if likelihood is None else likelihood
+        new_impact = int(risk["impact"]) if impact is None else impact
+        new_residual_likelihood = (
+            risk["residual_likelihood"] if residual_likelihood is None else residual_likelihood
+        )
+        new_residual_impact = (
+            risk["residual_impact"] if residual_impact is None else residual_impact
+        )
+        _check_scores(
+            new_likelihood,
+            new_impact,
+            None if new_residual_likelihood is None else int(new_residual_likelihood),
+            None if new_residual_impact is None else int(new_residual_impact),
+        )
+        new_mitigation = (
+            str(risk["mitigation"])
+            if mitigation is None
+            else clean_text(mitigation, "mitigation", max_length=1000, allow_empty=True)
+        )
+        status = "mitigating" if new_mitigation else "open"
         conn.execute(
             "UPDATE gov_risks SET likelihood = ?, impact = ?,"
             " residual_likelihood = ?, residual_impact = ?, mitigation = ?,"
@@ -1934,17 +1943,17 @@ def hand_over_risk(
 ) -> dict[str, Any]:
     """Move a live risk to another serving trustee."""
     actor = require_actor(actor)
-    risk = _risk_record(conn, code)
-    if risk["status"] not in LIVE_RISK_STATUSES:
-        raise StateError(f"risk {risk['code']} is {risk['status']}", code="risk_not_live")
-    owner = _trustee_record(conn, owner_code)
-    if owner["status"] != "serving":
-        raise StateError(
-            f"risk owner {owner['code']} is {owner['status']}", code="trustee_not_serving"
-        )
-    if int(owner["id"]) == int(risk["owner_id"]):
-        raise StateError(f"{owner['code']} already owns {risk['code']}", code="no_transition")
     with mutate(conn):
+        risk = _risk_record(conn, code)
+        if risk["status"] not in LIVE_RISK_STATUSES:
+            raise StateError(f"risk {risk['code']} is {risk['status']}", code="risk_not_live")
+        owner = _trustee_record(conn, owner_code)
+        if owner["status"] != "serving":
+            raise StateError(
+                f"risk owner {owner['code']} is {owner['status']}", code="trustee_not_serving"
+            )
+        if int(owner["id"]) == int(risk["owner_id"]):
+            raise StateError(f"{owner['code']} already owns {risk['code']}", code="no_transition")
         conn.execute("UPDATE gov_risks SET owner_id = ? WHERE id = ?", (owner["id"], risk["id"]))
         audit.record(
             conn,
@@ -1969,12 +1978,12 @@ def close_risk(
     """Close a risk, or accept it formally with a reason."""
     actor = require_actor(actor)
     choice(status, ("accepted", "closed"), "status")
-    risk = _risk_record(conn, code)
-    if risk["status"] not in LIVE_RISK_STATUSES:
-        raise StateError(f"risk {risk['code']} is {risk['status']}", code="risk_not_live")
-    when = parse_date(on, "on")
-    clean_reason = clean_text(reason, "reason", max_length=500)
     with mutate(conn):
+        risk = _risk_record(conn, code)
+        if risk["status"] not in LIVE_RISK_STATUSES:
+            raise StateError(f"risk {risk['code']} is {risk['status']}", code="risk_not_live")
+        when = parse_date(on, "on")
+        clean_reason = clean_text(reason, "reason", max_length=500)
         if status == "closed":
             conn.execute(
                 "UPDATE gov_risks SET status = 'closed', closed_on = ?,"

@@ -236,26 +236,26 @@ def add_contract(
     attrition_bp: int = DEFAULT_ATTRITION_BP,
 ) -> dict[str, Any]:
     """Draft a group contract; no inventory is held until signing."""
-    production = productions.get_production(conn, production_code)
-    if production["status"] in productions.FROZEN:
-        raise StateError(
-            f"production {production['code']} is {production['status']}",
-            code="production_frozen",
-        )
-    contract_code = clean_code(code, "contract code")
-    bounded_int(seats_contracted, "seats_contracted", minimum=MIN_GROUP_SEATS, maximum=100_000)
-    bounded_int(price_per_seat_cents, "price_per_seat_cents", minimum=1, maximum=MAX_CENTS)
-    bounded_int(deposit_bp, "deposit_bp", minimum=0, maximum=10_000)
-    bounded_int(attrition_bp, "attrition_bp", minimum=0, maximum=10_000)
-    deadline = parse_date(final_count_deadline, "final_count_deadline")
-    ticket_class = boxoffice.get_ticket_class(conn, production_code, ticket_class_code)
-    if price_per_seat_cents > int(ticket_class["price_cents"]):
-        raise ValidationError(
-            f"contracted price exceeds the {ticket_class['code']} class price;"
-            " a group rate is a discount, not a surcharge",
-            code="price_above_class",
-        )
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        if production["status"] in productions.FROZEN:
+            raise StateError(
+                f"production {production['code']} is {production['status']}",
+                code="production_frozen",
+            )
+        contract_code = clean_code(code, "contract code")
+        bounded_int(seats_contracted, "seats_contracted", minimum=MIN_GROUP_SEATS, maximum=100_000)
+        bounded_int(price_per_seat_cents, "price_per_seat_cents", minimum=1, maximum=MAX_CENTS)
+        bounded_int(deposit_bp, "deposit_bp", minimum=0, maximum=10_000)
+        bounded_int(attrition_bp, "attrition_bp", minimum=0, maximum=10_000)
+        deadline = parse_date(final_count_deadline, "final_count_deadline")
+        ticket_class = boxoffice.get_ticket_class(conn, production_code, ticket_class_code)
+        if price_per_seat_cents > int(ticket_class["price_cents"]):
+            raise ValidationError(
+                f"contracted price exceeds the {ticket_class['code']} class price;"
+                " a group rate is a discount, not a surcharge",
+                code="price_above_class",
+            )
         if conn.execute(
             "SELECT id FROM group_contracts WHERE production_id = ? AND code = ?",
             (production["id"], contract_code),
@@ -307,32 +307,32 @@ def allocate_performance(
     seats: int,
 ) -> dict[str, Any]:
     """Allocate part of the contracted seats to one performance (draft only)."""
-    contract = _contract_row(conn, production_code, code)
-    if contract["status"] != "draft":
-        raise StateError(
-            f"contract {contract['code']} is {contract['status']};"
-            " allocations are fixed at signing",
-            code="contract_not_draft",
-        )
-    bounded_int(seats, "seats", minimum=1, maximum=100_000)
-    performance = boxoffice.get_performance(conn, performance_id)
-    if int(performance["production_id"]) != int(contract["production_id"]):
-        raise ValidationError(
-            f"performance #{performance_id} is not a {production_code} performance",
-            code="wrong_production",
-        )
-    if performance["status"] not in ("scheduled", "on_sale"):
-        raise StateError(
-            f"performance #{performance_id} is {performance['status']}",
-            code="performance_not_open",
-        )
-    curtain_day = date.fromisoformat(str(performance["starts_at"])[:10])
-    if parse_date(str(contract["final_count_deadline"])) >= curtain_day:
-        raise ValidationError(
-            "the final-count deadline must fall before every allocated performance",
-            code="deadline_after_curtain",
-        )
     with mutate(conn):
+        contract = _contract_row(conn, production_code, code)
+        if contract["status"] != "draft":
+            raise StateError(
+                f"contract {contract['code']} is {contract['status']};"
+                " allocations are fixed at signing",
+                code="contract_not_draft",
+            )
+        bounded_int(seats, "seats", minimum=1, maximum=100_000)
+        performance = boxoffice.get_performance(conn, performance_id)
+        if int(performance["production_id"]) != int(contract["production_id"]):
+            raise ValidationError(
+                f"performance #{performance_id} is not a {production_code} performance",
+                code="wrong_production",
+            )
+        if performance["status"] not in ("scheduled", "on_sale"):
+            raise StateError(
+                f"performance #{performance_id} is {performance['status']}",
+                code="performance_not_open",
+            )
+        curtain_day = date.fromisoformat(str(performance["starts_at"])[:10])
+        if parse_date(str(contract["final_count_deadline"])) >= curtain_day:
+            raise ValidationError(
+                "the final-count deadline must fall before every allocated performance",
+                code="deadline_after_curtain",
+            )
         allocations = _allocations(conn, int(contract["id"]))
         if any(int(a["performance_id"]) == performance_id for a in allocations):
             raise ConflictError(
@@ -397,31 +397,31 @@ def sign_contract(
     conn: sqlite3.Connection, actor: str, production_code: str, code: str, *, signed_on: str
 ) -> dict[str, Any]:
     """Sign a draft: allocations complete, deposit paid, house can hold it."""
-    contract = _contract_row(conn, production_code, code)
-    if contract["status"] != "draft":
-        raise StateError(
-            f"contract {contract['code']} is {contract['status']}; only a draft can sign",
-            code="bad_contract_transition",
-        )
-    signed = parse_date(signed_on, "signed_on")
-    if signed > parse_date(str(contract["final_count_deadline"])):
-        raise ValidationError(
-            "signed_on is after the final-count deadline", code="signed_after_deadline"
-        )
-    view = _view(conn, contract, detail=False)
-    if int(view["allocated_seats"]) != int(contract["seats_contracted"]):
-        raise StateError(
-            f"{view['allocated_seats']} of {contract['seats_contracted']} seats allocated;"
-            " allocate every contracted seat before signing",
-            code="allocations_incomplete",
-        )
-    if int(view["net_paid_cents"]) < int(view["deposit_due_cents"]):
-        raise StateError(
-            f"deposit of {view['deposit_due_cents']}c is not paid"
-            f" ({view['net_paid_cents']}c received)",
-            code="deposit_unpaid",
-        )
     with mutate(conn):
+        contract = _contract_row(conn, production_code, code)
+        if contract["status"] != "draft":
+            raise StateError(
+                f"contract {contract['code']} is {contract['status']}; only a draft can sign",
+                code="bad_contract_transition",
+            )
+        signed = parse_date(signed_on, "signed_on")
+        if signed > parse_date(str(contract["final_count_deadline"])):
+            raise ValidationError(
+                "signed_on is after the final-count deadline", code="signed_after_deadline"
+            )
+        view = _view(conn, contract, detail=False)
+        if int(view["allocated_seats"]) != int(contract["seats_contracted"]):
+            raise StateError(
+                f"{view['allocated_seats']} of {contract['seats_contracted']} seats allocated;"
+                " allocate every contracted seat before signing",
+                code="allocations_incomplete",
+            )
+        if int(view["net_paid_cents"]) < int(view["deposit_due_cents"]):
+            raise StateError(
+                f"deposit of {view['deposit_due_cents']}c is not paid"
+                f" ({view['net_paid_cents']}c received)",
+                code="deposit_unpaid",
+            )
         for allocation in view["allocations"]:
             capacity = int(allocation["performance_capacity"])
             committed = _committed_elsewhere(
@@ -461,35 +461,35 @@ def _record_money(
     method: str,
     reference: str,
 ) -> dict[str, Any]:
-    contract = _contract_row(conn, production_code, code)
-    _choice(method, PAYMENT_METHODS, "method")
-    bounded_int(amount_cents, "amount_cents", minimum=1, maximum=MAX_CENTS)
-    paid = parse_date(paid_on, "paid_on")
-    view = _view(conn, contract, detail=False)
-    status = str(contract["status"])
-    if kind == "payment":
-        if status == "settled":
-            raise StateError(f"contract {contract['code']} is settled", code="contract_settled")
-        cap = (
-            int(view["amount_due_cents"])
-            if view["amount_due_cents"] is not None
-            else int(view["contracted_total_cents"])
-        )
-        if int(view["net_paid_cents"]) + amount_cents > cap:
-            raise ConflictError(
-                f"payment would take receipts to"
-                f" {int(view['net_paid_cents']) + amount_cents}c, over the"
-                f" {cap}c owed",
-                code="overpayment",
-            )
-    else:
-        if amount_cents > int(view["refund_due_cents"]):
-            raise ConflictError(
-                f"only {view['refund_due_cents']}c is refundable on"
-                f" contract {contract['code']}",
-                code="refund_too_large",
-            )
     with mutate(conn):
+        contract = _contract_row(conn, production_code, code)
+        _choice(method, PAYMENT_METHODS, "method")
+        bounded_int(amount_cents, "amount_cents", minimum=1, maximum=MAX_CENTS)
+        paid = parse_date(paid_on, "paid_on")
+        view = _view(conn, contract, detail=False)
+        status = str(contract["status"])
+        if kind == "payment":
+            if status == "settled":
+                raise StateError(f"contract {contract['code']} is settled", code="contract_settled")
+            cap = (
+                int(view["amount_due_cents"])
+                if view["amount_due_cents"] is not None
+                else int(view["contracted_total_cents"])
+            )
+            if int(view["net_paid_cents"]) + amount_cents > cap:
+                raise ConflictError(
+                    f"payment would take receipts to"
+                    f" {int(view['net_paid_cents']) + amount_cents}c, over the"
+                    f" {cap}c owed",
+                    code="overpayment",
+                )
+        else:
+            if amount_cents > int(view["refund_due_cents"]):
+                raise ConflictError(
+                    f"only {view['refund_due_cents']}c is refundable on"
+                    f" contract {contract['code']}",
+                    code="refund_too_large",
+                )
         cursor = conn.execute(
             "INSERT INTO group_payments (contract_id, kind, amount_cents, paid_on,"
             " method, reference) VALUES (?, ?, ?, ?, ?, ?)",
@@ -575,15 +575,15 @@ def set_final_count(
     seats: int,
 ) -> dict[str, Any]:
     """Report the group's final seat count for one performance."""
-    contract = _contract_row(conn, production_code, code)
-    if contract["status"] != "signed":
-        raise StateError(
-            f"contract {contract['code']} is {contract['status']};"
-            " final counts belong to a signed contract",
-            code="contract_not_signed",
-        )
-    bounded_int(seats, "seats", minimum=0, maximum=100_000)
     with mutate(conn):
+        contract = _contract_row(conn, production_code, code)
+        if contract["status"] != "signed":
+            raise StateError(
+                f"contract {contract['code']} is {contract['status']};"
+                " final counts belong to a signed contract",
+                code="contract_not_signed",
+            )
+        bounded_int(seats, "seats", minimum=0, maximum=100_000)
         allocation = conn.execute(
             "SELECT * FROM group_contract_performances"
             " WHERE contract_id = ? AND performance_id = ?",
@@ -624,24 +624,24 @@ def finalise_contract(
     Before the deadline every allocation needs a reported count; on
     or after it, unreported allocations count as taken in full.
     """
-    contract = _contract_row(conn, production_code, code)
-    if contract["status"] != "signed":
-        raise StateError(
-            f"contract {contract['code']} is {contract['status']};"
-            " only a signed contract can finalise",
-            code="bad_contract_transition",
-        )
-    finalised = parse_date(finalised_on, "finalised_on")
-    deadline = parse_date(str(contract["final_count_deadline"]))
-    allocations = _allocations(conn, int(contract["id"]))
-    missing = [a for a in allocations if a["final_seats"] is None]
-    if missing and finalised < deadline:
-        raise StateError(
-            f"{len(missing)} allocation(s) have no final count and the deadline"
-            f" {deadline.isoformat()} has not passed",
-            code="final_count_incomplete",
-        )
     with mutate(conn):
+        contract = _contract_row(conn, production_code, code)
+        if contract["status"] != "signed":
+            raise StateError(
+                f"contract {contract['code']} is {contract['status']};"
+                " only a signed contract can finalise",
+                code="bad_contract_transition",
+            )
+        finalised = parse_date(finalised_on, "finalised_on")
+        deadline = parse_date(str(contract["final_count_deadline"]))
+        allocations = _allocations(conn, int(contract["id"]))
+        missing = [a for a in allocations if a["final_seats"] is None]
+        if missing and finalised < deadline:
+            raise StateError(
+                f"{len(missing)} allocation(s) have no final count and the deadline"
+                f" {deadline.isoformat()} has not passed",
+                code="final_count_incomplete",
+            )
         if missing:
             conn.execute(
                 "UPDATE group_contract_performances SET final_seats = seats_allocated"
@@ -667,22 +667,22 @@ def settle_contract(
     conn: sqlite3.Connection, actor: str, production_code: str, code: str, *, settled_on: str
 ) -> dict[str, Any]:
     """Close a finalised contract once receipts match the bill to the cent."""
-    contract = _contract_row(conn, production_code, code)
-    if contract["status"] != "finalised":
-        raise StateError(
-            f"contract {contract['code']} is {contract['status']};"
-            " only a finalised contract can settle",
-            code="bad_contract_transition",
-        )
-    settled = parse_date(settled_on, "settled_on")
-    view = _view(conn, contract, detail=False)
-    if int(view["net_paid_cents"]) != int(view["amount_due_cents"] or 0):
-        raise StateError(
-            f"bill is {view['amount_due_cents']}c and {view['net_paid_cents']}c"
-            " has been received; top up or refund before settling",
-            code="settlement_balance",
-        )
     with mutate(conn):
+        contract = _contract_row(conn, production_code, code)
+        if contract["status"] != "finalised":
+            raise StateError(
+                f"contract {contract['code']} is {contract['status']};"
+                " only a finalised contract can settle",
+                code="bad_contract_transition",
+            )
+        settled = parse_date(settled_on, "settled_on")
+        view = _view(conn, contract, detail=False)
+        if int(view["net_paid_cents"]) != int(view["amount_due_cents"] or 0):
+            raise StateError(
+                f"bill is {view['amount_due_cents']}c and {view['net_paid_cents']}c"
+                " has been received; top up or refund before settling",
+                code="settlement_balance",
+            )
         conn.execute(
             "UPDATE group_contracts SET status = 'settled', settled_on = ? WHERE id = ?",
             (settled.isoformat(), contract["id"]),
@@ -702,23 +702,23 @@ def cancel_contract(
     conn: sqlite3.Connection, actor: str, production_code: str, code: str, *, cancelled_on: str
 ) -> dict[str, Any]:
     """Cancel a draft free, or a signed contract on the tiered forfeit scale."""
-    contract = _contract_row(conn, production_code, code)
-    if contract["status"] not in ("draft", "signed"):
-        raise StateError(
-            f"contract {contract['code']} is {contract['status']}; it cannot cancel",
-            code="bad_contract_transition",
-        )
-    cancelled = parse_date(cancelled_on, "cancelled_on")
-    view = _view(conn, contract, detail=False)
-    fee = 0
-    if contract["status"] == "signed" and view["allocations"]:
-        earliest = min(date.fromisoformat(str(a["curtain"])[:10]) for a in view["allocations"])
-        fee = cancellation_fee_cents(
-            contracted_total_cents=int(view["contracted_total_cents"]),
-            deposit_due_cents=int(view["deposit_due_cents"]),
-            days_before=(earliest - cancelled).days,
-        )
     with mutate(conn):
+        contract = _contract_row(conn, production_code, code)
+        if contract["status"] not in ("draft", "signed"):
+            raise StateError(
+                f"contract {contract['code']} is {contract['status']}; it cannot cancel",
+                code="bad_contract_transition",
+            )
+        cancelled = parse_date(cancelled_on, "cancelled_on")
+        view = _view(conn, contract, detail=False)
+        fee = 0
+        if contract["status"] == "signed" and view["allocations"]:
+            earliest = min(date.fromisoformat(str(a["curtain"])[:10]) for a in view["allocations"])
+            fee = cancellation_fee_cents(
+                contracted_total_cents=int(view["contracted_total_cents"]),
+                deposit_due_cents=int(view["deposit_due_cents"]),
+                days_before=(earliest - cancelled).days,
+            )
         conn.execute(
             "UPDATE group_contracts SET status = 'cancelled', cancelled_on = ?,"
             " cancellation_fee_cents = ? WHERE id = ?",

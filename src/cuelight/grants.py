@@ -353,26 +353,27 @@ def set_funder_status(
     A funder with open programmes cannot be closed; suspension blocks
     new programmes and submissions but leaves live awards untouched.
     """
-    funder = get_funder(conn, code)
-    status = _choice(status, FUNDER_STATUSES, "status")
-    day = parse_date(on, "on")
-    if status == funder["status"]:
-        raise StateError(f"{funder['code']} is already {status}", code="bad_transition")
-    if funder["status"] == "closed":
-        raise StateError(f"{funder['code']} is closed and cannot reopen", code="bad_transition")
-    if status == "closed":
-        open_programmes = conn.execute(
-            "SELECT COUNT(*) AS n FROM grant_programmes WHERE funder_id = ? AND status = 'open'",
-            (funder["id"],),
-        ).fetchone()["n"]
-        if int(open_programmes):
-            raise StateError(
-                f"{funder['code']} still has {open_programmes} open programme(s)",
-                code="funder_has_open_programmes",
-            )
-        if not note.strip():
-            raise ValidationError("closing a funder needs a note", code="note_required")
     with mutate(conn):
+        funder = get_funder(conn, code)
+        status = _choice(status, FUNDER_STATUSES, "status")
+        day = parse_date(on, "on")
+        if status == funder["status"]:
+            raise StateError(f"{funder['code']} is already {status}", code="bad_transition")
+        if funder["status"] == "closed":
+            raise StateError(f"{funder['code']} is closed and cannot reopen", code="bad_transition")
+        if status == "closed":
+            open_programmes = conn.execute(
+                "SELECT COUNT(*) AS n FROM grant_programmes"
+                " WHERE funder_id = ? AND status = 'open'",
+                (funder["id"],),
+            ).fetchone()["n"]
+            if int(open_programmes):
+                raise StateError(
+                    f"{funder['code']} still has {open_programmes} open programme(s)",
+                    code="funder_has_open_programmes",
+                )
+            if not note.strip():
+                raise ValidationError("closing a funder needs a note", code="note_required")
         conn.execute(
             "UPDATE grant_funders SET status = ?, status_on = ?, status_note = ? WHERE id = ?",
             (
@@ -444,26 +445,32 @@ def create_programme(
     """Draft a funding programme under an active funder."""
     programme_code = clean_code(code, "programme code")
     kind = _choice(kind, PROGRAMME_KINDS, "kind")
-    funder = get_funder(conn, funder_code)
-    if funder["status"] != "active":
-        raise StateError(
-            f"funder {funder['code']} is {funder['status']}; programmes need an active funder",
-            code="funder_not_active",
-        )
-    opens = parse_date(opens_on, "opens_on")
-    deadline = parse_date(deadline_on, "deadline_on")
-    if deadline < opens:
-        raise ValidationError("deadline_on cannot precede opens_on", code="bad_range")
-    decision = parse_date(decision_on, "decision_on") if decision_on else None
-    if decision is not None and decision <= deadline:
-        raise ValidationError("decision_on must fall after the deadline", code="bad_range")
-    minimum = bounded_cents(min_award_cents, "min_award_cents", minimum=1, maximum=MAX_MONEY_CENTS)
-    maximum = bounded_cents(max_award_cents, "max_award_cents", minimum=1, maximum=MAX_MONEY_CENTS)
-    if maximum < minimum:
-        raise ValidationError("max_award_cents cannot be below min_award_cents", code="bad_range")
-    match = bounded_int(match_bp, "match_bp", minimum=0, maximum=MAX_MATCH_BP)
-    score = bounded_int(min_score, "min_score", minimum=0, maximum=100)
     with mutate(conn):
+        funder = get_funder(conn, funder_code)
+        if funder["status"] != "active":
+            raise StateError(
+                f"funder {funder['code']} is {funder['status']}; programmes need an active funder",
+                code="funder_not_active",
+            )
+        opens = parse_date(opens_on, "opens_on")
+        deadline = parse_date(deadline_on, "deadline_on")
+        if deadline < opens:
+            raise ValidationError("deadline_on cannot precede opens_on", code="bad_range")
+        decision = parse_date(decision_on, "decision_on") if decision_on else None
+        if decision is not None and decision <= deadline:
+            raise ValidationError("decision_on must fall after the deadline", code="bad_range")
+        minimum = bounded_cents(
+            min_award_cents, "min_award_cents", minimum=1, maximum=MAX_MONEY_CENTS
+        )
+        maximum = bounded_cents(
+            max_award_cents, "max_award_cents", minimum=1, maximum=MAX_MONEY_CENTS
+        )
+        if maximum < minimum:
+            raise ValidationError(
+                "max_award_cents cannot be below min_award_cents", code="bad_range"
+            )
+        match = bounded_int(match_bp, "match_bp", minimum=0, maximum=MAX_MATCH_BP)
+        score = bounded_int(min_score, "min_score", minimum=0, maximum=100)
         _check_unique(conn, "grant_programmes", programme_code, "programme")
         cursor = conn.execute(
             "INSERT INTO grant_programmes (code, funder_id, title, kind, opens_on, deadline_on,"
@@ -536,35 +543,37 @@ def set_programme_status(
     transaction; a closed programme can be reopened only while its
     deadline is still ahead.
     """
-    programme = get_programme(conn, code)
-    status = _choice(status, PROGRAMME_STATUSES, "status")
-    day = parse_date(on, "on")
-    current = str(programme["status"])
-    allowed = {
-        "draft": ("open", "cancelled"),
-        "open": ("closed", "cancelled"),
-        "closed": ("open", "cancelled"),
-        "cancelled": (),
-    }
-    if status not in allowed[current]:
-        raise StateError(
-            f"{programme['code']} is {current}; it cannot become {status}",
-            code="bad_transition",
-        )
-    if status == "open":
-        if programme["funder_status"] != "active":
-            raise StateError(
-                f"funder {programme['funder_code']} is {programme['funder_status']}",
-                code="funder_not_active",
-            )
-        if day.isoformat() > programme["deadline_on"]:
-            raise StateError(
-                f"the deadline {programme['deadline_on']} has passed", code="deadline_passed"
-            )
-        if day.isoformat() < programme["opens_on"]:
-            raise StateError(f"the programme opens on {programme['opens_on']}", code="not_yet_open")
-    withdrawn = 0
     with mutate(conn):
+        programme = get_programme(conn, code)
+        status = _choice(status, PROGRAMME_STATUSES, "status")
+        day = parse_date(on, "on")
+        current = str(programme["status"])
+        allowed = {
+            "draft": ("open", "cancelled"),
+            "open": ("closed", "cancelled"),
+            "closed": ("open", "cancelled"),
+            "cancelled": (),
+        }
+        if status not in allowed[current]:
+            raise StateError(
+                f"{programme['code']} is {current}; it cannot become {status}",
+                code="bad_transition",
+            )
+        if status == "open":
+            if programme["funder_status"] != "active":
+                raise StateError(
+                    f"funder {programme['funder_code']} is {programme['funder_status']}",
+                    code="funder_not_active",
+                )
+            if day.isoformat() > programme["deadline_on"]:
+                raise StateError(
+                    f"the deadline {programme['deadline_on']} has passed", code="deadline_passed"
+                )
+            if day.isoformat() < programme["opens_on"]:
+                raise StateError(
+                    f"the programme opens on {programme['opens_on']}", code="not_yet_open"
+                )
+        withdrawn = 0
         if status == "cancelled":
             cursor = conn.execute(
                 "UPDATE grant_applications SET status = 'withdrawn', decided_on = ?,"
@@ -693,25 +702,25 @@ def create_application(
 ) -> dict[str, Any]:
     """Draft an application; eligibility is enforced at submission."""
     application_code = clean_code(code, "application code")
-    programme = get_programme(conn, programme_code)
-    if programme["status"] in ("closed", "cancelled"):
-        raise StateError(
-            f"programme {programme['code']} is {programme['status']}",
-            code="programme_not_open",
-        )
-    production = productions.get_production(conn, production_code) if production_code else None
-    requested = bounded_cents(
-        requested_cents, "requested_cents", minimum=1, maximum=MAX_MONEY_CENTS
-    )
-    total = bounded_cents(
-        total_project_cents, "total_project_cents", minimum=1, maximum=MAX_MONEY_CENTS
-    )
-    pledged = bounded_cents(match_pledged_cents, "match_pledged_cents", maximum=MAX_MONEY_CENTS)
-    if requested > total:
-        raise ValidationError(
-            "requested_cents cannot exceed the total project cost", code="bad_amount"
-        )
     with mutate(conn):
+        programme = get_programme(conn, programme_code)
+        if programme["status"] in ("closed", "cancelled"):
+            raise StateError(
+                f"programme {programme['code']} is {programme['status']}",
+                code="programme_not_open",
+            )
+        production = productions.get_production(conn, production_code) if production_code else None
+        requested = bounded_cents(
+            requested_cents, "requested_cents", minimum=1, maximum=MAX_MONEY_CENTS
+        )
+        total = bounded_cents(
+            total_project_cents, "total_project_cents", minimum=1, maximum=MAX_MONEY_CENTS
+        )
+        pledged = bounded_cents(match_pledged_cents, "match_pledged_cents", maximum=MAX_MONEY_CENTS)
+        if requested > total:
+            raise ValidationError(
+                "requested_cents cannot exceed the total project cost", code="bad_amount"
+            )
         _check_unique(conn, "grant_applications", application_code, "application")
         cursor = conn.execute(
             "INSERT INTO grant_applications (code, programme_id, production_id, title,"
@@ -781,34 +790,34 @@ def update_application(
     summary: str | None = None,
 ) -> dict[str, Any]:
     """Revise a draft application's figures; submitted drafts are frozen."""
-    application = get_application(conn, code)
-    if application["status"] != "draft":
-        raise StateError(
-            f"{application['code']} is {application['status']}; only drafts can be revised",
-            code="bad_transition",
-        )
-    requested = (
-        bounded_cents(requested_cents, "requested_cents", minimum=1, maximum=MAX_MONEY_CENTS)
-        if requested_cents is not None
-        else int(application["requested_cents"])
-    )
-    total = (
-        bounded_cents(
-            total_project_cents, "total_project_cents", minimum=1, maximum=MAX_MONEY_CENTS
-        )
-        if total_project_cents is not None
-        else int(application["total_project_cents"])
-    )
-    pledged = (
-        bounded_cents(match_pledged_cents, "match_pledged_cents", maximum=MAX_MONEY_CENTS)
-        if match_pledged_cents is not None
-        else int(application["match_pledged_cents"])
-    )
-    if requested > total:
-        raise ValidationError(
-            "requested_cents cannot exceed the total project cost", code="bad_amount"
-        )
     with mutate(conn):
+        application = get_application(conn, code)
+        if application["status"] != "draft":
+            raise StateError(
+                f"{application['code']} is {application['status']}; only drafts can be revised",
+                code="bad_transition",
+            )
+        requested = (
+            bounded_cents(requested_cents, "requested_cents", minimum=1, maximum=MAX_MONEY_CENTS)
+            if requested_cents is not None
+            else int(application["requested_cents"])
+        )
+        total = (
+            bounded_cents(
+                total_project_cents, "total_project_cents", minimum=1, maximum=MAX_MONEY_CENTS
+            )
+            if total_project_cents is not None
+            else int(application["total_project_cents"])
+        )
+        pledged = (
+            bounded_cents(match_pledged_cents, "match_pledged_cents", maximum=MAX_MONEY_CENTS)
+            if match_pledged_cents is not None
+            else int(application["match_pledged_cents"])
+        )
+        if requested > total:
+            raise ValidationError(
+                "requested_cents cannot exceed the total project cost", code="bad_amount"
+            )
         conn.execute(
             "UPDATE grant_applications SET requested_cents = ?, total_project_cents = ?,"
             " match_pledged_cents = ?, title = ?, summary = ? WHERE id = ?",
@@ -840,20 +849,20 @@ def submit_application(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str
 ) -> dict[str, Any]:
     """Submit a draft, gated on every eligibility rule."""
-    application = get_application(conn, code)
-    if application["status"] != "draft":
-        raise StateError(
-            f"{application['code']} is {application['status']}; only drafts can be submitted",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
-    reasons = eligibility_reasons(application, day)
-    if reasons:
-        raise StateError(
-            f"{application['code']} is not eligible: {'; '.join(reasons)}",
-            code="not_eligible",
-        )
     with mutate(conn):
+        application = get_application(conn, code)
+        if application["status"] != "draft":
+            raise StateError(
+                f"{application['code']} is {application['status']}; only drafts can be submitted",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
+        reasons = eligibility_reasons(application, day)
+        if reasons:
+            raise StateError(
+                f"{application['code']} is not eligible: {'; '.join(reasons)}",
+                code="not_eligible",
+            )
         conn.execute(
             "UPDATE grant_applications SET status = 'submitted', submitted_on = ?,"
             " submitted_by = ? WHERE id = ?",
@@ -874,14 +883,14 @@ def withdraw_application(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str, note: str = ""
 ) -> dict[str, Any]:
     """Withdraw a live application (never an awarded one)."""
-    application = get_application(conn, code)
-    if application["status"] not in ("draft", "submitted", "under_assessment", "shortlisted"):
-        raise StateError(
-            f"{application['code']} is {application['status']} and cannot be withdrawn",
-            code="bad_transition",
-        )
-    day = _transition_day(application["submitted_on"], on)
     with mutate(conn):
+        application = get_application(conn, code)
+        if application["status"] not in ("draft", "submitted", "under_assessment", "shortlisted"):
+            raise StateError(
+                f"{application['code']} is {application['status']} and cannot be withdrawn",
+                code="bad_transition",
+            )
+        day = _transition_day(application["submitted_on"], on)
         conn.execute(
             "UPDATE grant_applications SET status = 'withdrawn', decided_on = ?,"
             " decision_note = ? WHERE id = ?",
@@ -919,18 +928,18 @@ def assess_application(
     shortlists the application; anything else stays under assessment
     until it is rejected or re-scored.
     """
-    application = get_application(conn, code)
-    if application["status"] not in ("submitted", "under_assessment", "shortlisted"):
-        raise StateError(
-            f"{application['code']} is {application['status']} and cannot be assessed",
-            code="bad_transition",
-        )
-    day = _transition_day(application["submitted_on"], on)
-    score = bounded_int(score, "score", minimum=0, maximum=100)
-    recommendation = _choice(recommendation, RECOMMENDATIONS, "recommendation")
-    shortlisted = recommendation == "fund" and score >= int(application["min_score"])
-    status = "shortlisted" if shortlisted else "under_assessment"
     with mutate(conn):
+        application = get_application(conn, code)
+        if application["status"] not in ("submitted", "under_assessment", "shortlisted"):
+            raise StateError(
+                f"{application['code']} is {application['status']} and cannot be assessed",
+                code="bad_transition",
+            )
+        day = _transition_day(application["submitted_on"], on)
+        score = bounded_int(score, "score", minimum=0, maximum=100)
+        recommendation = _choice(recommendation, RECOMMENDATIONS, "recommendation")
+        shortlisted = recommendation == "fund" and score >= int(application["min_score"])
+        status = "shortlisted" if shortlisted else "under_assessment"
         conn.execute(
             "UPDATE grant_applications SET status = ?, assessor = ?, score = ?,"
             " recommendation = ?, assessed_on = ?, assessment_note = ? WHERE id = ?",
@@ -959,14 +968,14 @@ def reject_application(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str, note: str
 ) -> dict[str, Any]:
     """Reject a submitted or assessed application, with a reason."""
-    application = get_application(conn, code)
-    if application["status"] not in ("submitted", "under_assessment", "shortlisted"):
-        raise StateError(
-            f"{application['code']} is {application['status']} and cannot be rejected",
-            code="bad_transition",
-        )
-    day = _transition_day(application["submitted_on"], on)
     with mutate(conn):
+        application = get_application(conn, code)
+        if application["status"] not in ("submitted", "under_assessment", "shortlisted"):
+            raise StateError(
+                f"{application['code']} is {application['status']} and cannot be rejected",
+                code="bad_transition",
+            )
+        day = _transition_day(application["submitted_on"], on)
         conn.execute(
             "UPDATE grant_applications SET status = 'rejected', decided_on = ?,"
             " decision_note = ? WHERE id = ?",
@@ -1126,41 +1135,43 @@ def award_application(
     below the programme minimum; the match requirement rescales to
     the amount actually awarded.
     """
-    application = get_application(conn, application_code)
-    if application["status"] != "shortlisted":
-        raise StateError(
-            f"{application['code']} is {application['status']}; only shortlisted"
-            " applications can be awarded",
-            code="bad_transition",
-        )
-    award_code = clean_code(code, "award code")
-    awarded = bounded_cents(awarded_cents, "awarded_cents", minimum=1, maximum=MAX_MONEY_CENTS)
-    if awarded > int(application["requested_cents"]):
-        raise ValidationError("awarded_cents cannot exceed the amount requested", code="bad_amount")
-    if awarded < int(application["min_award_cents"]):
-        raise ValidationError(
-            "awarded_cents is below the programme minimum award", code="bad_amount"
-        )
-    awarded_day = _transition_day(application["assessed_on"], awarded_on, "awarded_on")
-    starts = parse_date(starts_on, "starts_on")
-    ends = parse_date(ends_on, "ends_on")
-    if ends < starts:
-        raise ValidationError("ends_on cannot precede starts_on", code="bad_range")
-    if (ends - starts).days + 1 > MAX_AWARD_DAYS:
-        raise ValidationError("an award may not run beyond ten years", code="bad_range")
-    accept_by = parse_date(accept_by_on, "accept_by_on")
-    if accept_by < awarded_day:
-        raise ValidationError("accept_by_on cannot precede awarded_on", code="bad_range")
-    match_required = required_match_for_grant(awarded, int(application["match_bp"]))
-    live = conn.execute(
-        "SELECT code FROM grant_awards WHERE application_id = ? AND status <> 'declined'",
-        (application["id"],),
-    ).fetchone()
-    if live is not None:
-        raise ConflictError(
-            f"{application['code']} already has award {live['code']}", code="award_exists"
-        )
     with mutate(conn):
+        application = get_application(conn, application_code)
+        if application["status"] != "shortlisted":
+            raise StateError(
+                f"{application['code']} is {application['status']}; only shortlisted"
+                " applications can be awarded",
+                code="bad_transition",
+            )
+        award_code = clean_code(code, "award code")
+        awarded = bounded_cents(awarded_cents, "awarded_cents", minimum=1, maximum=MAX_MONEY_CENTS)
+        if awarded > int(application["requested_cents"]):
+            raise ValidationError(
+                "awarded_cents cannot exceed the amount requested", code="bad_amount"
+            )
+        if awarded < int(application["min_award_cents"]):
+            raise ValidationError(
+                "awarded_cents is below the programme minimum award", code="bad_amount"
+            )
+        awarded_day = _transition_day(application["assessed_on"], awarded_on, "awarded_on")
+        starts = parse_date(starts_on, "starts_on")
+        ends = parse_date(ends_on, "ends_on")
+        if ends < starts:
+            raise ValidationError("ends_on cannot precede starts_on", code="bad_range")
+        if (ends - starts).days + 1 > MAX_AWARD_DAYS:
+            raise ValidationError("an award may not run beyond ten years", code="bad_range")
+        accept_by = parse_date(accept_by_on, "accept_by_on")
+        if accept_by < awarded_day:
+            raise ValidationError("accept_by_on cannot precede awarded_on", code="bad_range")
+        match_required = required_match_for_grant(awarded, int(application["match_bp"]))
+        live = conn.execute(
+            "SELECT code FROM grant_awards WHERE application_id = ? AND status <> 'declined'",
+            (application["id"],),
+        ).fetchone()
+        if live is not None:
+            raise ConflictError(
+                f"{application['code']} already has award {live['code']}", code="award_exists"
+            )
         _check_unique(conn, "grant_awards", award_code, "award")
         cursor = conn.execute(
             "INSERT INTO grant_awards (code, application_id, awarded_cents, original_cents,"
@@ -1235,16 +1246,16 @@ def list_awards(
 
 def accept_award(conn: sqlite3.Connection, actor: str, code: str, *, on: str) -> dict[str, Any]:
     """Accept an offered award by its accept-by date; it goes active."""
-    award = get_award(conn, code)
-    if award["status"] != "offered":
-        raise StateError(
-            f"{award['code']} is {award['status']}; only an offer can be accepted",
-            code="bad_transition",
-        )
-    day = _transition_day(award["awarded_on"], on)
-    if day.isoformat() > award["accept_by_on"]:
-        raise StateError(f"the offer lapsed on {award['accept_by_on']}", code="offer_lapsed")
     with mutate(conn):
+        award = get_award(conn, code)
+        if award["status"] != "offered":
+            raise StateError(
+                f"{award['code']} is {award['status']}; only an offer can be accepted",
+                code="bad_transition",
+            )
+        day = _transition_day(award["awarded_on"], on)
+        if day.isoformat() > award["accept_by_on"]:
+            raise StateError(f"the offer lapsed on {award['accept_by_on']}", code="offer_lapsed")
         conn.execute(
             "UPDATE grant_awards SET status = 'active', accepted_on = ?, status_on = ?"
             " WHERE id = ?",
@@ -1265,14 +1276,14 @@ def decline_award(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str, note: str
 ) -> dict[str, Any]:
     """Decline an offered award; the application returns to shortlisted."""
-    award = get_award(conn, code)
-    if award["status"] != "offered":
-        raise StateError(
-            f"{award['code']} is {award['status']}; only an offer can be declined",
-            code="bad_transition",
-        )
-    day = _transition_day(award["awarded_on"], on)
     with mutate(conn):
+        award = get_award(conn, code)
+        if award["status"] != "offered":
+            raise StateError(
+                f"{award['code']} is {award['status']}; only an offer can be declined",
+                code="bad_transition",
+            )
+        day = _transition_day(award["awarded_on"], on)
         conn.execute(
             "UPDATE grant_awards SET status = 'declined', status_on = ?, status_note = ?"
             " WHERE id = ?",
@@ -1303,34 +1314,34 @@ def set_award_status(
     outstanding; termination cancels unclaimed tranches and leaves
     clawback to settle the paid money. Closure is separate.
     """
-    award = get_award(conn, code)
-    status = _choice(status, ("suspended", "active", "completed", "terminated"), "status")
-    day = _transition_day(award["accepted_on"] or award["awarded_on"], on)
-    current = str(award["status"])
-    allowed = {
-        "active": ("suspended", "completed", "terminated"),
-        "suspended": ("active", "terminated"),
-        "completed": ("terminated",),
-    }
-    if status not in allowed.get(current, ()):
-        raise StateError(
-            f"{award['code']} is {current}; it cannot become {status}", code="bad_transition"
-        )
-    if status == "completed":
-        if (
-            int(award["scheduled_cents"])
-            or int(award["claimed_cents"])
-            or int(award["withheld_cents"])
-        ):
-            raise StateError(
-                "tranches are still scheduled, claimed or withheld",
-                code="tranches_outstanding",
-            )
-        if int(award["reports_outstanding"]):
-            raise StateError("reports are still outstanding", code="reports_outstanding")
-    if status in ("suspended", "terminated") and not note.strip():
-        raise ValidationError(f"{status} needs a note", code="note_required")
     with mutate(conn):
+        award = get_award(conn, code)
+        status = _choice(status, ("suspended", "active", "completed", "terminated"), "status")
+        day = _transition_day(award["accepted_on"] or award["awarded_on"], on)
+        current = str(award["status"])
+        allowed = {
+            "active": ("suspended", "completed", "terminated"),
+            "suspended": ("active", "terminated"),
+            "completed": ("terminated",),
+        }
+        if status not in allowed.get(current, ()):
+            raise StateError(
+                f"{award['code']} is {current}; it cannot become {status}", code="bad_transition"
+            )
+        if status == "completed":
+            if (
+                int(award["scheduled_cents"])
+                or int(award["claimed_cents"])
+                or int(award["withheld_cents"])
+            ):
+                raise StateError(
+                    "tranches are still scheduled, claimed or withheld",
+                    code="tranches_outstanding",
+                )
+            if int(award["reports_outstanding"]):
+                raise StateError("reports are still outstanding", code="reports_outstanding")
+        if status in ("suspended", "terminated") and not note.strip():
+            raise ValidationError(f"{status} needs a note", code="note_required")
         if status == "terminated":
             conn.execute(
                 "UPDATE grant_tranches SET status = 'cancelled'"
@@ -1391,12 +1402,12 @@ def add_condition(
     notes: str = "",
 ) -> dict[str, Any]:
     """Attach a condition to an offered or live award."""
-    award = get_award(conn, award_code)
-    if award["status"] in ("closed", "terminated", "declined"):
-        raise StateError(f"{award['code']} is {award['status']}", code="award_not_live")
-    kind = _choice(kind, CONDITION_KINDS, "kind")
-    due = parse_date(due_on, "due_on")
     with mutate(conn):
+        award = get_award(conn, award_code)
+        if award["status"] in ("closed", "terminated", "declined"):
+            raise StateError(f"{award['code']} is {award['status']}", code="award_not_live")
+        kind = _choice(kind, CONDITION_KINDS, "kind")
+        due = parse_date(due_on, "due_on")
         cursor = conn.execute(
             "INSERT INTO grant_conditions (award_id, title, kind, due_on, notes)"
             " VALUES (?, ?, ?, ?, ?)",
@@ -1434,18 +1445,18 @@ def decide_condition(
     Meeting a condition needs evidence; a breach suspends a live
     award in the same transaction.
     """
-    condition = _condition_view(conn, condition_id)
-    outcome = _choice(outcome, ("met", "waived", "breached"), "outcome")
-    if condition["status"] != "pending":
-        raise StateError(
-            f"condition #{condition_id} is already {condition['status']}",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
-    if outcome == "met" and not evidence.strip():
-        raise ValidationError("meeting a condition needs evidence", code="evidence_required")
-    award = _award_view(conn, int(condition["award_id"]))
     with mutate(conn):
+        condition = _condition_view(conn, condition_id)
+        outcome = _choice(outcome, ("met", "waived", "breached"), "outcome")
+        if condition["status"] != "pending":
+            raise StateError(
+                f"condition #{condition_id} is already {condition['status']}",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
+        if outcome == "met" and not evidence.strip():
+            raise ValidationError("meeting a condition needs evidence", code="evidence_required")
+        award = _award_view(conn, int(condition["award_id"]))
         conn.execute(
             "UPDATE grant_conditions SET status = ?, decided_on = ?, decided_by = ?,"
             " evidence = ? WHERE id = ?",
@@ -1518,12 +1529,12 @@ def add_milestone(
     notes: str = "",
 ) -> dict[str, Any]:
     """Add a delivery milestone to an award (codes unique per award)."""
-    award = get_award(conn, award_code)
-    if award["status"] in ("closed", "terminated", "declined"):
-        raise StateError(f"{award['code']} is {award['status']}", code="award_not_live")
-    milestone_code = clean_code(code, "milestone code")
-    due = parse_date(due_on, "due_on")
     with mutate(conn):
+        award = get_award(conn, award_code)
+        if award["status"] in ("closed", "terminated", "declined"):
+            raise StateError(f"{award['code']} is {award['status']}", code="award_not_live")
+        milestone_code = clean_code(code, "milestone code")
+        due = parse_date(due_on, "due_on")
         if conn.execute(
             "SELECT id FROM grant_milestones WHERE award_id = ? AND code = ?",
             (award["id"], milestone_code),
@@ -1565,17 +1576,17 @@ def decide_milestone(
     evidence: str = "",
 ) -> dict[str, Any]:
     """Mark a milestone achieved, missed or waived (evidence to achieve)."""
-    milestone = _milestone_view(conn, milestone_id)
-    outcome = _choice(outcome, ("achieved", "missed", "waived"), "outcome")
-    if milestone["status"] != "pending":
-        raise StateError(
-            f"milestone {milestone['code']} is already {milestone['status']}",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
-    if outcome == "achieved" and not evidence.strip():
-        raise ValidationError("achieving a milestone needs evidence", code="evidence_required")
     with mutate(conn):
+        milestone = _milestone_view(conn, milestone_id)
+        outcome = _choice(outcome, ("achieved", "missed", "waived"), "outcome")
+        if milestone["status"] != "pending":
+            raise StateError(
+                f"milestone {milestone['code']} is already {milestone['status']}",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
+        if outcome == "achieved" and not evidence.strip():
+            raise ValidationError("achieving a milestone needs evidence", code="evidence_required")
         conn.execute(
             "UPDATE grant_milestones SET status = ?, decided_on = ?, decided_by = ?,"
             " evidence = ? WHERE id = ?",
@@ -1649,69 +1660,71 @@ def schedule_tranches(
     by largest remainder) or explicit amounts summing to the award.
     Each tranche may hang on a milestone of the same award.
     """
-    award = get_award(conn, award_code)
-    if award["status"] not in ("offered", "active"):
-        raise StateError(
-            f"{award['code']} is {award['status']}; tranches are scheduled on an"
-            " offered or active award",
-            code="bad_transition",
-        )
-    if int(award["tranche_count"]):
-        raise ConflictError(
-            f"{award['code']} already has a tranche schedule", code="tranches_scheduled"
-        )
-    if (shares_bp is None) == (amounts_cents is None):
-        raise ValidationError(
-            "give shares_bp or amounts_cents, not both and not neither", code="bad_schedule"
-        )
-    if shares_bp is not None:
-        if not 1 <= len(shares_bp) <= 24:
-            raise ValidationError("a schedule holds 1 to 24 tranches", code="bad_schedule")
-        for share in shares_bp:
-            bounded_int(share, "share_bp", minimum=1, maximum=10_000)
-        if sum(shares_bp) != 10_000:
-            raise ValidationError(
-                f"shares must sum to 10000 basis points, not {sum(shares_bp)}",
-                code="bad_schedule",
-            )
-        amounts = allocate_bp(int(award["awarded_cents"]), shares_bp)
-        shares: tuple[int | None, ...] = shares_bp
-    else:
-        amounts_cents = require_not_none(amounts_cents, "amounts_cents")
-        if not 1 <= len(amounts_cents) <= 24:
-            raise ValidationError("a schedule holds 1 to 24 tranches", code="bad_schedule")
-        amounts = [
-            bounded_cents(a, "amount_cents", minimum=1, maximum=MAX_MONEY_CENTS)
-            for a in amounts_cents
-        ]
-        if sum(amounts) != int(award["awarded_cents"]):
-            raise ValidationError(
-                "tranche amounts must sum exactly to the award", code="bad_schedule"
-            )
-        shares = tuple(None for _ in amounts)
-    if labels and len(labels) != len(amounts):
-        raise ValidationError("labels must match the tranche count", code="bad_schedule")
-    if milestone_codes and len(milestone_codes) != len(amounts):
-        raise ValidationError("milestone_codes must match the tranche count", code="bad_schedule")
-    milestone_ids: list[int | None] = []
-    for code in milestone_codes:
-        if code is None:
-            milestone_ids.append(None)
-            continue
-        row = conn.execute(
-            "SELECT id FROM grant_milestones WHERE award_id = ? AND code = ?",
-            (award["id"], clean_code(code, "milestone code")),
-        ).fetchone()
-        if row is None:
-            raise NotFoundError(
-                f"milestone {code} does not exist on {award['code']}",
-                code="milestone_not_found",
-            )
-        milestone_ids.append(int(row["id"]))
-    while len(milestone_ids) < len(amounts):
-        milestone_ids.append(None)
-    ids: list[int] = []
     with mutate(conn):
+        award = get_award(conn, award_code)
+        if award["status"] not in ("offered", "active"):
+            raise StateError(
+                f"{award['code']} is {award['status']}; tranches are scheduled on an"
+                " offered or active award",
+                code="bad_transition",
+            )
+        if int(award["tranche_count"]):
+            raise ConflictError(
+                f"{award['code']} already has a tranche schedule", code="tranches_scheduled"
+            )
+        if (shares_bp is None) == (amounts_cents is None):
+            raise ValidationError(
+                "give shares_bp or amounts_cents, not both and not neither", code="bad_schedule"
+            )
+        if shares_bp is not None:
+            if not 1 <= len(shares_bp) <= 24:
+                raise ValidationError("a schedule holds 1 to 24 tranches", code="bad_schedule")
+            for share in shares_bp:
+                bounded_int(share, "share_bp", minimum=1, maximum=10_000)
+            if sum(shares_bp) != 10_000:
+                raise ValidationError(
+                    f"shares must sum to 10000 basis points, not {sum(shares_bp)}",
+                    code="bad_schedule",
+                )
+            amounts = allocate_bp(int(award["awarded_cents"]), shares_bp)
+            shares: tuple[int | None, ...] = shares_bp
+        else:
+            amounts_cents = require_not_none(amounts_cents, "amounts_cents")
+            if not 1 <= len(amounts_cents) <= 24:
+                raise ValidationError("a schedule holds 1 to 24 tranches", code="bad_schedule")
+            amounts = [
+                bounded_cents(a, "amount_cents", minimum=1, maximum=MAX_MONEY_CENTS)
+                for a in amounts_cents
+            ]
+            if sum(amounts) != int(award["awarded_cents"]):
+                raise ValidationError(
+                    "tranche amounts must sum exactly to the award", code="bad_schedule"
+                )
+            shares = tuple(None for _ in amounts)
+        if labels and len(labels) != len(amounts):
+            raise ValidationError("labels must match the tranche count", code="bad_schedule")
+        if milestone_codes and len(milestone_codes) != len(amounts):
+            raise ValidationError(
+                "milestone_codes must match the tranche count", code="bad_schedule"
+            )
+        milestone_ids: list[int | None] = []
+        for code in milestone_codes:
+            if code is None:
+                milestone_ids.append(None)
+                continue
+            row = conn.execute(
+                "SELECT id FROM grant_milestones WHERE award_id = ? AND code = ?",
+                (award["id"], clean_code(code, "milestone code")),
+            ).fetchone()
+            if row is None:
+                raise NotFoundError(
+                    f"milestone {code} does not exist on {award['code']}",
+                    code="milestone_not_found",
+                )
+            milestone_ids.append(int(row["id"]))
+        while len(milestone_ids) < len(amounts):
+            milestone_ids.append(None)
+        ids: list[int] = []
         for index, amount in enumerate(amounts):
             label = labels[index] if labels else f"Tranche {index + 1}"
             cursor = conn.execute(
@@ -1813,16 +1826,16 @@ def claim_tranche(
 ) -> dict[str, Any]:
     """Claim a tranche, gated on milestone, conditions, reports,
     evidenced spend and match keeping pace."""
-    tranche = _tranche_view(conn, tranche_id)
-    award = _award_view(conn, int(tranche["award_id"]))
-    day = parse_date(on, "on")
-    reasons = drawdown_reasons(conn, award, tranche, day)
-    if reasons:
-        raise StateError(
-            f"tranche {tranche['sequence']} cannot be claimed: {'; '.join(reasons)}",
-            code="drawdown_blocked",
-        )
     with mutate(conn):
+        tranche = _tranche_view(conn, tranche_id)
+        award = _award_view(conn, int(tranche["award_id"]))
+        day = parse_date(on, "on")
+        reasons = drawdown_reasons(conn, award, tranche, day)
+        if reasons:
+            raise StateError(
+                f"tranche {tranche['sequence']} cannot be claimed: {'; '.join(reasons)}",
+                code="drawdown_blocked",
+            )
         conn.execute(
             "UPDATE grant_tranches SET status = 'claimed', claimed_on = ?, claimed_by = ?"
             " WHERE id = ?",
@@ -1852,18 +1865,18 @@ def pay_tranche(
     reference: str = "",
 ) -> dict[str, Any]:
     """Pay a claimed tranche (the funder's money landing)."""
-    tranche = _tranche_view(conn, tranche_id)
-    if tranche["status"] != "claimed":
-        raise StateError(
-            f"tranche {tranche['sequence']} is {tranche['status']}; only claimed"
-            " tranches can be paid",
-            code="bad_transition",
-        )
-    award = _award_view(conn, int(tranche["award_id"]))
-    if award["status"] == "suspended":
-        raise StateError(f"{award['code']} is suspended", code="award_suspended")
-    day = _transition_day(tranche["claimed_on"], on)
     with mutate(conn):
+        tranche = _tranche_view(conn, tranche_id)
+        if tranche["status"] != "claimed":
+            raise StateError(
+                f"tranche {tranche['sequence']} is {tranche['status']}; only claimed"
+                " tranches can be paid",
+                code="bad_transition",
+            )
+        award = _award_view(conn, int(tranche["award_id"]))
+        if award["status"] == "suspended":
+            raise StateError(f"{award['code']} is suspended", code="award_suspended")
+        day = _transition_day(tranche["claimed_on"], on)
         conn.execute(
             "UPDATE grant_tranches SET status = 'paid', paid_on = ?, payment_reference = ?"
             " WHERE id = ?",
@@ -1894,21 +1907,22 @@ def set_tranche_status(
     note: str = "",
 ) -> dict[str, Any]:
     """Withhold a scheduled tranche, release it, or cancel it."""
-    tranche = _tranche_view(conn, tranche_id)
-    status = _choice(status, ("withheld", "scheduled", "cancelled"), "status")
-    allowed = {
-        "scheduled": ("withheld", "cancelled"),
-        "withheld": ("scheduled", "cancelled"),
-    }
-    if status not in allowed.get(str(tranche["status"]), ()):
-        raise StateError(
-            f"tranche {tranche['sequence']} is {tranche['status']} and cannot" f" become {status}",
-            code="bad_transition",
-        )
-    if status in ("withheld", "cancelled") and not note.strip():
-        raise ValidationError(f"{status} needs a note", code="note_required")
-    day = parse_date(on, "on")
     with mutate(conn):
+        tranche = _tranche_view(conn, tranche_id)
+        status = _choice(status, ("withheld", "scheduled", "cancelled"), "status")
+        allowed = {
+            "scheduled": ("withheld", "cancelled"),
+            "withheld": ("scheduled", "cancelled"),
+        }
+        if status not in allowed.get(str(tranche["status"]), ()):
+            raise StateError(
+                f"tranche {tranche['sequence']} is {tranche['status']} and cannot"
+                f" become {status}",
+                code="bad_transition",
+            )
+        if status in ("withheld", "cancelled") and not note.strip():
+            raise ValidationError(f"{status} needs a note", code="note_required")
+        day = parse_date(on, "on")
         conn.execute(
             "UPDATE grant_tranches SET status = ?, status_on = ?, status_note = ?" " WHERE id = ?",
             (
@@ -1957,21 +1971,21 @@ def record_spend(
     evidence_reference: str = "",
 ) -> dict[str, Any]:
     """Record evidenced spend against an award, inside its period."""
-    award = get_award(conn, award_code)
-    _require_live_award(award, "spend")
-    spend_code = clean_code(code, "spend code")
-    category = _choice(category, SPEND_CATEGORIES, "category")
-    spent = parse_date(spent_on, "spent_on")
-    if not award["starts_on"] <= spent.isoformat() <= award["ends_on"]:
-        raise ValidationError(
-            "spent_on falls outside the award period", code="outside_award_period"
-        )
-    amount = bounded_cents(amount_cents, "amount_cents", minimum=1, maximum=MAX_MONEY_CENTS)
-    if amount > 2_500_000 and not evidence_reference.strip():
-        raise ValidationError(
-            "spend above $25,000 needs an evidence reference", code="evidence_required"
-        )
     with mutate(conn):
+        award = get_award(conn, award_code)
+        _require_live_award(award, "spend")
+        spend_code = clean_code(code, "spend code")
+        category = _choice(category, SPEND_CATEGORIES, "category")
+        spent = parse_date(spent_on, "spent_on")
+        if not award["starts_on"] <= spent.isoformat() <= award["ends_on"]:
+            raise ValidationError(
+                "spent_on falls outside the award period", code="outside_award_period"
+            )
+        amount = bounded_cents(amount_cents, "amount_cents", minimum=1, maximum=MAX_MONEY_CENTS)
+        if amount > 2_500_000 and not evidence_reference.strip():
+            raise ValidationError(
+                "spend above $25,000 needs an evidence reference", code="evidence_required"
+            )
         _check_unique(conn, "grant_spend", spend_code, "spend")
         cursor = conn.execute(
             "INSERT INTO grant_spend (code, award_id, spent_on, amount_cents, category,"
@@ -2012,17 +2026,17 @@ def decide_spend(
     note: str = "",
 ) -> dict[str, Any]:
     """Verify or reject spend; never by its own submitter."""
-    row = _by_code(conn, "grant_spend", code, "spend", "spend code")
-    spend = _spend_view(conn, int(row["id"]))
-    outcome = _choice(outcome, ("verified", "rejected"), "outcome")
-    if spend["status"] != "submitted":
-        raise StateError(f"{spend['code']} is already {spend['status']}", code="bad_transition")
-    if actor == spend["submitted_by"]:
-        raise StateError("spend cannot be verified by its submitter", code="same_actor")
-    day = _transition_day(spend["spent_on"], on)
-    if outcome == "rejected" and not note.strip():
-        raise ValidationError("rejecting spend needs a note", code="note_required")
     with mutate(conn):
+        row = _by_code(conn, "grant_spend", code, "spend", "spend code")
+        spend = _spend_view(conn, int(row["id"]))
+        outcome = _choice(outcome, ("verified", "rejected"), "outcome")
+        if spend["status"] != "submitted":
+            raise StateError(f"{spend['code']} is already {spend['status']}", code="bad_transition")
+        if actor == spend["submitted_by"]:
+            raise StateError("spend cannot be verified by its submitter", code="same_actor")
+        day = _transition_day(spend["spent_on"], on)
+        if outcome == "rejected" and not note.strip():
+            raise ValidationError("rejecting spend needs a note", code="note_required")
         conn.execute(
             "UPDATE grant_spend SET status = ?, decided_on = ?, decided_by = ?,"
             " decision_note = ? WHERE id = ?",
@@ -2092,13 +2106,13 @@ def record_match(
     notes: str = "",
 ) -> dict[str, Any]:
     """Pledge a match contribution (cash or in-kind) to an award."""
-    award = get_award(conn, award_code)
-    _require_live_award(award, "match")
-    match_code = clean_code(code, "match code")
-    kind = _choice(kind, MATCH_KINDS, "kind")
-    amount = bounded_cents(amount_cents, "amount_cents", minimum=1, maximum=MAX_MONEY_CENTS)
-    pledged = parse_date(pledged_on, "pledged_on")
     with mutate(conn):
+        award = get_award(conn, award_code)
+        _require_live_award(award, "match")
+        match_code = clean_code(code, "match code")
+        kind = _choice(kind, MATCH_KINDS, "kind")
+        amount = bounded_cents(amount_cents, "amount_cents", minimum=1, maximum=MAX_MONEY_CENTS)
+        pledged = parse_date(pledged_on, "pledged_on")
         _check_unique(conn, "grant_match_contributions", match_code, "match")
         cursor = conn.execute(
             "INSERT INTO grant_match_contributions (code, award_id, source, kind,"
@@ -2141,29 +2155,31 @@ def advance_match(
     Pledged -> received -> verified; verification is never by the
     submitter, and rejection needs a note.
     """
-    row = _by_code(conn, "grant_match_contributions", code, "match", "match code")
-    match = _match_view(conn, int(row["id"]))
-    outcome = _choice(outcome, ("received", "verified", "rejected"), "outcome")
-    allowed = {
-        "pledged": ("received", "rejected"),
-        "received": ("verified", "rejected"),
-    }
-    if outcome not in allowed.get(str(match["status"]), ()):
-        raise StateError(
-            f"{match['code']} is {match['status']} and cannot become {outcome}",
-            code="bad_transition",
-        )
-    if outcome == "verified" and actor == match["submitted_by"]:
-        raise StateError("match cannot be verified by its submitter", code="same_actor")
-    if outcome == "rejected" and not note.strip():
-        raise ValidationError("rejecting match needs a note", code="note_required")
-    day = _transition_day(match["pledged_on"], on)
-    column = records.require_identifier(
-        {"received": "received_on", "verified": "verified_on", "rejected": "decided_on"}[outcome],
-        frozenset({"decided_on", "received_on", "verified_on"}),
-        "column",
-    )
     with mutate(conn):
+        row = _by_code(conn, "grant_match_contributions", code, "match", "match code")
+        match = _match_view(conn, int(row["id"]))
+        outcome = _choice(outcome, ("received", "verified", "rejected"), "outcome")
+        allowed = {
+            "pledged": ("received", "rejected"),
+            "received": ("verified", "rejected"),
+        }
+        if outcome not in allowed.get(str(match["status"]), ()):
+            raise StateError(
+                f"{match['code']} is {match['status']} and cannot become {outcome}",
+                code="bad_transition",
+            )
+        if outcome == "verified" and actor == match["submitted_by"]:
+            raise StateError("match cannot be verified by its submitter", code="same_actor")
+        if outcome == "rejected" and not note.strip():
+            raise ValidationError("rejecting match needs a note", code="note_required")
+        day = _transition_day(match["pledged_on"], on)
+        column = records.require_identifier(
+            {"received": "received_on", "verified": "verified_on", "rejected": "decided_on"}[
+                outcome
+            ],
+            frozenset({"decided_on", "received_on", "verified_on"}),
+            "column",
+        )
         conn.execute(
             f"UPDATE grant_match_contributions SET status = ?, {column} = ?,"
             " decided_by = ?, decision_note = ? WHERE id = ?",
@@ -2241,19 +2257,21 @@ def schedule_report(
     notes: str = "",
 ) -> dict[str, Any]:
     """Schedule a reporting obligation on an award."""
-    award = get_award(conn, award_code)
-    if award["status"] in ("closed", "terminated", "declined"):
-        raise StateError(f"{award['code']} is {award['status']}", code="award_not_live")
-    report_code = clean_code(code, "report code")
-    kind = _choice(kind, REPORT_KINDS, "kind")
-    due = parse_date(due_on, "due_on")
-    starts = parse_date(period_starts_on, "period_starts_on") if period_starts_on else None
-    ends = parse_date(period_ends_on, "period_ends_on") if period_ends_on else None
-    if starts and ends and ends < starts:
-        raise ValidationError("period_ends_on cannot precede period_starts_on", code="bad_range")
-    if ends and due < ends:
-        raise ValidationError("due_on cannot precede the period end", code="bad_range")
     with mutate(conn):
+        award = get_award(conn, award_code)
+        if award["status"] in ("closed", "terminated", "declined"):
+            raise StateError(f"{award['code']} is {award['status']}", code="award_not_live")
+        report_code = clean_code(code, "report code")
+        kind = _choice(kind, REPORT_KINDS, "kind")
+        due = parse_date(due_on, "due_on")
+        starts = parse_date(period_starts_on, "period_starts_on") if period_starts_on else None
+        ends = parse_date(period_ends_on, "period_ends_on") if period_ends_on else None
+        if starts and ends and ends < starts:
+            raise ValidationError(
+                "period_ends_on cannot precede period_starts_on", code="bad_range"
+            )
+        if ends and due < ends:
+            raise ValidationError("due_on cannot precede the period end", code="bad_range")
         _check_unique(conn, "grant_reports", report_code, "report")
         cursor = conn.execute(
             "INSERT INTO grant_reports (code, award_id, kind, due_on, period_starts_on,"
@@ -2282,16 +2300,16 @@ def schedule_report(
 
 def submit_report(conn: sqlite3.Connection, actor: str, code: str, *, on: str) -> dict[str, Any]:
     """Submit a pending or returned report (late is recorded, not barred)."""
-    row = _by_code(conn, "grant_reports", code, "report", "report code")
-    report = _report_view(conn, int(row["id"]))
-    if report["status"] not in ("pending", "returned"):
-        raise StateError(
-            f"{report['code']} is {report['status']} and cannot be submitted",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
-    late_days = max((day - parse_date(str(report["due_on"]), "due_on")).days, 0)
     with mutate(conn):
+        row = _by_code(conn, "grant_reports", code, "report", "report code")
+        report = _report_view(conn, int(row["id"]))
+        if report["status"] not in ("pending", "returned"):
+            raise StateError(
+                f"{report['code']} is {report['status']} and cannot be submitted",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
+        late_days = max((day - parse_date(str(report["due_on"]), "due_on")).days, 0)
         conn.execute(
             "UPDATE grant_reports SET status = 'submitted', submitted_on = ?,"
             " submitted_by = ?, late_days = ?, decided_on = NULL,"
@@ -2321,20 +2339,20 @@ def decide_report(
     note: str = "",
 ) -> dict[str, Any]:
     """Accept or return a submitted report, never by its submitter."""
-    row = _by_code(conn, "grant_reports", code, "report", "report code")
-    report = _report_view(conn, int(row["id"]))
-    outcome = _choice(outcome, ("accepted", "returned"), "outcome")
-    if report["status"] != "submitted":
-        raise StateError(
-            f"{report['code']} is {report['status']}; only submitted reports are decided",
-            code="bad_transition",
-        )
-    if actor == report["submitted_by"]:
-        raise StateError("a report cannot be decided by its submitter", code="same_actor")
-    if outcome == "returned" and not note.strip():
-        raise ValidationError("returning a report needs a note", code="note_required")
-    day = _transition_day(report["submitted_on"], on)
     with mutate(conn):
+        row = _by_code(conn, "grant_reports", code, "report", "report code")
+        report = _report_view(conn, int(row["id"]))
+        outcome = _choice(outcome, ("accepted", "returned"), "outcome")
+        if report["status"] != "submitted":
+            raise StateError(
+                f"{report['code']} is {report['status']}; only submitted reports are decided",
+                code="bad_transition",
+            )
+        if actor == report["submitted_by"]:
+            raise StateError("a report cannot be decided by its submitter", code="same_actor")
+        if outcome == "returned" and not note.strip():
+            raise ValidationError("returning a report needs a note", code="note_required")
+        day = _transition_day(report["submitted_on"], on)
         conn.execute(
             "UPDATE grant_reports SET status = ?, decided_on = ?, decided_by = ?,"
             " decision_note = ? WHERE id = ?",
@@ -2414,48 +2432,51 @@ def request_variation(
     scope_note: str = "",
 ) -> dict[str, Any]:
     """Request a variation; only one may be pending per award."""
-    award = get_award(conn, award_code)
-    _require_live_award(award, "a variation")
-    kind = _choice(kind, VARIATION_KINDS, "kind")
-    day = parse_date(on, "on")
-    amount: int | None = None
-    ends: date | None = None
-    match_bp: int | None = None
-    if kind == "amount":
-        if new_amount_cents is None:
-            raise ValidationError(
-                "an amount variation needs new_amount_cents", code="bad_variation"
-            )
-        amount = bounded_cents(
-            new_amount_cents, "new_amount_cents", minimum=1, maximum=MAX_MONEY_CENTS
-        )
-        if amount == int(award["awarded_cents"]):
-            raise ValidationError("the amount is unchanged", code="bad_variation")
-    elif kind == "dates":
-        if new_ends_on is None:
-            raise ValidationError("a dates variation needs new_ends_on", code="bad_variation")
-        ends = parse_date(new_ends_on, "new_ends_on")
-        if ends.isoformat() <= award["ends_on"]:
-            raise ValidationError("new_ends_on must extend the award period", code="bad_variation")
-    elif kind == "match_rate":
-        if new_match_bp is None:
-            raise ValidationError("a match variation needs new_match_bp", code="bad_variation")
-        match_bp = bounded_int(new_match_bp, "new_match_bp", minimum=0, maximum=MAX_MATCH_BP)
-        if match_bp == int(award["match_bp"]):
-            raise ValidationError("the match rate is unchanged", code="bad_variation")
-    else:
-        if not scope_note.strip():
-            raise ValidationError("a scope variation needs a scope note", code="bad_variation")
-    pending = conn.execute(
-        "SELECT COUNT(*) AS n FROM grant_variations WHERE award_id = ?" " AND status = 'requested'",
-        (award["id"],),
-    ).fetchone()["n"]
-    if int(pending):
-        raise ConflictError(
-            f"{award['code']} already has a variation awaiting decision",
-            code="variation_pending",
-        )
     with mutate(conn):
+        award = get_award(conn, award_code)
+        _require_live_award(award, "a variation")
+        kind = _choice(kind, VARIATION_KINDS, "kind")
+        day = parse_date(on, "on")
+        amount: int | None = None
+        ends: date | None = None
+        match_bp: int | None = None
+        if kind == "amount":
+            if new_amount_cents is None:
+                raise ValidationError(
+                    "an amount variation needs new_amount_cents", code="bad_variation"
+                )
+            amount = bounded_cents(
+                new_amount_cents, "new_amount_cents", minimum=1, maximum=MAX_MONEY_CENTS
+            )
+            if amount == int(award["awarded_cents"]):
+                raise ValidationError("the amount is unchanged", code="bad_variation")
+        elif kind == "dates":
+            if new_ends_on is None:
+                raise ValidationError("a dates variation needs new_ends_on", code="bad_variation")
+            ends = parse_date(new_ends_on, "new_ends_on")
+            if ends.isoformat() <= award["ends_on"]:
+                raise ValidationError(
+                    "new_ends_on must extend the award period", code="bad_variation"
+                )
+        elif kind == "match_rate":
+            if new_match_bp is None:
+                raise ValidationError("a match variation needs new_match_bp", code="bad_variation")
+            match_bp = bounded_int(new_match_bp, "new_match_bp", minimum=0, maximum=MAX_MATCH_BP)
+            if match_bp == int(award["match_bp"]):
+                raise ValidationError("the match rate is unchanged", code="bad_variation")
+        else:
+            if not scope_note.strip():
+                raise ValidationError("a scope variation needs a scope note", code="bad_variation")
+        pending = conn.execute(
+            "SELECT COUNT(*) AS n FROM grant_variations WHERE award_id = ?"
+            " AND status = 'requested'",
+            (award["id"],),
+        ).fetchone()["n"]
+        if int(pending):
+            raise ConflictError(
+                f"{award['code']} already has a variation awaiting decision",
+                code="variation_pending",
+            )
         cursor = conn.execute(
             "INSERT INTO grant_variations (award_id, kind, requested_on, requested_by,"
             " reason, old_amount_cents, new_amount_cents, old_ends_on, new_ends_on,"
@@ -2504,20 +2525,20 @@ def decide_variation(
     difference, and may not fall to zero or below); the match
     requirement is recomputed from the new amount or rate.
     """
-    variation = _variation_view(conn, variation_id)
-    outcome = _choice(outcome, ("approved", "rejected"), "outcome")
-    if variation["status"] != "requested":
-        raise StateError(
-            f"variation #{variation_id} is already {variation['status']}",
-            code="bad_transition",
-        )
-    if actor == variation["requested_by"]:
-        raise StateError("a variation cannot be decided by its requester", code="same_actor")
-    if outcome == "rejected" and not note.strip():
-        raise ValidationError("rejecting a variation needs a note", code="note_required")
-    day = _transition_day(variation["requested_on"], on)
-    award = _award_view(conn, int(variation["award_id"]))
     with mutate(conn):
+        variation = _variation_view(conn, variation_id)
+        outcome = _choice(outcome, ("approved", "rejected"), "outcome")
+        if variation["status"] != "requested":
+            raise StateError(
+                f"variation #{variation_id} is already {variation['status']}",
+                code="bad_transition",
+            )
+        if actor == variation["requested_by"]:
+            raise StateError("a variation cannot be decided by its requester", code="same_actor")
+        if outcome == "rejected" and not note.strip():
+            raise ValidationError("rejecting a variation needs a note", code="note_required")
+        day = _transition_day(variation["requested_on"], on)
+        award = _award_view(conn, int(variation["award_id"]))
         if outcome == "approved":
             if variation["kind"] == "amount":
                 new_amount = int(variation["new_amount_cents"])
@@ -2667,26 +2688,26 @@ def demand_clawback(
     Total clawback across an award never exceeds money paid; a demand
     suspends an active award until it is settled.
     """
-    award = get_award(conn, award_code)
-    if award["status"] in ("offered", "declined", "closed"):
-        raise StateError(
-            f"{award['code']} is {award['status']}; clawback needs paid money",
-            code="bad_transition",
-        )
-    clawback_code = clean_code(code, "clawback code")
-    reason = _choice(reason, CLAWBACK_REASONS, "reason")
-    amount = bounded_cents(amount_cents, "amount_cents", minimum=1, maximum=MAX_MONEY_CENTS)
-    headroom = int(award["paid_cents"]) - int(award["clawback_demanded_cents"])
-    if amount > headroom:
-        raise ValidationError(
-            f"clawback exceeds paid money not already demanded ({headroom} cents)",
-            code="clawback_exceeds_paid",
-        )
-    demanded = parse_date(demanded_on, "demanded_on")
-    due = parse_date(due_on, "due_on")
-    if due < demanded:
-        raise ValidationError("due_on cannot precede demanded_on", code="bad_range")
     with mutate(conn):
+        award = get_award(conn, award_code)
+        if award["status"] in ("offered", "declined", "closed"):
+            raise StateError(
+                f"{award['code']} is {award['status']}; clawback needs paid money",
+                code="bad_transition",
+            )
+        clawback_code = clean_code(code, "clawback code")
+        reason = _choice(reason, CLAWBACK_REASONS, "reason")
+        amount = bounded_cents(amount_cents, "amount_cents", minimum=1, maximum=MAX_MONEY_CENTS)
+        headroom = int(award["paid_cents"]) - int(award["clawback_demanded_cents"])
+        if amount > headroom:
+            raise ValidationError(
+                f"clawback exceeds paid money not already demanded ({headroom} cents)",
+                code="clawback_exceeds_paid",
+            )
+        demanded = parse_date(demanded_on, "demanded_on")
+        due = parse_date(due_on, "due_on")
+        if due < demanded:
+            raise ValidationError("due_on cannot precede demanded_on", code="bad_range")
         _check_unique(conn, "grant_clawbacks", clawback_code, "clawback")
         cursor = conn.execute(
             "INSERT INTO grant_clawbacks (code, award_id, amount_cents, reason, demanded_on,"
@@ -2735,19 +2756,19 @@ def repay_clawback(
     reference: str = "",
 ) -> dict[str, Any]:
     """Repay part or all of a clawback demand, never beyond it."""
-    row = _by_code(conn, "grant_clawbacks", code, "clawback", "clawback code")
-    clawback = _clawback_view(conn, int(row["id"]))
-    if clawback["status"] not in ("demanded", "part_paid"):
-        raise StateError(
-            f"{clawback['code']} is {clawback['status']} and cannot be repaid",
-            code="bad_transition",
-        )
-    amount = bounded_cents(amount_cents, "amount_cents", minimum=1, maximum=MAX_MONEY_CENTS)
-    if amount > int(clawback["outstanding_cents"]):
-        raise ValidationError("repayment exceeds the outstanding clawback", code="overpayment")
-    day = _transition_day(clawback["demanded_on"], paid_on, "paid_on")
-    settled = amount == int(clawback["outstanding_cents"])
     with mutate(conn):
+        row = _by_code(conn, "grant_clawbacks", code, "clawback", "clawback code")
+        clawback = _clawback_view(conn, int(row["id"]))
+        if clawback["status"] not in ("demanded", "part_paid"):
+            raise StateError(
+                f"{clawback['code']} is {clawback['status']} and cannot be repaid",
+                code="bad_transition",
+            )
+        amount = bounded_cents(amount_cents, "amount_cents", minimum=1, maximum=MAX_MONEY_CENTS)
+        if amount > int(clawback["outstanding_cents"]):
+            raise ValidationError("repayment exceeds the outstanding clawback", code="overpayment")
+        day = _transition_day(clawback["demanded_on"], paid_on, "paid_on")
+        settled = amount == int(clawback["outstanding_cents"])
         conn.execute(
             "INSERT INTO grant_clawback_payments (clawback_id, amount_cents, paid_on,"
             " reference, recorded_by) VALUES (?, ?, ?, ?, ?)",
@@ -2788,15 +2809,15 @@ def settle_clawback(
     note: str,
 ) -> dict[str, Any]:
     """Waive or write off the outstanding balance of a clawback."""
-    row = _by_code(conn, "grant_clawbacks", code, "clawback", "clawback code")
-    clawback = _clawback_view(conn, int(row["id"]))
-    outcome = _choice(outcome, ("waived", "written_off"), "outcome")
-    if clawback["status"] not in ("demanded", "part_paid"):
-        raise StateError(
-            f"{clawback['code']} is already {clawback['status']}", code="bad_transition"
-        )
-    day = _transition_day(clawback["demanded_on"], on)
     with mutate(conn):
+        row = _by_code(conn, "grant_clawbacks", code, "clawback", "clawback code")
+        clawback = _clawback_view(conn, int(row["id"]))
+        outcome = _choice(outcome, ("waived", "written_off"), "outcome")
+        if clawback["status"] not in ("demanded", "part_paid"):
+            raise StateError(
+                f"{clawback['code']} is already {clawback['status']}", code="bad_transition"
+            )
+        day = _transition_day(clawback["demanded_on"], on)
         conn.execute(
             "UPDATE grant_clawbacks SET status = ?, settled_on = ?, decision_note = ?"
             " WHERE id = ?",
@@ -2849,39 +2870,44 @@ def close_award(
     scheduled), no tranche or report outstanding, clawback settled,
     and unspent paid money covered by clawback repaid or waived.
     """
-    award = get_award(conn, code)
-    if award["status"] not in ("completed", "terminated"):
-        raise StateError(
-            f"{award['code']} is {award['status']}; only completed or terminated" " awards close",
-            code="bad_transition",
-        )
-    day = _transition_day(award["status_on"] or award["awarded_on"], on)
-    reasons: list[str] = []
-    if int(award["scheduled_cents"]) or int(award["claimed_cents"]) or int(award["withheld_cents"]):
-        reasons.append("tranches are still outstanding")
-    if int(award["reports_outstanding"]):
-        reasons.append("reports are still outstanding")
-    final_scheduled = conn.execute(
-        "SELECT COUNT(*) AS n FROM grant_reports WHERE award_id = ? AND kind = 'final'",
-        (award["id"],),
-    ).fetchone()["n"]
-    if int(final_scheduled) and not award["final_report_accepted"]:
-        reasons.append("the final report is not accepted")
-    if award["status"] == "completed" and not award["final_report_accepted"]:
-        reasons.append("a completed award needs an accepted final report")
-    if int(award["clawback_outstanding_cents"]):
-        reasons.append("clawback is still outstanding")
-    unspent = int(award["unspent_paid_cents"])
-    # Cover is everything demanded that is no longer outstanding:
-    # repaid instalments plus waived or written-off balances.
-    covered = int(award["clawback_demanded_cents"]) - int(award["clawback_outstanding_cents"])
-    if unspent > covered:
-        reasons.append(f"unspent paid money ({unspent} cents) is not covered by clawback")
-    if reasons:
-        raise StateError(
-            f"{award['code']} cannot close: {'; '.join(reasons)}", code="closure_blocked"
-        )
     with mutate(conn):
+        award = get_award(conn, code)
+        if award["status"] not in ("completed", "terminated"):
+            raise StateError(
+                f"{award['code']} is {award['status']}; only completed or terminated"
+                " awards close",
+                code="bad_transition",
+            )
+        day = _transition_day(award["status_on"] or award["awarded_on"], on)
+        reasons: list[str] = []
+        if (
+            int(award["scheduled_cents"])
+            or int(award["claimed_cents"])
+            or int(award["withheld_cents"])
+        ):
+            reasons.append("tranches are still outstanding")
+        if int(award["reports_outstanding"]):
+            reasons.append("reports are still outstanding")
+        final_scheduled = conn.execute(
+            "SELECT COUNT(*) AS n FROM grant_reports WHERE award_id = ? AND kind = 'final'",
+            (award["id"],),
+        ).fetchone()["n"]
+        if int(final_scheduled) and not award["final_report_accepted"]:
+            reasons.append("the final report is not accepted")
+        if award["status"] == "completed" and not award["final_report_accepted"]:
+            reasons.append("a completed award needs an accepted final report")
+        if int(award["clawback_outstanding_cents"]):
+            reasons.append("clawback is still outstanding")
+        unspent = int(award["unspent_paid_cents"])
+        # Cover is everything demanded that is no longer outstanding:
+        # repaid instalments plus waived or written-off balances.
+        covered = int(award["clawback_demanded_cents"]) - int(award["clawback_outstanding_cents"])
+        if unspent > covered:
+            reasons.append(f"unspent paid money ({unspent} cents) is not covered by clawback")
+        if reasons:
+            raise StateError(
+                f"{award['code']} cannot close: {'; '.join(reasons)}", code="closure_blocked"
+            )
         conn.execute(
             "UPDATE grant_awards SET status = 'closed', closed_on = ?, status_on = ?,"
             " status_note = ? WHERE id = ?",

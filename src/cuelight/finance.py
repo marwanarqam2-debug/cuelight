@@ -152,8 +152,8 @@ def add_budget(
     """Open a draft budget for a production."""
     budget_code = clean_code(code, "budget code")
     bounded_int(contingency_bp, "contingency_bp", minimum=0, maximum=10_000)
-    production = productions.get_production(conn, production_code)
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
         if conn.execute("SELECT id FROM budgets WHERE code = ?", (budget_code,)).fetchone():
             raise ConflictError(f"budget {budget_code} already exists", code="budget_exists")
         cursor = conn.execute(
@@ -208,19 +208,21 @@ def update_budget(
     contingency_bp: int | None = None,
 ) -> dict[str, Any]:
     """Rename a budget or (in draft only) change its contingency."""
-    budget = get_budget(conn, code)
-    if budget["status"] in ("locked", "closed"):
-        raise StateError(f"budget {budget['code']} is {budget['status']}", code="budget_locked")
-    if contingency_bp is not None:
-        bounded_int(contingency_bp, "contingency_bp", minimum=0, maximum=10_000)
-        if budget["status"] != "draft":
-            raise StateError(
-                "contingency is frozen once the budget is approved",
-                code="budget_approved",
-            )
-    new_name = str(budget["name"]) if name is None else clean_text(name, "name", max_length=160)
-    new_contingency = int(budget["contingency_bp"]) if contingency_bp is None else contingency_bp
     with mutate(conn):
+        budget = get_budget(conn, code)
+        if budget["status"] in ("locked", "closed"):
+            raise StateError(f"budget {budget['code']} is {budget['status']}", code="budget_locked")
+        if contingency_bp is not None:
+            bounded_int(contingency_bp, "contingency_bp", minimum=0, maximum=10_000)
+            if budget["status"] != "draft":
+                raise StateError(
+                    "contingency is frozen once the budget is approved",
+                    code="budget_approved",
+                )
+        new_name = str(budget["name"]) if name is None else clean_text(name, "name", max_length=160)
+        new_contingency = (
+            int(budget["contingency_bp"]) if contingency_bp is None else contingency_bp
+        )
         conn.execute(
             "UPDATE budgets SET name = ?, contingency_bp = ? WHERE id = ?",
             (new_name, new_contingency, budget["id"]),
@@ -245,21 +247,21 @@ def set_budget_status(
     approval planned amounts freeze, after locking everything does.
     """
     _choice(status, BUDGET_STATUSES, "status")
-    budget = get_budget(conn, code)
-    allowed = BUDGET_TRANSITIONS[str(budget["status"])]
-    if status not in allowed:
-        raise StateError(
-            f"budget {budget['code']} cannot move from {budget['status']} to {status}",
-            code="budget_transition",
-        )
-    if status == "approved" and (
-        int(budget["line_count"]) == 0 or int(budget["planned_cents"]) == 0
-    ):
-        raise StateError(
-            "approving needs at least one line with planned money",
-            code="budget_empty",
-        )
     with mutate(conn):
+        budget = get_budget(conn, code)
+        allowed = BUDGET_TRANSITIONS[str(budget["status"])]
+        if status not in allowed:
+            raise StateError(
+                f"budget {budget['code']} cannot move from {budget['status']} to {status}",
+                code="budget_transition",
+            )
+        if status == "approved" and (
+            int(budget["line_count"]) == 0 or int(budget["planned_cents"]) == 0
+        ):
+            raise StateError(
+                "approving needs at least one line with planned money",
+                code="budget_empty",
+            )
         conn.execute("UPDATE budgets SET status = ? WHERE id = ?", (status, budget["id"]))
         audit.record(
             conn,
@@ -291,14 +293,14 @@ def add_budget_line(
         ("actual", actual_cents),
     ):
         bounded_int(value, field, minimum=0, maximum=1_000_000_000)
-    budget = get_budget(conn, budget_code)
-    if budget["status"] != "draft":
-        raise StateError(
-            f"budget {budget['code']} is {budget['status']};"
-            " lines are added while it is a draft",
-            code="budget_not_draft",
-        )
     with mutate(conn):
+        budget = get_budget(conn, budget_code)
+        if budget["status"] != "draft":
+            raise StateError(
+                f"budget {budget['code']} is {budget['status']};"
+                " lines are added while it is a draft",
+                code="budget_not_draft",
+            )
         cursor = conn.execute(
             "INSERT INTO budget_lines (budget_id, category, description,"
             " planned_cents, committed_cents, actual_cents)"
@@ -354,37 +356,37 @@ def update_budget_line(
     Draft: anything moves. Approved: planned is frozen, committed and
     actual may move. Locked/closed: nothing moves.
     """
-    line = _budget_line_view(conn, line_id)
-    status = str(line["budget_status"])
-    if status in ("locked", "closed"):
-        raise StateError(
-            f"budget {line['budget_code']} is {status}; its lines are frozen",
-            code="budget_locked",
-        )
-    if (
-        status == "approved"
-        and planned_cents is not None
-        and planned_cents != int(line["planned_cents"])
-    ):
-        raise StateError(
-            "planned amounts are frozen once the budget is approved",
-            code="budget_approved",
-        )
-    values: dict[str, int] = {}
-    for field, value in (
-        ("planned_cents", planned_cents),
-        ("committed_cents", committed_cents),
-        ("actual_cents", actual_cents),
-    ):
-        chosen = int(line[field]) if value is None else value
-        bounded_int(chosen, field, minimum=0, maximum=1_000_000_000)
-        values[field] = chosen
-    new_description = (
-        str(line["description"])
-        if description is None
-        else clean_text(description, "description", max_length=300, allow_empty=True)
-    )
     with mutate(conn):
+        line = _budget_line_view(conn, line_id)
+        status = str(line["budget_status"])
+        if status in ("locked", "closed"):
+            raise StateError(
+                f"budget {line['budget_code']} is {status}; its lines are frozen",
+                code="budget_locked",
+            )
+        if (
+            status == "approved"
+            and planned_cents is not None
+            and planned_cents != int(line["planned_cents"])
+        ):
+            raise StateError(
+                "planned amounts are frozen once the budget is approved",
+                code="budget_approved",
+            )
+        values: dict[str, int] = {}
+        for field, value in (
+            ("planned_cents", planned_cents),
+            ("committed_cents", committed_cents),
+            ("actual_cents", actual_cents),
+        ):
+            chosen = int(line[field]) if value is None else value
+            bounded_int(chosen, field, minimum=0, maximum=1_000_000_000)
+            values[field] = chosen
+        new_description = (
+            str(line["description"])
+            if description is None
+            else clean_text(description, "description", max_length=300, allow_empty=True)
+        )
         conn.execute(
             "UPDATE budget_lines SET planned_cents = ?, committed_cents = ?,"
             " actual_cents = ?, description = ? WHERE id = ?",
@@ -541,24 +543,25 @@ def add_invoice(
     email = clean_email(payee_email) if payee_email else ""
     budget: dict[str, Any] | None = None
     production_id: int | None = None
-    if budget_code is not None:
-        budget = get_budget(conn, budget_code)
-        if budget["status"] in ("locked", "closed"):
-            raise StateError(
-                f"budget {budget['code']} is {budget['status']};" " it takes no new invoices",
-                code="budget_locked",
-            )
-        production_id = int(budget["production_id"])
-    if production_code is not None:
-        production = productions.get_production(conn, production_code)
-        if production_id is not None and production_id != int(production["id"]):
-            raise ConflictError(
-                f"budget {budget_code} belongs to {budget['production_code'] if budget else ''},"
-                f" not {production['code']}",
-                code="invoice_production_mismatch",
-            )
-        production_id = int(production["id"])
     with mutate(conn):
+        if budget_code is not None:
+            budget = get_budget(conn, budget_code)
+            if budget["status"] in ("locked", "closed"):
+                raise StateError(
+                    f"budget {budget['code']} is {budget['status']};" " it takes no new invoices",
+                    code="budget_locked",
+                )
+            production_id = int(budget["production_id"])
+        if production_code is not None:
+            production = productions.get_production(conn, production_code)
+            if production_id is not None and production_id != int(production["id"]):
+                raise ConflictError(
+                    f"budget {budget_code} belongs to"
+                    f" {budget['production_code'] if budget else ''},"
+                    f" not {production['code']}",
+                    code="invoice_production_mismatch",
+                )
+            production_id = int(production["id"])
         if conn.execute("SELECT id FROM invoices WHERE code = ?", (invoice_code,)).fetchone():
             raise ConflictError(f"invoice {invoice_code} already exists", code="invoice_exists")
         cursor = conn.execute(
@@ -599,23 +602,23 @@ def add_invoice_line(
     """Add a quantity x unit-price line to a draft invoice."""
     bounded_int(quantity, "quantity", minimum=1, maximum=100_000)
     bounded_int(unit_cents, "unit_price", minimum=0, maximum=1_000_000_000)
-    invoice = get_invoice(conn, invoice_code)
-    if invoice["status"] != "draft":
-        raise StateError(
-            f"invoice {invoice['code']} is {invoice['status']};"
-            " lines are added while it is a draft",
-            code="invoice_not_draft",
-        )
-    if budget_line_id is not None:
-        line = _budget_line_view(conn, budget_line_id)
-        if invoice["budget_id"] is None or int(line["budget_id"]) != int(invoice["budget_id"]):
-            raise ConflictError(
-                f"budget line {budget_line_id} does not belong to invoice"
-                f" {invoice['code']}'s budget",
-                code="invoice_budget_line_mismatch",
-            )
-    amount = quantity * unit_cents
     with mutate(conn):
+        invoice = get_invoice(conn, invoice_code)
+        if invoice["status"] != "draft":
+            raise StateError(
+                f"invoice {invoice['code']} is {invoice['status']};"
+                " lines are added while it is a draft",
+                code="invoice_not_draft",
+            )
+        if budget_line_id is not None:
+            line = _budget_line_view(conn, budget_line_id)
+            if invoice["budget_id"] is None or int(line["budget_id"]) != int(invoice["budget_id"]):
+                raise ConflictError(
+                    f"budget line {budget_line_id} does not belong to invoice"
+                    f" {invoice['code']}'s budget",
+                    code="invoice_budget_line_mismatch",
+                )
+        amount = quantity * unit_cents
         cursor = conn.execute(
             "INSERT INTO invoice_lines (invoice_id, budget_line_id, description,"
             " quantity, unit_cents, amount_cents) VALUES (?, ?, ?, ?, ?, ?)",
@@ -659,28 +662,28 @@ def issue_invoice(
     due = parse_date(due_on, "due_on") if due_on else issued + timedelta(days=DEFAULT_TERMS_DAYS)
     if due < issued:
         raise ValidationError("due_on is before issued_on", code="bad_date_range")
-    invoice = get_invoice(conn, code)
-    if invoice["status"] != "draft":
-        raise StateError(
-            f"invoice {invoice['code']} is {invoice['status']}; only a draft issues",
-            code="invoice_state",
-        )
-    if int(invoice["line_count"]) == 0:
-        raise StateError(f"invoice {invoice['code']} has no lines", code="invoice_empty")
-    if int(invoice["total_cents"]) <= 0:
-        raise StateError(
-            f"invoice {invoice['code']} totals zero; nothing to issue",
-            code="invoice_zero_total",
-        )
-    if invoice["budget_id"] is not None:
-        budget = _budget_view(conn, int(invoice["budget_id"]))
-        if budget["status"] in ("locked", "closed"):
-            raise StateError(
-                f"budget {budget['code']} is {budget['status']};"
-                " actuals can no longer post to it",
-                code="budget_locked",
-            )
     with mutate(conn):
+        invoice = get_invoice(conn, code)
+        if invoice["status"] != "draft":
+            raise StateError(
+                f"invoice {invoice['code']} is {invoice['status']}; only a draft issues",
+                code="invoice_state",
+            )
+        if int(invoice["line_count"]) == 0:
+            raise StateError(f"invoice {invoice['code']} has no lines", code="invoice_empty")
+        if int(invoice["total_cents"]) <= 0:
+            raise StateError(
+                f"invoice {invoice['code']} totals zero; nothing to issue",
+                code="invoice_zero_total",
+            )
+        if invoice["budget_id"] is not None:
+            budget = _budget_view(conn, int(invoice["budget_id"]))
+            if budget["status"] in ("locked", "closed"):
+                raise StateError(
+                    f"budget {budget['code']} is {budget['status']};"
+                    " actuals can no longer post to it",
+                    code="budget_locked",
+                )
         for line in invoice["lines"]:
             if line["budget_line_id"] is not None and not int(line["actual_posted"]):
                 conn.execute(
@@ -725,28 +728,28 @@ def pay_invoice(
     _choice(method, PAYMENT_METHODS, "method")
     bounded_int(amount_cents, "amount", minimum=1, maximum=1_000_000_000)
     paid = parse_date(paid_on, "paid_on")
-    invoice = get_invoice(conn, code)
-    if invoice["status"] not in ("issued", "partially_paid", "overdue"):
-        raise StateError(
-            f"invoice {invoice['code']} is {invoice['status']}; it cannot take a payment",
-            code="invoice_state",
-        )
-    if invoice["issued_on"] and paid < parse_date(str(invoice["issued_on"])):
-        raise ValidationError("paid_on precedes the issue date", code="bad_date_range")
-    balance = int(invoice["balance_cents"])
-    if amount_cents > balance:
-        raise ConflictError(
-            f"payment exceeds the outstanding balance of {balance} cents",
-            code="invoice_overpayment",
-        )
-    new_paid = int(invoice["paid_cents"]) + amount_cents
-    if new_paid == int(invoice["total_cents"]):
-        new_status = "paid"
-    elif invoice["status"] == "overdue":
-        new_status = "overdue"
-    else:
-        new_status = "partially_paid"
     with mutate(conn):
+        invoice = get_invoice(conn, code)
+        if invoice["status"] not in ("issued", "partially_paid", "overdue"):
+            raise StateError(
+                f"invoice {invoice['code']} is {invoice['status']}; it cannot take a payment",
+                code="invoice_state",
+            )
+        if invoice["issued_on"] and paid < parse_date(str(invoice["issued_on"])):
+            raise ValidationError("paid_on precedes the issue date", code="bad_date_range")
+        balance = int(invoice["balance_cents"])
+        if amount_cents > balance:
+            raise ConflictError(
+                f"payment exceeds the outstanding balance of {balance} cents",
+                code="invoice_overpayment",
+            )
+        new_paid = int(invoice["paid_cents"]) + amount_cents
+        if new_paid == int(invoice["total_cents"]):
+            new_status = "paid"
+        elif invoice["status"] == "overdue":
+            new_status = "overdue"
+        else:
+            new_status = "partially_paid"
         cursor = conn.execute(
             "INSERT INTO invoice_payments (invoice_id, paid_on, amount_cents,"
             " method, reference) VALUES (?, ?, ?, ?, ?)",
@@ -776,15 +779,17 @@ def pay_invoice(
 
 def void_invoice(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Void an invoice before any payment, reversing budget actuals."""
-    invoice = get_invoice(conn, code)
-    if invoice["status"] in ("paid", "void"):
-        raise StateError(f"invoice {invoice['code']} is {invoice['status']}", code="invoice_state")
-    if int(invoice["paid_cents"]) > 0:
-        raise StateError(
-            f"invoice {invoice['code']} has payments; it cannot be voided",
-            code="invoice_has_payments",
-        )
     with mutate(conn):
+        invoice = get_invoice(conn, code)
+        if invoice["status"] in ("paid", "void"):
+            raise StateError(
+                f"invoice {invoice['code']} is {invoice['status']}", code="invoice_state"
+            )
+        if int(invoice["paid_cents"]) > 0:
+            raise StateError(
+                f"invoice {invoice['code']} has payments; it cannot be voided",
+                code="invoice_has_payments",
+            )
         for line in invoice["lines"]:
             if line["budget_line_id"] is not None and int(line["actual_posted"]):
                 conn.execute(
@@ -830,13 +835,13 @@ def list_invoices(
 def mark_overdue(conn: sqlite3.Connection, actor: str, *, as_of: str) -> list[dict[str, Any]]:
     """Sweep issued/partly-paid invoices past due into ``overdue``."""
     today = parse_date(as_of, "as_of")
-    rows = conn.execute(
-        "SELECT id, code FROM invoices"
-        " WHERE status IN ('issued', 'partially_paid')"
-        " AND due_on IS NOT NULL AND due_on < ? ORDER BY due_on, code",
-        (today.isoformat(),),
-    ).fetchall()
     with mutate(conn):
+        rows = conn.execute(
+            "SELECT id, code FROM invoices"
+            " WHERE status IN ('issued', 'partially_paid')"
+            " AND due_on IS NOT NULL AND due_on < ? ORDER BY due_on, code",
+            (today.isoformat(),),
+        ).fetchall()
         for row in rows:
             conn.execute("UPDATE invoices SET status = 'overdue' WHERE id = ?", (row["id"],))
             audit.record(
