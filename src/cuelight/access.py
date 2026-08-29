@@ -176,25 +176,25 @@ def add_provision(
         )
     if start_offset_minutes is not None:
         bounded_int(start_offset_minutes, "start_offset_minutes", minimum=0, maximum=720)
-    performance = boxoffice.get_performance(conn, performance_id)
-    if performance["status"] in ("cancelled", "postponed", "performed"):
-        raise StateError(
-            f"performance #{performance_id} is {performance['status']};"
-            " access provision is closed for it",
-            code="performance_not_open",
-        )
-    curtain = parse_datetime(str(performance["starts_at"]))
-    deadline = None
-    if booking_deadline is not None:
-        deadline_moment = parse_datetime(booking_deadline, "booking_deadline")
-        if deadline_moment >= curtain:
-            raise ValidationError(
-                f"booking deadline {booking_deadline} must be before curtain"
-                f" {performance['starts_at']}",
-                code="deadline_after_curtain",
-            )
-        deadline = format_datetime(deadline_moment)
     with mutate(conn):
+        performance = boxoffice.get_performance(conn, performance_id)
+        if performance["status"] in ("cancelled", "postponed", "performed"):
+            raise StateError(
+                f"performance #{performance_id} is {performance['status']};"
+                " access provision is closed for it",
+                code="performance_not_open",
+            )
+        curtain = parse_datetime(str(performance["starts_at"]))
+        deadline = None
+        if booking_deadline is not None:
+            deadline_moment = parse_datetime(booking_deadline, "booking_deadline")
+            if deadline_moment >= curtain:
+                raise ValidationError(
+                    f"booking deadline {booking_deadline} must be before curtain"
+                    f" {performance['starts_at']}",
+                    code="deadline_after_curtain",
+                )
+            deadline = format_datetime(deadline_moment)
         clash = conn.execute(
             "SELECT id FROM access_provisions WHERE performance_id = ?"
             " AND kind = ? AND status != 'cancelled'",
@@ -274,14 +274,14 @@ def set_provision_status(
     equipment allocations are released back to their pools.
     """
     _choice(status, PROVISION_STATUSES, "status")
-    provision = _provision_view(conn, provision_id)
-    current = str(provision["status"])
-    if status not in PROVISION_TRANSITIONS[current]:
-        raise StateError(
-            f"provision #{provision_id} is {current}; it cannot become {status}",
-            code="provision_state",
-        )
     with mutate(conn):
+        provision = _provision_view(conn, provision_id)
+        current = str(provision["status"])
+        if status not in PROVISION_TRANSITIONS[current]:
+            raise StateError(
+                f"provision #{provision_id} is {current}; it cannot become {status}",
+                code="provision_state",
+            )
         conn.execute(
             "UPDATE access_provisions SET status = ? WHERE id = ?",
             (status, provision_id),
@@ -364,22 +364,22 @@ def add_request(
     bounded_int(seats_requested, "seats_requested", minimum=1, maximum=10_000)
     party = party_size if party_size is not None else seats_requested
     bounded_int(party, "party_size", minimum=1, maximum=10_000)
-    provision = _provision_view(conn, provision_id)
-    if provision["status"] not in ("planned", "confirmed"):
-        raise StateError(
-            f"provision #{provision_id} is {provision['status']};" " it is not taking requests",
-            code="provision_state",
-        )
-    if requested_at is not None and provision["booking_deadline"]:
-        moment = parse_datetime(requested_at, "requested_at")
-        if moment > parse_datetime(str(provision["booking_deadline"])):
-            raise ConflictError(
-                f"booking for provision #{provision_id} closed at"
-                f" {provision['booking_deadline']}",
-                code="booking_closed",
-            )
-    email = clean_email(patron_email) if patron_email.strip() else ""
     with mutate(conn):
+        provision = _provision_view(conn, provision_id)
+        if provision["status"] not in ("planned", "confirmed"):
+            raise StateError(
+                f"provision #{provision_id} is {provision['status']};" " it is not taking requests",
+                code="provision_state",
+            )
+        if requested_at is not None and provision["booking_deadline"]:
+            moment = parse_datetime(requested_at, "requested_at")
+            if moment > parse_datetime(str(provision["booking_deadline"])):
+                raise ConflictError(
+                    f"booking for provision #{provision_id} closed at"
+                    f" {provision['booking_deadline']}",
+                    code="booking_closed",
+                )
+        email = clean_email(patron_email) if patron_email.strip() else ""
         cursor = conn.execute(
             "INSERT INTO access_requests (provision_id, patron_name, patron_email,"
             " party_size, seats_requested, notes) VALUES (?, ?, ?, ?, ?, ?)",
@@ -435,19 +435,19 @@ def approve_request(conn: sqlite3.Connection, actor: str, request_id: int) -> di
     waitlisted request re-checks capacity, so staff can retry after
     seats free up outside the automatic promotion path.
     """
-    request = _request_view(conn, request_id)
-    if request["status"] not in ("requested", "waitlisted"):
-        raise StateError(
-            f"request #{request_id} is {request['status']}; it cannot be approved",
-            code="request_state",
-        )
-    if request["provision_status"] not in ("planned", "confirmed"):
-        raise StateError(
-            f"provision #{request['provision_id']} is"
-            f" {request['provision_status']}; requests cannot be approved",
-            code="provision_state",
-        )
     with mutate(conn):
+        request = _request_view(conn, request_id)
+        if request["status"] not in ("requested", "waitlisted"):
+            raise StateError(
+                f"request #{request_id} is {request['status']}; it cannot be approved",
+                code="request_state",
+            )
+        if request["provision_status"] not in ("planned", "confirmed"):
+            raise StateError(
+                f"provision #{request['provision_id']} is"
+                f" {request['provision_status']}; requests cannot be approved",
+                code="provision_state",
+            )
         provision = _provision_view(conn, int(request["provision_id"]))
         fits = int(request["seats_requested"]) <= int(provision["seats_remaining"])
         target = "approved" if fits else "waitlisted"
@@ -496,14 +496,14 @@ def _promote_waitlist(conn: sqlite3.Connection, actor: str, provision_id: int) -
 
 def cancel_request(conn: sqlite3.Connection, actor: str, request_id: int) -> dict[str, Any]:
     """Cancel a request; freed approved seats promote the waitlist."""
-    request = _request_view(conn, request_id)
-    if request["status"] not in ("requested", "approved", "waitlisted"):
-        raise StateError(
-            f"request #{request_id} is {request['status']}; it cannot be cancelled",
-            code="request_state",
-        )
-    was_approved = request["status"] == "approved"
     with mutate(conn):
+        request = _request_view(conn, request_id)
+        if request["status"] not in ("requested", "approved", "waitlisted"):
+            raise StateError(
+                f"request #{request_id} is {request['status']}; it cannot be cancelled",
+                code="request_state",
+            )
+        was_approved = request["status"] == "approved"
         conn.execute(
             "UPDATE access_requests SET status = 'cancelled' WHERE id = ?",
             (request_id,),
@@ -524,14 +524,14 @@ def decline_request(
     clean_reason = clean_text(reason, "reason", max_length=500, allow_empty=True)
     if not clean_reason:
         raise ValidationError("declining a request requires a reason", code="note_required")
-    request = _request_view(conn, request_id)
-    if request["status"] not in ("requested", "waitlisted"):
-        raise StateError(
-            f"request #{request_id} is {request['status']}; it cannot be declined"
-            " (cancel an approved request instead)",
-            code="request_state",
-        )
     with mutate(conn):
+        request = _request_view(conn, request_id)
+        if request["status"] not in ("requested", "waitlisted"):
+            raise StateError(
+                f"request #{request_id} is {request['status']}; it cannot be declined"
+                " (cancel an approved request instead)",
+                code="request_state",
+            )
         conn.execute(
             "UPDATE access_requests SET status = 'declined', decline_reason = ?" " WHERE id = ?",
             (clean_reason, request_id),
@@ -549,20 +549,20 @@ def decline_request(
 
 def fulfil_request(conn: sqlite3.Connection, actor: str, request_id: int) -> dict[str, Any]:
     """Mark an approved request fulfilled on the day."""
-    request = _request_view(conn, request_id)
-    if request["status"] != "approved":
-        raise StateError(
-            f"request #{request_id} is {request['status']};"
-            " only an approved request can be fulfilled",
-            code="request_state",
-        )
-    if request["provision_status"] not in ("confirmed", "delivered"):
-        raise StateError(
-            f"provision #{request['provision_id']} is"
-            f" {request['provision_status']}; confirm it before fulfilling",
-            code="provision_state",
-        )
     with mutate(conn):
+        request = _request_view(conn, request_id)
+        if request["status"] != "approved":
+            raise StateError(
+                f"request #{request_id} is {request['status']};"
+                " only an approved request can be fulfilled",
+                code="request_state",
+            )
+        if request["provision_status"] not in ("confirmed", "delivered"):
+            raise StateError(
+                f"provision #{request['provision_id']} is"
+                f" {request['provision_status']}; confirm it before fulfilling",
+                code="provision_state",
+            )
         conn.execute(
             "UPDATE access_requests SET status = 'fulfilled' WHERE id = ?",
             (request_id,),
@@ -655,8 +655,8 @@ def set_pool(
     """
     _choice(kind, EQUIPMENT_KINDS, "kind")
     bounded_int(total_count, "total_count", minimum=0, maximum=100_000)
-    venue = venues.get_venue(conn, venue_code)
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
         existing = conn.execute(
             "SELECT id FROM access_equipment_pools WHERE venue_id = ? AND kind = ?",
             (int(venue["id"]), kind),
@@ -764,16 +764,16 @@ def allocate_equipment(
     """
     _choice(equipment_kind, EQUIPMENT_KINDS, "equipment_kind")
     bounded_int(quantity, "quantity", minimum=1, maximum=100_000)
-    provision = _provision_view(conn, provision_id)
-    if provision["status"] not in ("planned", "confirmed"):
-        raise StateError(
-            f"provision #{provision_id} is {provision['status']};"
-            " equipment cannot be allocated to it",
-            code="provision_state",
-        )
-    performance = boxoffice.get_performance(conn, int(provision["performance_id"]))
-    start, end = _performance_window(performance)
     with mutate(conn):
+        provision = _provision_view(conn, provision_id)
+        if provision["status"] not in ("planned", "confirmed"):
+            raise StateError(
+                f"provision #{provision_id} is {provision['status']};"
+                " equipment cannot be allocated to it",
+                code="provision_state",
+            )
+        performance = boxoffice.get_performance(conn, int(provision["performance_id"]))
+        start, end = _performance_window(performance)
         pool_row = conn.execute(
             "SELECT id, total_count FROM access_equipment_pools" " WHERE venue_id = ? AND kind = ?",
             (int(provision["venue_id"]), equipment_kind),
@@ -826,13 +826,13 @@ def allocate_equipment(
 
 def release_equipment(conn: sqlite3.Connection, actor: str, allocation_id: int) -> dict[str, Any]:
     """Release an allocation back to its pool."""
-    allocation = _allocation_view(conn, allocation_id)
-    if allocation["status"] != "allocated":
-        raise StateError(
-            f"allocation #{allocation_id} is {allocation['status']}",
-            code="allocation_state",
-        )
     with mutate(conn):
+        allocation = _allocation_view(conn, allocation_id)
+        if allocation["status"] != "allocated":
+            raise StateError(
+                f"allocation #{allocation_id} is {allocation['status']}",
+                code="allocation_state",
+            )
         conn.execute(
             "UPDATE access_equipment_allocations SET status = 'released'" " WHERE id = ?",
             (allocation_id,),
@@ -1104,10 +1104,10 @@ def set_provider_status(
 ) -> dict[str, Any]:
     """Activate/deactivate a provider; deactivation refuses live bookings."""
     _choice(status, PROVIDER_STATUSES, "status")
-    provider = get_provider(conn, code)
-    if provider["status"] == status:
-        raise StateError(f"provider {provider['code']} is already {status}", code="no_change")
     with mutate(conn):
+        provider = get_provider(conn, code)
+        if provider["status"] == status:
+            raise StateError(f"provider {provider['code']} is already {status}", code="no_change")
         if status == "inactive":
             live = int(
                 conn.execute(
@@ -1203,38 +1203,38 @@ def book_provider(
     booking already holds the provider, so nobody is double-promised.
     """
     bounded_int(fee_cents, "fee_cents", minimum=0, maximum=MAX_FEE_CENTS)
-    provision = _provision_view(conn, provision_id)
-    if provision["status"] not in ("planned", "confirmed"):
-        raise StateError(
-            f"provision #{provision_id} is {provision['status']};"
-            " providers cannot be booked for it",
-            code="provision_state",
-        )
-    provider = get_provider(conn, provider_code)
-    if provider["status"] != "active":
-        raise StateError(f"provider {provider['code']} is inactive", code="provider_inactive")
-    if provision["kind"] not in provider["kinds"]:
-        raise ValidationError(
-            f"provider {provider['code']} does not cover {provision['kind']}"
-            f" (covers: {', '.join(provider['kinds'])})",
-            code="kind_not_covered",
-        )
-    moment = (
-        parse_datetime(booked_at, "booked_at")
-        if booked_at is not None
-        else datetime.now().replace(second=0, microsecond=0)
-    )
-    curtain = parse_datetime(str(provision["curtain"]))
-    lead_deadline = curtain - timedelta(days=int(provider["min_lead_days"]))
-    if moment > lead_deadline:
-        raise ConflictError(
-            f"provider {provider['code']} needs {provider['min_lead_days']} day(s)"
-            f" notice; curtain {provision['curtain']} is too soon",
-            code="lead_time",
-        )
-    performance = boxoffice.get_performance(conn, int(provision["performance_id"]))
-    start, end = _booking_window(provider, provision, performance)
     with mutate(conn):
+        provision = _provision_view(conn, provision_id)
+        if provision["status"] not in ("planned", "confirmed"):
+            raise StateError(
+                f"provision #{provision_id} is {provision['status']};"
+                " providers cannot be booked for it",
+                code="provision_state",
+            )
+        provider = get_provider(conn, provider_code)
+        if provider["status"] != "active":
+            raise StateError(f"provider {provider['code']} is inactive", code="provider_inactive")
+        if provision["kind"] not in provider["kinds"]:
+            raise ValidationError(
+                f"provider {provider['code']} does not cover {provision['kind']}"
+                f" (covers: {', '.join(provider['kinds'])})",
+                code="kind_not_covered",
+            )
+        moment = (
+            parse_datetime(booked_at, "booked_at")
+            if booked_at is not None
+            else datetime.now().replace(second=0, microsecond=0)
+        )
+        curtain = parse_datetime(str(provision["curtain"]))
+        lead_deadline = curtain - timedelta(days=int(provider["min_lead_days"]))
+        if moment > lead_deadline:
+            raise ConflictError(
+                f"provider {provider['code']} needs {provider['min_lead_days']} day(s)"
+                f" notice; curtain {provision['curtain']} is too soon",
+                code="lead_time",
+            )
+        performance = boxoffice.get_performance(conn, int(provision["performance_id"]))
+        start, end = _booking_window(provider, provision, performance)
         duplicate = conn.execute(
             "SELECT id FROM access_provider_bookings WHERE provision_id = ?"
             " AND provider_id = ? AND status IN ('requested', 'confirmed')",
@@ -1341,41 +1341,41 @@ def set_booking_status(
     days before curtain (``on`` is the cancellation date).
     """
     _choice(status, BOOKING_STATUSES, "status")
-    booking = _booking_view(conn, booking_id)
-    current = str(booking["status"])
-    if status not in BOOKING_TRANSITIONS[current]:
-        raise StateError(
-            f"booking #{booking_id} is {current}; it cannot become {status}",
-            code="booking_state",
-        )
-    provision = _provision_view(conn, int(booking["provision_id"]))
-    fee = 0
-    if status == "confirmed" and provision["status"] != "confirmed":
-        raise StateError(
-            f"provision #{provision['id']} is {provision['status']};"
-            " confirm the provision before its provider",
-            code="provision_not_confirmed",
-        )
-    if status == "delivered" and provision["status"] != "delivered":
-        raise StateError(
-            f"provision #{provision['id']} is {provision['status']};"
-            " deliver the provision before its provider booking",
-            code="provision_not_delivered",
-        )
-    if status == "cancelled":
-        if on is None:
-            raise ValidationError(
-                "cancelling a booking needs the cancellation date (on)",
-                code="cancel_date_required",
-            )
-        cancelled_on = parse_date(on, "on")
-        curtain_day = date.fromisoformat(str(booking["curtain"])[:10])
-        fee = booking_cancellation_fee_cents(
-            int(booking["fee_cents"]),
-            (curtain_day - cancelled_on).days,
-            confirmed=current == "confirmed",
-        )
     with mutate(conn):
+        booking = _booking_view(conn, booking_id)
+        current = str(booking["status"])
+        if status not in BOOKING_TRANSITIONS[current]:
+            raise StateError(
+                f"booking #{booking_id} is {current}; it cannot become {status}",
+                code="booking_state",
+            )
+        provision = _provision_view(conn, int(booking["provision_id"]))
+        fee = 0
+        if status == "confirmed" and provision["status"] != "confirmed":
+            raise StateError(
+                f"provision #{provision['id']} is {provision['status']};"
+                " confirm the provision before its provider",
+                code="provision_not_confirmed",
+            )
+        if status == "delivered" and provision["status"] != "delivered":
+            raise StateError(
+                f"provision #{provision['id']} is {provision['status']};"
+                " deliver the provision before its provider booking",
+                code="provision_not_delivered",
+            )
+        if status == "cancelled":
+            if on is None:
+                raise ValidationError(
+                    "cancelling a booking needs the cancellation date (on)",
+                    code="cancel_date_required",
+                )
+            cancelled_on = parse_date(on, "on")
+            curtain_day = date.fromisoformat(str(booking["curtain"])[:10])
+            fee = booking_cancellation_fee_cents(
+                int(booking["fee_cents"]),
+                (curtain_day - cancelled_on).days,
+                confirmed=current == "confirmed",
+            )
         conn.execute(
             "UPDATE access_provider_bookings SET status = ?,"
             " cancellation_fee_cents = ? WHERE id = ?",
@@ -1396,20 +1396,20 @@ def invoice_booking(
     conn: sqlite3.Connection, actor: str, booking_id: int, *, invoiced_on: str, reference: str
 ) -> dict[str, Any]:
     """Record the provider's invoice for a delivered or forfeited booking."""
-    booking = _booking_view(conn, booking_id)
-    if booking["invoiced_on"] is not None:
-        raise StateError(f"booking #{booking_id} is already invoiced", code="already_invoiced")
-    invoiceable = booking["status"] == "delivered" or (
-        booking["status"] == "cancelled" and int(booking["cancellation_fee_cents"]) > 0
-    )
-    if not invoiceable:
-        raise StateError(
-            f"booking #{booking_id} is {booking['status']}; only delivered"
-            " bookings (or cancelled ones with a forfeit) can be invoiced",
-            code="not_invoiceable",
-        )
-    invoiced = parse_date(invoiced_on, "invoiced_on")
     with mutate(conn):
+        booking = _booking_view(conn, booking_id)
+        if booking["invoiced_on"] is not None:
+            raise StateError(f"booking #{booking_id} is already invoiced", code="already_invoiced")
+        invoiceable = booking["status"] == "delivered" or (
+            booking["status"] == "cancelled" and int(booking["cancellation_fee_cents"]) > 0
+        )
+        if not invoiceable:
+            raise StateError(
+                f"booking #{booking_id} is {booking['status']}; only delivered"
+                " bookings (or cancelled ones with a forfeit) can be invoiced",
+                code="not_invoiceable",
+            )
+        invoiced = parse_date(invoiced_on, "invoiced_on")
         conn.execute(
             "UPDATE access_provider_bookings SET invoiced_on = ?,"
             " invoice_reference = ? WHERE id = ?",
@@ -1440,21 +1440,21 @@ def pay_booking(
     reference: str = "",
 ) -> dict[str, Any]:
     """Pay an invoiced booking, never beyond what is owed."""
-    booking = _booking_view(conn, booking_id)
-    bounded_int(amount_cents, "amount_cents", minimum=1, maximum=MAX_FEE_CENTS)
-    paid = parse_date(paid_on, "paid_on")
-    if booking["invoiced_on"] is None:
-        raise StateError(
-            f"booking #{booking_id} has no invoice yet; invoice before paying",
-            code="not_invoiced",
-        )
-    if amount_cents > int(booking["balance_cents"]):
-        raise ConflictError(
-            f"booking #{booking_id} has {booking['balance_cents']}c outstanding;"
-            f" {amount_cents}c overpays it",
-            code="overpayment",
-        )
     with mutate(conn):
+        booking = _booking_view(conn, booking_id)
+        bounded_int(amount_cents, "amount_cents", minimum=1, maximum=MAX_FEE_CENTS)
+        paid = parse_date(paid_on, "paid_on")
+        if booking["invoiced_on"] is None:
+            raise StateError(
+                f"booking #{booking_id} has no invoice yet; invoice before paying",
+                code="not_invoiced",
+            )
+        if amount_cents > int(booking["balance_cents"]):
+            raise ConflictError(
+                f"booking #{booking_id} has {booking['balance_cents']}c outstanding;"
+                f" {amount_cents}c overpays it",
+                code="overpayment",
+            )
         cursor = conn.execute(
             "INSERT INTO access_provider_payments (booking_id, amount_cents,"
             " paid_on, reference) VALUES (?, ?, ?, ?)",
@@ -1488,8 +1488,8 @@ def set_coverage_target(
     """Set the share of a production's performances that should carry a kind."""
     _choice(kind, PROVISION_KINDS, "kind")
     bounded_int(target_bp, "target_bp", minimum=0, maximum=10_000)
-    production = productions.get_production(conn, production_code)
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
         conn.execute(
             "INSERT INTO access_coverage_targets (production_id, kind, target_bp)"
             " VALUES (?, ?, ?)"

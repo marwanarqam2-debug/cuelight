@@ -368,24 +368,24 @@ def amend_rule(
     creates breaches, the turnaround report flags them unwaived.
     """
     actor = require_actor(actor)
-    rule = _rule_record(conn, code)
-    if rule["status"] == "retired":
-        raise StateError(f"working rule {rule['code']} is retired", code="rule_retired")
-    updates = {
-        "turnaround_minutes": turnaround_minutes,
-        "meal_after_minutes": meal_after_minutes,
-        "meal_break_minutes": meal_break_minutes,
-        "meal_penalty_cents": meal_penalty_cents,
-        "daily_contracted_minutes": daily_contracted_minutes,
-        "weekly_contracted_minutes": weekly_contracted_minutes,
-        "overtime_multiplier_bp": overtime_multiplier_bp,
-    }
-    given = {key: value for key, value in updates.items() if value is not None}
-    if not given:
-        raise ValidationError("nothing to amend: pass at least one number", code="no_change")
-    merged = {key: int(given.get(key, rule[key])) for key in updates}
-    _validate_rule_numbers(merged)
     with mutate(conn):
+        rule = _rule_record(conn, code)
+        if rule["status"] == "retired":
+            raise StateError(f"working rule {rule['code']} is retired", code="rule_retired")
+        updates = {
+            "turnaround_minutes": turnaround_minutes,
+            "meal_after_minutes": meal_after_minutes,
+            "meal_break_minutes": meal_break_minutes,
+            "meal_penalty_cents": meal_penalty_cents,
+            "daily_contracted_minutes": daily_contracted_minutes,
+            "weekly_contracted_minutes": weekly_contracted_minutes,
+            "overtime_multiplier_bp": overtime_multiplier_bp,
+        }
+        given = {key: value for key, value in updates.items() if value is not None}
+        if not given:
+            raise ValidationError("nothing to amend: pass at least one number", code="no_change")
+        merged = {key: int(given.get(key, rule[key])) for key in updates}
+        _validate_rule_numbers(merged)
         assignments = records.assignments_sql(
             given,
             frozenset(
@@ -418,10 +418,10 @@ def amend_rule(
 def retire_rule(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Retire a profile; refused while live terms still point at it."""
     actor = require_actor(actor)
-    rule = _rule_record(conn, code)
-    if rule["status"] == "retired":
-        raise StateError(f"working rule {rule['code']} is already retired", code="no_change")
     with mutate(conn):
+        rule = _rule_record(conn, code)
+        if rule["status"] == "retired":
+            raise StateError(f"working rule {rule['code']} is already retired", code="no_change")
         live = conn.execute(
             "SELECT code FROM call_terms WHERE rule_id = ? AND status = 'active'"
             " ORDER BY code LIMIT 1",
@@ -473,22 +473,22 @@ def add_term(
     end = parse_date(ends_on, "ends_on")
     if end < start:
         raise ValidationError("ends_on must not precede starts_on", code="bad_term_dates")
-    person = people.get_person(conn, person_code)
-    if person["status"] != "active":
-        raise StateError(f"person {person['code']} is inactive", code="person_inactive")
-    rule = _rule_record(conn, rule_code)
-    if rule["status"] != "active":
-        raise StateError(f"working rule {rule['code']} is retired", code="rule_retired")
-    production_id: int | None = None
-    if production_code is not None:
-        production = productions.get_production(conn, production_code)
-        if production["status"] in productions.FROZEN:
-            raise StateError(
-                f"production {production['code']} is {production['status']}",
-                code="production_frozen",
-            )
-        production_id = int(production["id"])
     with mutate(conn):
+        person = people.get_person(conn, person_code)
+        if person["status"] != "active":
+            raise StateError(f"person {person['code']} is inactive", code="person_inactive")
+        rule = _rule_record(conn, rule_code)
+        if rule["status"] != "active":
+            raise StateError(f"working rule {rule['code']} is retired", code="rule_retired")
+        production_id: int | None = None
+        if production_code is not None:
+            production = productions.get_production(conn, production_code)
+            if production["status"] in productions.FROZEN:
+                raise StateError(
+                    f"production {production['code']} is {production['status']}",
+                    code="production_frozen",
+                )
+            production_id = int(production["id"])
         if conn.execute("SELECT id FROM call_terms WHERE code = ?", (term_code,)).fetchone():
             raise ConflictError(f"call term {term_code} already exists", code="call_term_exists")
         if production_id is None:
@@ -573,10 +573,10 @@ def list_terms(
 def end_term(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """End a term early; its window stops governing from now on."""
     actor = require_actor(actor)
-    term = _term_record(conn, code)
-    if term["status"] == "ended":
-        raise StateError(f"call term {term['code']} has already ended", code="no_change")
     with mutate(conn):
+        term = _term_record(conn, code)
+        if term["status"] == "ended":
+            raise StateError(f"call term {term['code']} has already ended", code="no_change")
         conn.execute("UPDATE call_terms SET status = 'ended' WHERE id = ?", (term["id"],))
         audit.record(
             conn,
@@ -610,13 +610,13 @@ def add_sheet(
     actor = require_actor(actor)
     sheet_code = clean_code(code, "sheet code")
     day = parse_date(sheet_date, "sheet_date")
-    production = productions.get_production(conn, production_code)
-    if production["status"] in productions.FROZEN:
-        raise StateError(
-            f"production {production['code']} is {production['status']}",
-            code="production_frozen",
-        )
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        if production["status"] in productions.FROZEN:
+            raise StateError(
+                f"production {production['code']} is {production['status']}",
+                code="production_frozen",
+            )
         if conn.execute("SELECT id FROM call_sheets WHERE code = ?", (sheet_code,)).fetchone():
             raise ConflictError(f"call sheet {sheet_code} already exists", code="call_sheet_exists")
         clash = conn.execute(
@@ -844,25 +844,25 @@ def add_call(
             f"a single call may not exceed {MAX_CALL_MINUTES // 60} hours",
             code="call_too_long",
         )
-    sheet = _sheet_record(conn, sheet_code)
-    if sheet["status"] != "draft":
-        raise StateError(
-            f"call sheet {sheet['code']} is {sheet['status']}; amend it before"
-            " changing its calls",
-            code="sheet_not_draft",
-        )
-    if starts.date().isoformat() != str(sheet["sheet_date"]):
-        raise ValidationError(
-            f"a call on sheet {sheet['code']} must start on {sheet['sheet_date']}",
-            code="call_off_sheet_date",
-        )
-    person = people.get_person(conn, person_code)
-    if person["status"] != "active":
-        raise StateError(f"person {person['code']} is inactive", code="person_inactive")
-    waiver = clean_text(
-        turnaround_waiver_reason, "turnaround_waiver_reason", max_length=500, allow_empty=True
-    )
     with mutate(conn):
+        sheet = _sheet_record(conn, sheet_code)
+        if sheet["status"] != "draft":
+            raise StateError(
+                f"call sheet {sheet['code']} is {sheet['status']}; amend it before"
+                " changing its calls",
+                code="sheet_not_draft",
+            )
+        if starts.date().isoformat() != str(sheet["sheet_date"]):
+            raise ValidationError(
+                f"a call on sheet {sheet['code']} must start on {sheet['sheet_date']}",
+                code="call_off_sheet_date",
+            )
+        person = people.get_person(conn, person_code)
+        if person["status"] != "active":
+            raise StateError(f"person {person['code']} is inactive", code="person_inactive")
+        waiver = clean_text(
+            turnaround_waiver_reason, "turnaround_waiver_reason", max_length=500, allow_empty=True
+        )
         if conn.execute("SELECT id FROM production_calls WHERE code = ?", (call_code,)).fetchone():
             raise ConflictError(f"call {call_code} already exists", code="call_exists")
         existing = _live_calls(conn, int(person["id"]))
@@ -962,17 +962,17 @@ def record_meal_break(
     actor = require_actor(actor)
     bounded_int(break_minutes, "break_minutes", minimum=1, maximum=480)
     break_start = parse_datetime(break_starts_at, "break_starts_at")
-    call = _call_record(conn, code)
-    if call["status"] not in LIVE_CALL_STATUSES:
-        raise StateError(
-            f"call {call['code']} is {call['status']}; no meal break to record",
-            code="call_not_live",
-        )
-    starts = parse_datetime(str(call["starts_at"]))
-    ends = parse_datetime(str(call["ends_at"]))
-    if break_start < starts or break_start + timedelta(minutes=break_minutes) > ends:
-        raise ValidationError("the meal break must sit inside the call", code="bad_meal_break")
     with mutate(conn):
+        call = _call_record(conn, code)
+        if call["status"] not in LIVE_CALL_STATUSES:
+            raise StateError(
+                f"call {call['code']} is {call['status']}; no meal break to record",
+                code="call_not_live",
+            )
+        starts = parse_datetime(str(call["starts_at"]))
+        ends = parse_datetime(str(call["ends_at"]))
+        if break_start < starts or break_start + timedelta(minutes=break_minutes) > ends:
+            raise ValidationError("the meal break must sit inside the call", code="bad_meal_break")
         conn.execute(
             "UPDATE production_calls SET meal_break_minutes = ?,"
             " meal_break_starts_at = ? WHERE id = ?",
@@ -1006,24 +1006,25 @@ def set_call_status(
     """
     actor = require_actor(actor)
     choice(status, ("completed", "cancelled", "no_show"), "status")
-    call = _call_record(conn, code)
-    if call["status"] != "scheduled":
-        raise StateError(
-            f"call {call['code']} is {call['status']} and cannot become {status}",
-            code="bad_call_transition",
-        )
-    clean_reason = clean_text(reason, "reason", max_length=500, allow_empty=True)
-    if status == "cancelled":
-        if not clean_reason:
-            raise ValidationError("cancelling a call needs a reason", code="reason_required")
-        if call["sheet_status"] == "issued":
-            raise StateError(
-                f"sheet {call['sheet_code']} is issued; amend it to strike" f" call {call['code']}",
-                code="sheet_issued",
-            )
-        if call["sheet_status"] == "cancelled":
-            raise StateError(f"sheet {call['sheet_code']} is cancelled", code="sheet_cancelled")
     with mutate(conn):
+        call = _call_record(conn, code)
+        if call["status"] != "scheduled":
+            raise StateError(
+                f"call {call['code']} is {call['status']} and cannot become {status}",
+                code="bad_call_transition",
+            )
+        clean_reason = clean_text(reason, "reason", max_length=500, allow_empty=True)
+        if status == "cancelled":
+            if not clean_reason:
+                raise ValidationError("cancelling a call needs a reason", code="reason_required")
+            if call["sheet_status"] == "issued":
+                raise StateError(
+                    f"sheet {call['sheet_code']} is issued; amend it to strike"
+                    f" call {call['code']}",
+                    code="sheet_issued",
+                )
+            if call["sheet_status"] == "cancelled":
+                raise StateError(f"sheet {call['sheet_code']} is cancelled", code="sheet_cancelled")
         conn.execute(
             "UPDATE production_calls SET status = ?, cancel_reason = ? WHERE id = ?",
             (status, clean_reason if status == "cancelled" else "", call["id"]),
@@ -1052,41 +1053,42 @@ def issue_sheet(conn: sqlite3.Connection, actor: str, code: str, *, at: str) -> 
     """
     actor = require_actor(actor)
     issued_at = parse_datetime(at, "at")
-    sheet = _sheet_record(conn, code)
-    if sheet["status"] != "draft":
-        raise StateError(
-            f"call sheet {sheet['code']} is {sheet['status']} and cannot be issued",
-            code="bad_sheet_transition",
-        )
-    calls = [
-        call
-        for call in _sheet_calls(conn, int(sheet["id"]))
-        if call["status"] in LIVE_CALL_STATUSES
-    ]
-    if not calls:
-        raise StateError(
-            f"call sheet {sheet['code']} has no live calls to issue",
-            code="sheet_empty",
-        )
-    people_ids = sorted({int(call["person_id"]) for call in calls})
-    for person_id in people_ids:
-        person_calls = _live_calls(conn, person_id)
-        ordered = sorted(person_calls, key=lambda call: str(call["starts_at"]))
-        for first, second in pairwise(ordered):
-            if str(second["starts_at"]) < str(first["ends_at"]):
-                raise ConflictError(
-                    f"call {second['code']} overlaps {first['code']};" " the sheet cannot issue",
-                    code="call_overlap",
-                )
-        for breach in turnaround_breaches(conn, person_id, person_calls):
-            if not breach["waived"]:
-                raise ConflictError(
-                    f"turnaround breach before {breach['to_date']}:"
-                    f" {breach['rest_minutes']} of {breach['required_minutes']}"
-                    " minutes' rest; the sheet cannot issue",
-                    code="turnaround_breach",
-                )
     with mutate(conn):
+        sheet = _sheet_record(conn, code)
+        if sheet["status"] != "draft":
+            raise StateError(
+                f"call sheet {sheet['code']} is {sheet['status']} and cannot be issued",
+                code="bad_sheet_transition",
+            )
+        calls = [
+            call
+            for call in _sheet_calls(conn, int(sheet["id"]))
+            if call["status"] in LIVE_CALL_STATUSES
+        ]
+        if not calls:
+            raise StateError(
+                f"call sheet {sheet['code']} has no live calls to issue",
+                code="sheet_empty",
+            )
+        people_ids = sorted({int(call["person_id"]) for call in calls})
+        for person_id in people_ids:
+            person_calls = _live_calls(conn, person_id)
+            ordered = sorted(person_calls, key=lambda call: str(call["starts_at"]))
+            for first, second in pairwise(ordered):
+                if str(second["starts_at"]) < str(first["ends_at"]):
+                    raise ConflictError(
+                        f"call {second['code']} overlaps {first['code']};"
+                        " the sheet cannot issue",
+                        code="call_overlap",
+                    )
+            for breach in turnaround_breaches(conn, person_id, person_calls):
+                if not breach["waived"]:
+                    raise ConflictError(
+                        f"turnaround breach before {breach['to_date']}:"
+                        f" {breach['rest_minutes']} of {breach['required_minutes']}"
+                        " minutes' rest; the sheet cannot issue",
+                        code="turnaround_breach",
+                    )
         conn.execute(
             "UPDATE call_sheets SET status = 'issued', issued_at = ? WHERE id = ?",
             (format_datetime(issued_at), sheet["id"]),
@@ -1116,14 +1118,14 @@ def amend_sheet(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, An
     having acknowledged a sheet they have not seen.
     """
     actor = require_actor(actor)
-    sheet = _sheet_record(conn, code)
-    if sheet["status"] != "issued":
-        raise StateError(
-            f"call sheet {sheet['code']} is {sheet['status']}; only an issued"
-            " sheet can be amended",
-            code="bad_sheet_transition",
-        )
     with mutate(conn):
+        sheet = _sheet_record(conn, code)
+        if sheet["status"] != "issued":
+            raise StateError(
+                f"call sheet {sheet['code']} is {sheet['status']}; only an issued"
+                " sheet can be amended",
+                code="bad_sheet_transition",
+            )
         conn.execute(
             "UPDATE call_sheets SET status = 'draft', revision = revision + 1,"
             " issued_at = NULL WHERE id = ?",
@@ -1144,10 +1146,10 @@ def cancel_sheet(conn: sqlite3.Connection, actor: str, code: str, *, reason: str
     """Cancel a draft or issued sheet, with a reason on record."""
     actor = require_actor(actor)
     clean_reason = clean_text(reason, "reason", max_length=500)
-    sheet = _sheet_record(conn, code)
-    if sheet["status"] == "cancelled":
-        raise StateError(f"call sheet {sheet['code']} is already cancelled", code="no_change")
     with mutate(conn):
+        sheet = _sheet_record(conn, code)
+        if sheet["status"] == "cancelled":
+            raise StateError(f"call sheet {sheet['code']} is already cancelled", code="no_change")
         conn.execute(
             "UPDATE call_sheets SET status = 'cancelled', cancel_reason = ? WHERE id = ?",
             (clean_reason, sheet["id"]),
@@ -1174,32 +1176,32 @@ def acknowledge(
     """Record one person's acknowledgement of the issued revision."""
     actor = require_actor(actor)
     acknowledged_at = parse_datetime(at, "at")
-    sheet = _sheet_record(conn, sheet_code)
-    if sheet["status"] != "issued":
-        raise StateError(
-            f"call sheet {sheet['code']} is {sheet['status']}; there is no"
-            " issued revision to acknowledge",
-            code="sheet_not_issued",
-        )
-    person = people.get_person(conn, person_code)
-    row = conn.execute(
-        "SELECT * FROM call_acknowledgements WHERE sheet_id = ? AND person_id = ?"
-        " AND revision = ?",
-        (sheet["id"], person["id"], sheet["revision"]),
-    ).fetchone()
-    if row is None:
-        raise StateError(
-            f"{person['code']} is not called on sheet {sheet['code']}"
-            f" revision {sheet['revision']}",
-            code="not_called_on_sheet",
-        )
-    if row["status"] == "acknowledged":
-        raise StateError(
-            f"{person['code']} has already acknowledged sheet {sheet['code']}"
-            f" revision {sheet['revision']}",
-            code="already_acknowledged",
-        )
     with mutate(conn):
+        sheet = _sheet_record(conn, sheet_code)
+        if sheet["status"] != "issued":
+            raise StateError(
+                f"call sheet {sheet['code']} is {sheet['status']}; there is no"
+                " issued revision to acknowledge",
+                code="sheet_not_issued",
+            )
+        person = people.get_person(conn, person_code)
+        row = conn.execute(
+            "SELECT * FROM call_acknowledgements WHERE sheet_id = ? AND person_id = ?"
+            " AND revision = ?",
+            (sheet["id"], person["id"], sheet["revision"]),
+        ).fetchone()
+        if row is None:
+            raise StateError(
+                f"{person['code']} is not called on sheet {sheet['code']}"
+                f" revision {sheet['revision']}",
+                code="not_called_on_sheet",
+            )
+        if row["status"] == "acknowledged":
+            raise StateError(
+                f"{person['code']} has already acknowledged sheet {sheet['code']}"
+                f" revision {sheet['revision']}",
+                code="already_acknowledged",
+            )
         conn.execute(
             "UPDATE call_acknowledgements SET status = 'acknowledged',"
             " acknowledged_at = ? WHERE id = ?",

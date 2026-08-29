@@ -142,13 +142,13 @@ def add_session(
     ends = parse_datetime(ends_at, "ends_at")
     if ends <= starts:
         raise ValidationError("ends_at must be after starts_at", code="bad_window")
-    production = productions.get_production(conn, production_code)
-    role_id = (
-        int(productions.get_role(conn, production_code, role_code)["id"])
-        if role_code is not None
-        else None
-    )
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        role_id = (
+            int(productions.get_role(conn, production_code, role_code)["id"])
+            if role_code is not None
+            else None
+        )
         clash = conn.execute(
             "SELECT id FROM audition_sessions WHERE code = ?", (session_code,)
         ).fetchone()
@@ -188,20 +188,20 @@ def set_session_status(
 ) -> dict[str, Any]:
     """Move a session draft -> open -> closed -> completed, or cancel."""
     _choice(status, SESSION_STATUSES, "status")
-    session = get_session(conn, code)
-    allowed: dict[str, tuple[str, ...]] = {
-        "draft": ("open", "cancelled"),
-        "open": ("closed", "cancelled"),
-        "closed": ("completed", "open"),
-        "completed": (),
-        "cancelled": (),
-    }
-    if status not in allowed[str(session["status"])]:
-        raise StateError(
-            f"session {code} is {session['status']}; cannot become {status}",
-            code="bad_transition",
-        )
     with mutate(conn):
+        session = get_session(conn, code)
+        allowed: dict[str, tuple[str, ...]] = {
+            "draft": ("open", "cancelled"),
+            "open": ("closed", "cancelled"),
+            "closed": ("completed", "open"),
+            "completed": (),
+            "cancelled": (),
+        }
+        if status not in allowed[str(session["status"])]:
+            raise StateError(
+                f"session {code} is {session['status']}; cannot become {status}",
+                code="bad_transition",
+            )
         conn.execute(
             "UPDATE audition_sessions SET status = ? WHERE id = ?", (status, int(session["id"]))
         )
@@ -296,18 +296,18 @@ def add_slot(
     ends = parse_datetime(ends_at, "ends_at")
     if ends <= starts:
         raise ValidationError("ends_at must be after starts_at", code="bad_window")
-    session = get_session(conn, session_code)
-    if session["status"] in ("completed", "cancelled"):
-        raise StateError(
-            f"session {session_code} is {session['status']}; slots are closed",
-            code="session_closed",
-        )
-    if format_datetime(starts) < str(session["starts_at"]) or format_datetime(ends) > str(
-        session["ends_at"]
-    ):
-        raise ValidationError("slot must sit inside the session window", code="slot_outside")
-    room_name = clean_text(room, "room", allow_empty=True)
     with mutate(conn):
+        session = get_session(conn, session_code)
+        if session["status"] in ("completed", "cancelled"):
+            raise StateError(
+                f"session {session_code} is {session['status']}; slots are closed",
+                code="session_closed",
+            )
+        if format_datetime(starts) < str(session["starts_at"]) or format_datetime(ends) > str(
+            session["ends_at"]
+        ):
+            raise ValidationError("slot must sit inside the session window", code="slot_outside")
+        room_name = clean_text(room, "room", allow_empty=True)
         clash = conn.execute(
             "SELECT id FROM audition_slots WHERE session_id = ? AND room = ?"
             " AND status != 'cancelled' AND starts_at < ? AND ends_at > ?",
@@ -351,10 +351,10 @@ def set_slot_status(
 ) -> dict[str, Any]:
     """Open, close or cancel a slot; cancelling releases its bookings."""
     _choice(status, SLOT_STATUSES, "status")
-    slot = _slot_view(conn, slot_id)
-    if slot["status"] == "cancelled":
-        raise StateError(f"slot #{slot_id} is cancelled", code="slot_cancelled")
     with mutate(conn):
+        slot = _slot_view(conn, slot_id)
+        if slot["status"] == "cancelled":
+            raise StateError(f"slot #{slot_id} is cancelled", code="slot_cancelled")
         conn.execute("UPDATE audition_slots SET status = ? WHERE id = ?", (status, slot_id))
         if status == "cancelled":
             rows = conn.execute(
@@ -445,23 +445,23 @@ def apply(
     A roster ``person_code`` supplies name/email when omitted. One live
     application per email per production and role.
     """
-    production = productions.get_production(conn, production_code)
-    role_id = (
-        int(productions.get_role(conn, production_code, role_code)["id"])
-        if role_code is not None
-        else None
-    )
-    person_id: int | None = None
-    name = applicant_name
-    address = email
-    if person_code is not None:
-        person = people.get_person(conn, person_code)
-        person_id = int(person["id"])
-        name = name or str(person["name"])
-        address = address or str(person["email"])
-    clean_name = clean_text(name, "applicant_name")
-    clean_address = clean_email(address)
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        role_id = (
+            int(productions.get_role(conn, production_code, role_code)["id"])
+            if role_code is not None
+            else None
+        )
+        person_id: int | None = None
+        name = applicant_name
+        address = email
+        if person_code is not None:
+            person = people.get_person(conn, person_code)
+            person_id = int(person["id"])
+            name = name or str(person["name"])
+            address = address or str(person["email"])
+        clean_name = clean_text(name, "applicant_name")
+        clean_address = clean_email(address)
         clash = conn.execute(
             "SELECT id FROM audition_applications WHERE production_id = ? AND email = ?"
             " AND COALESCE(role_id, 0) = COALESCE(?, 0)"
@@ -582,38 +582,38 @@ def _booking_view(conn: sqlite3.Connection, booking_id: int) -> dict[str, Any]:
 
 def book(conn: sqlite3.Connection, actor: str, application_id: int, slot_id: int) -> dict[str, Any]:
     """Book an application into a slot, enforcing every conflict rule."""
-    application = _application_view(conn, application_id)
-    slot = _slot_view(conn, slot_id)
-    session = _session_view(conn, int(slot["session_id"]))
-    if session["status"] != "open":
-        raise StateError(
-            f"session {session['code']} is {session['status']}; booking needs open",
-            code="session_not_open",
-        )
-    if slot["status"] != "open":
-        raise StateError(f"slot #{slot_id} is {slot['status']}", code="slot_not_open")
-    if int(session["production_id"]) != int(application["production_id"]):
-        raise ConflictError(
-            "session and application are for different productions", code="wrong_production"
-        )
-    if (
-        session["role_id"] is not None
-        and application["role_id"] is not None
-        and int(session["role_id"]) != int(application["role_id"])
-    ):
-        raise ConflictError("session is for a different role", code="wrong_role")
-    status = str(application["status"])
-    kind = str(session["kind"])
-    if kind == "callback" and status not in ("callback", "booked"):
-        raise StateError(
-            f"application is {status}; a callback slot needs a callback invitation",
-            code="not_invited",
-        )
-    if kind == "initial" and status not in ("applied", "booked"):
-        raise StateError(
-            f"application is {status}; it cannot book an initial slot", code="not_bookable"
-        )
     with mutate(conn):
+        application = _application_view(conn, application_id)
+        slot = _slot_view(conn, slot_id)
+        session = _session_view(conn, int(slot["session_id"]))
+        if session["status"] != "open":
+            raise StateError(
+                f"session {session['code']} is {session['status']}; booking needs open",
+                code="session_not_open",
+            )
+        if slot["status"] != "open":
+            raise StateError(f"slot #{slot_id} is {slot['status']}", code="slot_not_open")
+        if int(session["production_id"]) != int(application["production_id"]):
+            raise ConflictError(
+                "session and application are for different productions", code="wrong_production"
+            )
+        if (
+            session["role_id"] is not None
+            and application["role_id"] is not None
+            and int(session["role_id"]) != int(application["role_id"])
+        ):
+            raise ConflictError("session is for a different role", code="wrong_role")
+        status = str(application["status"])
+        kind = str(session["kind"])
+        if kind == "callback" and status not in ("callback", "booked"):
+            raise StateError(
+                f"application is {status}; a callback slot needs a callback invitation",
+                code="not_invited",
+            )
+        if kind == "initial" and status not in ("applied", "booked"):
+            raise StateError(
+                f"application is {status}; it cannot book an initial slot", code="not_bookable"
+            )
         same_session = conn.execute(
             "SELECT b.id FROM audition_bookings b JOIN audition_slots sl ON sl.id = b.slot_id"
             " WHERE b.application_id = ? AND sl.session_id = ?"
@@ -663,10 +663,12 @@ def book(conn: sqlite3.Connection, actor: str, application_id: int, slot_id: int
 
 def cancel_booking(conn: sqlite3.Connection, actor: str, booking_id: int) -> dict[str, Any]:
     """Cancel a live booking, freeing the seat and the applicant."""
-    booking = _booking_view(conn, booking_id)
-    if booking["status"] != "booked":
-        raise StateError(f"booking #{booking_id} is {booking['status']}", code="not_cancellable")
     with mutate(conn):
+        booking = _booking_view(conn, booking_id)
+        if booking["status"] != "booked":
+            raise StateError(
+                f"booking #{booking_id} is {booking['status']}", code="not_cancellable"
+            )
         conn.execute(
             "UPDATE audition_bookings SET status = 'cancelled' WHERE id = ?", (booking_id,)
         )
@@ -692,14 +694,14 @@ def mark_attendance(
 ) -> dict[str, Any]:
     """Check an applicant in (``checked_in``) or mark a ``no_show``."""
     _choice(outcome, ("checked_in", "no_show"), "outcome")
-    booking = _booking_view(conn, booking_id)
-    if booking["status"] != "booked":
-        raise StateError(
-            f"booking #{booking_id} is {booking['status']}; attendance needs booked",
-            code="not_booked",
-        )
-    stamp = format_datetime(parse_datetime(at, "at")) if at else str(booking["starts_at"])
     with mutate(conn):
+        booking = _booking_view(conn, booking_id)
+        if booking["status"] != "booked":
+            raise StateError(
+                f"booking #{booking_id} is {booking['status']}; attendance needs booked",
+                code="not_booked",
+            )
+        stamp = format_datetime(parse_datetime(at, "at")) if at else str(booking["starts_at"])
         conn.execute(
             "UPDATE audition_bookings SET status = ?, checked_in_at = ? WHERE id = ?",
             (outcome, stamp if outcome == "checked_in" else None, booking_id),
@@ -766,20 +768,20 @@ def add_score(
     score_x2 = round(score * 2)
     if score < 0 or score > 10 or abs(score * 2 - score_x2) > 1e-9:
         raise ValidationError("score must be between 0 and 10 in half steps", code="bad_score")
-    application = _application_view(conn, application_id)
-    session = get_session(conn, session_code)
-    seen = conn.execute(
-        "SELECT b.id FROM audition_bookings b JOIN audition_slots sl ON sl.id = b.slot_id"
-        " WHERE b.application_id = ? AND sl.session_id = ? AND b.status = 'checked_in'",
-        (application_id, int(session["id"])),
-    ).fetchone()
-    if seen is None:
-        raise StateError(
-            "applicant was not seen in that session; scores need a check-in",
-            code="not_seen",
-        )
-    judge = clean_text(panellist, "panellist")
     with mutate(conn):
+        application = _application_view(conn, application_id)
+        session = get_session(conn, session_code)
+        seen = conn.execute(
+            "SELECT b.id FROM audition_bookings b JOIN audition_slots sl ON sl.id = b.slot_id"
+            " WHERE b.application_id = ? AND sl.session_id = ? AND b.status = 'checked_in'",
+            (application_id, int(session["id"])),
+        ).fetchone()
+        if seen is None:
+            raise StateError(
+                "applicant was not seen in that session; scores need a check-in",
+                code="not_seen",
+            )
+        judge = clean_text(panellist, "panellist")
         conn.execute(
             "INSERT INTO audition_scores (application_id, session_id, panellist,"
             " criterion, score_x2, comment) VALUES (?, ?, ?, ?, ?, ?)"
@@ -879,13 +881,13 @@ def ranking(
 
 def invite_callback(conn: sqlite3.Connection, actor: str, application_id: int) -> dict[str, Any]:
     """Invite a seen applicant to callbacks."""
-    application = _application_view(conn, application_id)
-    if application["status"] != "seen":
-        raise StateError(
-            f"application is {application['status']}; callbacks need a seen applicant",
-            code="not_seen",
-        )
     with mutate(conn):
+        application = _application_view(conn, application_id)
+        if application["status"] != "seen":
+            raise StateError(
+                f"application is {application['status']}; callbacks need a seen applicant",
+                code="not_seen",
+            )
         conn.execute(
             "UPDATE audition_applications SET status = 'callback', stage = 'callback'"
             " WHERE id = ?",
@@ -905,14 +907,14 @@ def decide(
 ) -> dict[str, Any]:
     """Offer, waitlist or reject a seen/callback/waitlisted applicant."""
     _choice(decision, DECISIONS, "decision")
-    application = _application_view(conn, application_id)
-    allowed = ("seen", "callback", "waitlisted")
-    if application["status"] not in allowed or application["status"] == decision:
-        raise StateError(
-            f"application is {application['status']}; cannot decide {decision}",
-            code="bad_transition",
-        )
     with mutate(conn):
+        application = _application_view(conn, application_id)
+        allowed = ("seen", "callback", "waitlisted")
+        if application["status"] not in allowed or application["status"] == decision:
+            raise StateError(
+                f"application is {application['status']}; cannot decide {decision}",
+                code="bad_transition",
+            )
         conn.execute(
             "UPDATE audition_applications SET status = ?, decision_note = ? WHERE id = ?",
             (
@@ -934,10 +936,12 @@ def decide(
 
 def withdraw(conn: sqlite3.Connection, actor: str, application_id: int) -> dict[str, Any]:
     """Withdraw a live application, cancelling any live booking."""
-    application = _application_view(conn, application_id)
-    if application["status"] in ("rejected", "withdrawn"):
-        raise StateError(f"application is already {application['status']}", code="bad_transition")
     with mutate(conn):
+        application = _application_view(conn, application_id)
+        if application["status"] in ("rejected", "withdrawn"):
+            raise StateError(
+                f"application is already {application['status']}", code="bad_transition"
+            )
         conn.execute(
             "UPDATE audition_bookings SET status = 'cancelled'"
             " WHERE application_id = ? AND status = 'booked'",

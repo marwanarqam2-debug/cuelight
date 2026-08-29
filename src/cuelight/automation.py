@@ -148,28 +148,32 @@ def add_axis(
     axis_code = clean_code(code, "axis code")
     kind = _choice(kind, AXIS_KINDS, "kind")
     unit = _choice(unit, AXIS_UNITS, "unit")
-    stage = venues.get_stage(conn, venue_code, stage_code)
-    if stage["status"] == "retired":
-        raise StateError(
-            f"stage {stage['code']} is retired and takes no new axes",
-            code="stage_retired",
-        )
-    low = bounded_int(min_position, "min_position", minimum=-1_000_000, maximum=1_000_000)
-    high = bounded_int(max_position, "max_position", minimum=-1_000_000, maximum=1_000_000)
-    if high <= low:
-        raise ValidationError("max_position must be greater than min_position", code="bad_limits")
-    home = low if home_position is None else home_position
-    if not low <= home <= high:
-        raise ValidationError(
-            f"home_position {home} is outside the travel limits {low}..{high}",
-            code="outside_limits",
-        )
-    speed = bounded_int(max_speed, "max_speed", minimum=1, maximum=10_000)
-    capacity = bounded_int(
-        load_capacity_grams, "load_capacity_grams", minimum=1, maximum=100_000_000
-    )
-    interval = bounded_int(service_interval_days, "service_interval_days", minimum=7, maximum=3650)
     with mutate(conn):
+        stage = venues.get_stage(conn, venue_code, stage_code)
+        if stage["status"] == "retired":
+            raise StateError(
+                f"stage {stage['code']} is retired and takes no new axes",
+                code="stage_retired",
+            )
+        low = bounded_int(min_position, "min_position", minimum=-1_000_000, maximum=1_000_000)
+        high = bounded_int(max_position, "max_position", minimum=-1_000_000, maximum=1_000_000)
+        if high <= low:
+            raise ValidationError(
+                "max_position must be greater than min_position", code="bad_limits"
+            )
+        home = low if home_position is None else home_position
+        if not low <= home <= high:
+            raise ValidationError(
+                f"home_position {home} is outside the travel limits {low}..{high}",
+                code="outside_limits",
+            )
+        speed = bounded_int(max_speed, "max_speed", minimum=1, maximum=10_000)
+        capacity = bounded_int(
+            load_capacity_grams, "load_capacity_grams", minimum=1, maximum=100_000_000
+        )
+        interval = bounded_int(
+            service_interval_days, "service_interval_days", minimum=7, maximum=3650
+        )
         if conn.execute("SELECT id FROM automation_axes WHERE code = ?", (axis_code,)).fetchone():
             raise ConflictError(f"automation axis {axis_code} already exists", code="axis_exists")
         cursor = conn.execute(
@@ -218,31 +222,31 @@ def set_axis_status(
     on the given date -- the paperwork, not a verbal nod.
     """
     status = _choice(status, AXIS_STATUSES, "status")
-    axis = get_axis(conn, code)
-    current = str(axis["status"])
-    if status == current:
-        raise StateError(f"{axis['code']} is already {status}", code="bad_transition")
-    if current == "retired":
-        raise StateError(f"{axis['code']} is retired; that is final", code="bad_transition")
-    if status == "retired" and int(axis["live_move_count"]) > 0:
-        raise StateError(
-            f"{axis['code']} still has {axis['live_move_count']} live move(s) plotted",
-            code="axis_has_moves",
-        )
-    if status == "active" and current == "maintenance":
-        if on is None:
-            raise ValidationError(
-                "returning an axis to service needs the date to check"
-                " its inspection against (--on)",
-                code="date_required",
-            )
-        blocker = _inspection_blocker(conn, int(axis["id"]), parse_date(on, "on"))
-        if blocker is not None:
-            raise StateError(
-                f"{axis['code']} cannot return to service: {blocker}",
-                code="inspection_invalid",
-            )
     with mutate(conn):
+        axis = get_axis(conn, code)
+        current = str(axis["status"])
+        if status == current:
+            raise StateError(f"{axis['code']} is already {status}", code="bad_transition")
+        if current == "retired":
+            raise StateError(f"{axis['code']} is retired; that is final", code="bad_transition")
+        if status == "retired" and int(axis["live_move_count"]) > 0:
+            raise StateError(
+                f"{axis['code']} still has {axis['live_move_count']} live move(s) plotted",
+                code="axis_has_moves",
+            )
+        if status == "active" and current == "maintenance":
+            if on is None:
+                raise ValidationError(
+                    "returning an axis to service needs the date to check"
+                    " its inspection against (--on)",
+                    code="date_required",
+                )
+            blocker = _inspection_blocker(conn, int(axis["id"]), parse_date(on, "on"))
+            if blocker is not None:
+                raise StateError(
+                    f"{axis['code']} cannot return to service: {blocker}",
+                    code="inspection_invalid",
+                )
         conn.execute("UPDATE automation_axes SET status = ? WHERE id = ?", (status, axis["id"]))
         audit.record(
             conn,
@@ -337,25 +341,28 @@ def add_inspection(
     recorded in date order so the latest row is always the truth.
     """
     result = _choice(result, INSPECTION_RESULTS, "result")
-    axis = get_axis(conn, axis_code)
-    if axis["status"] == "retired":
-        raise StateError(f"{axis['code']} is retired and is not inspected", code="axis_retired")
-    inspector = people.get_person(conn, inspector_code)
-    inspected = parse_date(inspected_on, "inspected_on")
-    cost = bounded_int(cost_cents, "cost_cents", minimum=0, maximum=10_000_000)
-    note_text = clean_text(notes, "notes", max_length=1000, allow_empty=True)
-    if result in ("advisory", "fail") and not note_text:
-        raise ValidationError(f"a {result} inspection needs a written note", code="note_required")
-    latest = _latest_inspection(conn, int(axis["id"]))
-    if latest is not None and inspected.isoformat() < str(latest["inspected_on"]):
-        raise ValidationError(
-            f"inspections are recorded in date order; the latest is" f" {latest['inspected_on']}",
-            code="out_of_order",
-        )
-    expires: date | None = None
-    if result in ("pass", "advisory"):
-        expires = inspected + timedelta(days=int(axis["service_interval_days"]))
     with mutate(conn):
+        axis = get_axis(conn, axis_code)
+        if axis["status"] == "retired":
+            raise StateError(f"{axis['code']} is retired and is not inspected", code="axis_retired")
+        inspector = people.get_person(conn, inspector_code)
+        inspected = parse_date(inspected_on, "inspected_on")
+        cost = bounded_int(cost_cents, "cost_cents", minimum=0, maximum=10_000_000)
+        note_text = clean_text(notes, "notes", max_length=1000, allow_empty=True)
+        if result in ("advisory", "fail") and not note_text:
+            raise ValidationError(
+                f"a {result} inspection needs a written note", code="note_required"
+            )
+        latest = _latest_inspection(conn, int(axis["id"]))
+        if latest is not None and inspected.isoformat() < str(latest["inspected_on"]):
+            raise ValidationError(
+                f"inspections are recorded in date order; the latest is"
+                f" {latest['inspected_on']}",
+                code="out_of_order",
+            )
+        expires: date | None = None
+        if result in ("pass", "advisory"):
+            expires = inspected + timedelta(days=int(axis["service_interval_days"]))
         cursor = conn.execute(
             "INSERT INTO automation_inspections (axis_id, inspector_id,"
             " inspected_on, result, expires_on, cost_cents, notes)"
@@ -483,32 +490,32 @@ def certify_operator(
 ) -> dict[str, Any]:
     """Certify a person to run one axis for a date range."""
     level = _choice(level, CERTIFICATION_LEVELS, "level")
-    axis = get_axis(conn, axis_code)
-    if axis["status"] == "retired":
-        raise StateError(
-            f"{axis['code']} is retired; nobody is certified on it", code="axis_retired"
-        )
-    person = people.get_person(conn, person_code)
-    certified = parse_date(certified_on, "certified_on")
-    expires = parse_date(expires_on, "expires_on")
-    if expires <= certified:
-        raise ValidationError(
-            "certification expiry must follow the certification date",
-            code="bad_range",
-        )
-    clash = conn.execute(
-        "SELECT id FROM automation_certifications"
-        " WHERE axis_id = ? AND person_id = ? AND revoked_on IS NULL"
-        " AND certified_on <= ? AND expires_on >= ?",
-        (axis["id"], person["id"], expires.isoformat(), certified.isoformat()),
-    ).fetchone()
-    if clash is not None:
-        raise ConflictError(
-            f"{person['code']} already holds a certification on"
-            f" {axis['code']} overlapping those dates",
-            code="certification_overlap",
-        )
     with mutate(conn):
+        axis = get_axis(conn, axis_code)
+        if axis["status"] == "retired":
+            raise StateError(
+                f"{axis['code']} is retired; nobody is certified on it", code="axis_retired"
+            )
+        person = people.get_person(conn, person_code)
+        certified = parse_date(certified_on, "certified_on")
+        expires = parse_date(expires_on, "expires_on")
+        if expires <= certified:
+            raise ValidationError(
+                "certification expiry must follow the certification date",
+                code="bad_range",
+            )
+        clash = conn.execute(
+            "SELECT id FROM automation_certifications"
+            " WHERE axis_id = ? AND person_id = ? AND revoked_on IS NULL"
+            " AND certified_on <= ? AND expires_on >= ?",
+            (axis["id"], person["id"], expires.isoformat(), certified.isoformat()),
+        ).fetchone()
+        if clash is not None:
+            raise ConflictError(
+                f"{person['code']} already holds a certification on"
+                f" {axis['code']} overlapping those dates",
+                code="certification_overlap",
+            )
         cursor = conn.execute(
             "INSERT INTO automation_certifications (axis_id, person_id,"
             " level, certified_on, expires_on) VALUES (?, ?, ?, ?, ?)",
@@ -536,17 +543,19 @@ def revoke_certification(
     conn: sqlite3.Connection, actor: str, certification_id: int, *, revoked_on: str
 ) -> dict[str, Any]:
     """Revoke a certification; the operator stops running the axis."""
-    certification = _certification_view(conn, certification_id)
-    if certification["revoked_on"] is not None:
-        raise StateError(
-            f"certification #{certification_id} was already revoked on"
-            f" {certification['revoked_on']}",
-            code="already_revoked",
-        )
-    revoked = parse_date(revoked_on, "revoked_on")
-    if revoked.isoformat() < str(certification["certified_on"]):
-        raise ValidationError("revocation cannot precede the certification date", code="bad_range")
     with mutate(conn):
+        certification = _certification_view(conn, certification_id)
+        if certification["revoked_on"] is not None:
+            raise StateError(
+                f"certification #{certification_id} was already revoked on"
+                f" {certification['revoked_on']}",
+                code="already_revoked",
+            )
+        revoked = parse_date(revoked_on, "revoked_on")
+        if revoked.isoformat() < str(certification["certified_on"]):
+            raise ValidationError(
+                "revocation cannot precede the certification date", code="bad_range"
+            )
         conn.execute(
             "UPDATE automation_certifications SET revoked_on = ? WHERE id = ?",
             (revoked.isoformat(), certification_id),
@@ -652,69 +661,71 @@ def add_move(
     window may not overlap another live move on the same axis in
     the same production.
     """
-    production = productions.get_production(conn, production_code)
-    axis = get_axis(conn, axis_code)
-    if axis["status"] == "retired":
-        raise StateError(f"{axis['code']} is retired and takes no moves", code="axis_retired")
-    if production["stage_id"] is not None and int(production["stage_id"]) != int(axis["stage_id"]):
-        raise ConflictError(
-            f"{axis['code']} is fixed to another stage than" f" {production['code']} plays on",
-            code="stage_mismatch",
-        )
-    cue = bounded_int(cue_seconds, "cue_seconds", minimum=0, maximum=86_400)
-    for field, position in (
-        ("from_position", from_position),
-        ("to_position", to_position),
-    ):
-        if not int(axis["min_position"]) <= position <= int(axis["max_position"]):
-            raise ValidationError(
-                f"{field} {position} is outside {axis['code']} travel"
-                f" limits {axis['min_position']}..{axis['max_position']}"
-                f" {axis['unit']}",
-                code="outside_limits",
-            )
-    if from_position == to_position:
-        raise ValidationError(
-            "a move must travel: from and to positions are the same",
-            code="no_travel",
-        )
-    load = bounded_int(load_grams, "load_grams", minimum=0, maximum=100_000_000)
-    if load > int(axis["load_capacity_grams"]):
-        raise ValidationError(
-            f"load {load}g exceeds {axis['code']} capacity" f" {axis['load_capacity_grams']}g",
-            code="overloaded",
-        )
-    distance = abs(to_position - from_position)
-    fastest = -(-distance // int(axis["max_speed"]))
-    duration = bounded_int(
-        duration_seconds if duration_seconds is not None else fastest,
-        "duration_seconds",
-        minimum=1,
-        maximum=3600,
-    )
-    if duration < fastest:
-        raise ValidationError(
-            f"{distance} {axis['unit']} at most {axis['max_speed']}"
-            f" {axis['unit']}/s needs at least {fastest}s, not {duration}s",
-            code="too_fast",
-        )
-    operator_id: int | None = None
-    if operator_code is not None:
-        operator_id = int(_require_operator(conn, axis, operator_code)["id"])
-    clash = conn.execute(
-        "SELECT id, cue_label FROM automation_moves"
-        " WHERE axis_id = ? AND production_id = ?"
-        " AND status IN ('draft', 'plotted', 'approved')"
-        " AND cue_seconds < ? AND ? < cue_seconds + duration_seconds",
-        (axis["id"], production["id"], cue + duration, cue),
-    ).fetchone()
-    if clash is not None:
-        raise ConflictError(
-            f"{axis['code']} already moves at cue {clash['cue_label']}"
-            f" (move #{clash['id']}) overlapping {cue}s..{cue + duration}s",
-            code="move_overlap",
-        )
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        axis = get_axis(conn, axis_code)
+        if axis["status"] == "retired":
+            raise StateError(f"{axis['code']} is retired and takes no moves", code="axis_retired")
+        if production["stage_id"] is not None and int(production["stage_id"]) != int(
+            axis["stage_id"]
+        ):
+            raise ConflictError(
+                f"{axis['code']} is fixed to another stage than" f" {production['code']} plays on",
+                code="stage_mismatch",
+            )
+        cue = bounded_int(cue_seconds, "cue_seconds", minimum=0, maximum=86_400)
+        for field, position in (
+            ("from_position", from_position),
+            ("to_position", to_position),
+        ):
+            if not int(axis["min_position"]) <= position <= int(axis["max_position"]):
+                raise ValidationError(
+                    f"{field} {position} is outside {axis['code']} travel"
+                    f" limits {axis['min_position']}..{axis['max_position']}"
+                    f" {axis['unit']}",
+                    code="outside_limits",
+                )
+        if from_position == to_position:
+            raise ValidationError(
+                "a move must travel: from and to positions are the same",
+                code="no_travel",
+            )
+        load = bounded_int(load_grams, "load_grams", minimum=0, maximum=100_000_000)
+        if load > int(axis["load_capacity_grams"]):
+            raise ValidationError(
+                f"load {load}g exceeds {axis['code']} capacity" f" {axis['load_capacity_grams']}g",
+                code="overloaded",
+            )
+        distance = abs(to_position - from_position)
+        fastest = -(-distance // int(axis["max_speed"]))
+        duration = bounded_int(
+            duration_seconds if duration_seconds is not None else fastest,
+            "duration_seconds",
+            minimum=1,
+            maximum=3600,
+        )
+        if duration < fastest:
+            raise ValidationError(
+                f"{distance} {axis['unit']} at most {axis['max_speed']}"
+                f" {axis['unit']}/s needs at least {fastest}s, not {duration}s",
+                code="too_fast",
+            )
+        operator_id: int | None = None
+        if operator_code is not None:
+            operator_id = int(_require_operator(conn, axis, operator_code)["id"])
+        clash = conn.execute(
+            "SELECT id, cue_label FROM automation_moves"
+            " WHERE axis_id = ? AND production_id = ?"
+            " AND status IN ('draft', 'plotted', 'approved')"
+            " AND cue_seconds < ? AND ? < cue_seconds + duration_seconds",
+            (axis["id"], production["id"], cue + duration, cue),
+        ).fetchone()
+        if clash is not None:
+            raise ConflictError(
+                f"{axis['code']} already moves at cue {clash['cue_label']}"
+                f" (move #{clash['id']}) overlapping {cue}s..{cue + duration}s",
+                code="move_overlap",
+            )
         cursor = conn.execute(
             "INSERT INTO automation_moves (production_id, axis_id,"
             " operator_id, cue_label, cue_seconds, from_position,"
@@ -794,25 +805,26 @@ def set_move_status(
     the axis must be in service. Cutting frees the cue window.
     """
     status = _choice(status, MOVE_STATUSES, "status")
-    move = _move_view(conn, move_id)
-    current = str(move["status"])
-    if status not in _MOVE_TRANSITIONS[current]:
-        raise StateError(
-            f"move #{move_id} is {current}; it cannot become {status}",
-            code="bad_transition",
-        )
-    if status == "approved":
-        if move["operator_id"] is None:
-            raise StateError(
-                f"move #{move_id} has no operator assigned; it cannot" " be approved",
-                code="operator_missing",
-            )
-        if move["axis_status"] != "active":
-            raise StateError(
-                f"{move['axis_code']} is {move['axis_status']}; its" " moves cannot be approved",
-                code="axis_not_active",
-            )
     with mutate(conn):
+        move = _move_view(conn, move_id)
+        current = str(move["status"])
+        if status not in _MOVE_TRANSITIONS[current]:
+            raise StateError(
+                f"move #{move_id} is {current}; it cannot become {status}",
+                code="bad_transition",
+            )
+        if status == "approved":
+            if move["operator_id"] is None:
+                raise StateError(
+                    f"move #{move_id} has no operator assigned; it cannot" " be approved",
+                    code="operator_missing",
+                )
+            if move["axis_status"] != "active":
+                raise StateError(
+                    f"{move['axis_code']} is {move['axis_status']}; its"
+                    " moves cannot be approved",
+                    code="axis_not_active",
+                )
         conn.execute("UPDATE automation_moves SET status = ? WHERE id = ?", (status, move_id))
         audit.record(
             conn,
@@ -829,15 +841,15 @@ def assign_operator(
     conn: sqlite3.Connection, actor: str, move_id: int, person_code: str
 ) -> dict[str, Any]:
     """Assign a certified operator to a draft or plotted move."""
-    move = _move_view(conn, move_id)
-    if move["status"] not in ("draft", "plotted"):
-        raise StateError(
-            f"move #{move_id} is {move['status']}; its operator is settled",
-            code="bad_transition",
-        )
-    axis = _axis_view(conn, int(move["axis_id"]))
-    operator = _require_operator(conn, axis, person_code)
     with mutate(conn):
+        move = _move_view(conn, move_id)
+        if move["status"] not in ("draft", "plotted"):
+            raise StateError(
+                f"move #{move_id} is {move['status']}; its operator is settled",
+                code="bad_transition",
+            )
+        axis = _axis_view(conn, int(move["axis_id"]))
+        operator = _require_operator(conn, axis, person_code)
         conn.execute(
             "UPDATE automation_moves SET operator_id = ? WHERE id = ?",
             (operator["id"], move_id),
@@ -917,78 +929,78 @@ def log_execution(
     A fault grounds the axis until it passes inspection again.
     """
     outcome = _choice(outcome, EXECUTION_OUTCOMES, "outcome")
-    move = _move_view(conn, move_id)
-    if move["status"] != "approved":
-        raise StateError(
-            f"move #{move_id} is {move['status']}; only approved moves run",
-            code="move_not_approved",
-        )
-    performance = _performance(conn, performance_id)
-    if int(performance["production_id"]) != int(move["production_id"]):
-        raise ValidationError(
-            f"performance #{performance_id} is {performance['production_code']},"
-            f" not {move['production_code']}",
-            code="performance_mismatch",
-        )
-    if int(performance["stage_id"]) != int(move["axis_stage_id"]):
-        raise ConflictError(
-            f"{move['axis_code']} is fixed to another stage than"
-            f" performance #{performance_id} plays on",
-            code="stage_mismatch",
-        )
-    if move["axis_status"] != "active":
-        raise StateError(
-            f"{move['axis_code']} is {move['axis_status']} and does not run",
-            code="axis_not_active",
-        )
-    show_date = parse_datetime(str(performance["starts_at"]), "starts_at").date()
-    blocker = _inspection_blocker(conn, int(move["axis_id"]), show_date)
-    if blocker is not None:
-        raise StateError(
-            f"{move['axis_code']} may not run on {show_date}: {blocker}",
-            code="inspection_invalid",
-        )
-    if operator_code is not None:
-        operator = people.get_person(conn, operator_code)
-    elif move["operator_id"] is not None:
-        operator = {"id": move["operator_id"], "code": move["operator_code"]}
-    else:  # pragma: no cover - approval already requires an operator
-        raise StateError(f"move #{move_id} has no operator", code="operator_missing")
-    if not _certified_on(conn, int(move["axis_id"]), int(operator["id"]), show_date):
-        raise StateError(
-            f"{operator['code']} holds no certification for"
-            f" {move['axis_code']} covering {show_date}",
-            code="operator_uncertified",
-        )
-    note_text = clean_text(notes, "notes", max_length=1000, allow_empty=True)
-    if outcome in ("faulted", "aborted", "skipped") and not note_text:
-        raise ValidationError(f"a {outcome} move needs a written note", code="note_required")
-    repair = bounded_int(repair_cost_cents, "repair_cost_cents", minimum=0, maximum=10_000_000)
-    if repair > 0 and outcome not in ("faulted", "aborted"):
-        raise ValidationError(
-            "repair costs attach to faulted or aborted moves",
-            code="repair_cost_outcome",
-        )
-    actual: int | None = None
-    if actual_duration_seconds is not None:
-        actual = bounded_int(
-            actual_duration_seconds,
-            "actual_duration_seconds",
-            minimum=1,
-            maximum=3600,
-        )
-    elif outcome == "completed":
-        actual = int(move["duration_seconds"])
-    executed = parse_datetime(executed_at, "executed_at")
-    if conn.execute(
-        "SELECT id FROM automation_executions" " WHERE move_id = ? AND performance_id = ?",
-        (move_id, performance_id),
-    ).fetchone():
-        raise ConflictError(
-            f"move #{move_id} is already logged for performance" f" #{performance_id}",
-            code="execution_exists",
-        )
     with mutate(conn):
+        move = _move_view(conn, move_id)
+        if move["status"] != "approved":
+            raise StateError(
+                f"move #{move_id} is {move['status']}; only approved moves run",
+                code="move_not_approved",
+            )
+        performance = _performance(conn, performance_id)
+        if int(performance["production_id"]) != int(move["production_id"]):
+            raise ValidationError(
+                f"performance #{performance_id} is {performance['production_code']},"
+                f" not {move['production_code']}",
+                code="performance_mismatch",
+            )
+        if int(performance["stage_id"]) != int(move["axis_stage_id"]):
+            raise ConflictError(
+                f"{move['axis_code']} is fixed to another stage than"
+                f" performance #{performance_id} plays on",
+                code="stage_mismatch",
+            )
+        if move["axis_status"] != "active":
+            raise StateError(
+                f"{move['axis_code']} is {move['axis_status']} and does not run",
+                code="axis_not_active",
+            )
+        show_date = parse_datetime(str(performance["starts_at"]), "starts_at").date()
+        blocker = _inspection_blocker(conn, int(move["axis_id"]), show_date)
+        if blocker is not None:
+            raise StateError(
+                f"{move['axis_code']} may not run on {show_date}: {blocker}",
+                code="inspection_invalid",
+            )
+        if operator_code is not None:
+            operator = people.get_person(conn, operator_code)
+        elif move["operator_id"] is not None:
+            operator = {"id": move["operator_id"], "code": move["operator_code"]}
+        else:  # pragma: no cover - approval already requires an operator
+            raise StateError(f"move #{move_id} has no operator", code="operator_missing")
+        if not _certified_on(conn, int(move["axis_id"]), int(operator["id"]), show_date):
+            raise StateError(
+                f"{operator['code']} holds no certification for"
+                f" {move['axis_code']} covering {show_date}",
+                code="operator_uncertified",
+            )
+        note_text = clean_text(notes, "notes", max_length=1000, allow_empty=True)
+        if outcome in ("faulted", "aborted", "skipped") and not note_text:
+            raise ValidationError(f"a {outcome} move needs a written note", code="note_required")
+        repair = bounded_int(repair_cost_cents, "repair_cost_cents", minimum=0, maximum=10_000_000)
+        if repair > 0 and outcome not in ("faulted", "aborted"):
+            raise ValidationError(
+                "repair costs attach to faulted or aborted moves",
+                code="repair_cost_outcome",
+            )
+        actual: int | None = None
+        if actual_duration_seconds is not None:
+            actual = bounded_int(
+                actual_duration_seconds,
+                "actual_duration_seconds",
+                minimum=1,
+                maximum=3600,
+            )
+        elif outcome == "completed":
+            actual = int(move["duration_seconds"])
+        executed = parse_datetime(executed_at, "executed_at")
+        if conn.execute(
+            "SELECT id FROM automation_executions" " WHERE move_id = ? AND performance_id = ?",
+            (move_id, performance_id),
+        ).fetchone():
+            raise ConflictError(
+                f"move #{move_id} is already logged for performance" f" #{performance_id}",
+                code="execution_exists",
+            )
         cursor = conn.execute(
             "INSERT INTO automation_executions (move_id, performance_id,"
             " operator_id, executed_at, outcome, actual_duration_seconds,"

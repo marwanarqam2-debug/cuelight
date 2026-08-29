@@ -228,31 +228,31 @@ def open_session(
         raise ValidationError("opened_at must fall on the business date", code="bad_business_date")
     bounded_cents(opening_float_cents, "opening_float_cents")
     bounded_cents(variance_threshold_cents, "variance_threshold_cents", maximum=10_000_000)
-    venue = venues.get_venue(conn, venue_code)
-    if venue["status"] == "closed":
-        raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
-    if performance_id is not None:
-        row = conn.execute(
-            "SELECT pf.starts_at, pf.status, st.venue_id FROM performances pf"
-            " JOIN stages st ON st.id = pf.stage_id WHERE pf.id = ?",
-            (performance_id,),
-        ).fetchone()
-        if row is None:
-            raise NotFoundError(
-                f"performance #{performance_id} not found", code="performance_not_found"
-            )
-        if int(row["venue_id"]) != int(venue["id"]):
-            raise ValidationError(
-                "performance is at a different venue", code="performance_venue_mismatch"
-            )
-        if parse_datetime(str(row["starts_at"]), "starts_at").date() != business:
-            raise ValidationError(
-                "performance does not fall on the business date",
-                code="performance_date_mismatch",
-            )
-        if row["status"] == "cancelled":
-            raise StateError("performance is cancelled", code="performance_cancelled")
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
+        if venue["status"] == "closed":
+            raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
+        if performance_id is not None:
+            row = conn.execute(
+                "SELECT pf.starts_at, pf.status, st.venue_id FROM performances pf"
+                " JOIN stages st ON st.id = pf.stage_id WHERE pf.id = ?",
+                (performance_id,),
+            ).fetchone()
+            if row is None:
+                raise NotFoundError(
+                    f"performance #{performance_id} not found", code="performance_not_found"
+                )
+            if int(row["venue_id"]) != int(venue["id"]):
+                raise ValidationError(
+                    "performance is at a different venue", code="performance_venue_mismatch"
+                )
+            if parse_datetime(str(row["starts_at"]), "starts_at").date() != business:
+                raise ValidationError(
+                    "performance does not fall on the business date",
+                    code="performance_date_mismatch",
+                )
+            if row["status"] == "cancelled":
+                raise StateError("performance is cancelled", code="performance_cancelled")
         if conn.execute("SELECT id FROM till_sessions WHERE code = ?", (session_code,)).fetchone():
             raise ConflictError(
                 f"till session {session_code} already exists", code="till_session_exists"
@@ -390,18 +390,18 @@ def add_movement(
     clean_reference = clean_text(reference, "reference", allow_empty=True)
     if kind in ("refund_payout", "safe_drop") and not clean_reference:
         raise ValidationError(f"a {kind} needs a reference", code="movement_reference_required")
-    session = _session_record(conn, session_code)
-    if session["status"] != "open":
-        raise StateError(
-            f"till session {session['code']} is {session['status']};"
-            " movements need an open session",
-            code="bad_till_transition",
-        )
-    if occurred < parse_datetime(str(session["opened_at"]), "opened_at"):
-        raise ValidationError(
-            "a movement cannot predate the session opening", code="bad_movement_time"
-        )
     with mutate(conn):
+        session = _session_record(conn, session_code)
+        if session["status"] != "open":
+            raise StateError(
+                f"till session {session['code']} is {session['status']};"
+                " movements need an open session",
+                code="bad_till_transition",
+            )
+        if occurred < parse_datetime(str(session["opened_at"]), "opened_at"):
+            raise ValidationError(
+                "a movement cannot predate the session opening", code="bad_movement_time"
+            )
         if conn.execute(
             "SELECT id FROM till_movements WHERE code = ?", (movement_code,)
         ).fetchone():
@@ -468,16 +468,20 @@ def count_session(
         choice(tender, TENDERS, "tender")
         bounded_cents(amount, f"{tender} counted_cents")
     counted_moment = parse_datetime(counted_at, "counted_at")
-    session = _session_record(conn, session_code)
-    if session["status"] not in ("open", "counted"):
-        raise StateError(
-            f"till session {session['code']} is {session['status']} and cannot be counted",
-            code="bad_till_transition",
-        )
-    if counted_moment < parse_datetime(str(session["opened_at"]), "opened_at"):
-        raise ValidationError("a count cannot predate the session opening", code="bad_count_time")
-    clean_explanation = clean_text(explanation, "explanation", max_length=1000, allow_empty=True)
     with mutate(conn):
+        session = _session_record(conn, session_code)
+        if session["status"] not in ("open", "counted"):
+            raise StateError(
+                f"till session {session['code']} is {session['status']} and cannot be counted",
+                code="bad_till_transition",
+            )
+        if counted_moment < parse_datetime(str(session["opened_at"]), "opened_at"):
+            raise ValidationError(
+                "a count cannot predate the session opening", code="bad_count_time"
+            )
+        clean_explanation = clean_text(
+            explanation, "explanation", max_length=1000, allow_empty=True
+        )
         conn.execute("DELETE FROM till_counts WHERE session_id = ?", (session["id"],))
         for tender in TENDERS:
             conn.execute(
@@ -507,14 +511,14 @@ def explain_variance(
     """Record the written explanation for an over-threshold variance."""
     actor = require_actor(actor)
     clean_explanation = clean_text(explanation, "explanation", max_length=1000)
-    session = _session_record(conn, session_code)
-    if session["status"] != "counted":
-        raise StateError(
-            f"till session {session['code']} is {session['status']};"
-            " count it before explaining a variance",
-            code="bad_till_transition",
-        )
     with mutate(conn):
+        session = _session_record(conn, session_code)
+        if session["status"] != "counted":
+            raise StateError(
+                f"till session {session['code']} is {session['status']};"
+                " count it before explaining a variance",
+                code="bad_till_transition",
+            )
         conn.execute(
             "UPDATE till_sessions SET variance_explanation = ? WHERE id = ?",
             (clean_explanation, session["id"]),
@@ -542,26 +546,26 @@ def sign_off_session(
     actor = require_actor(actor)
     signer = clean_text(signer_name, "signer_name")
     moment = parse_datetime(signed_off_at, "signed_off_at")
-    view = get_session(conn, session_code)
-    if view["status"] != "counted":
-        raise StateError(
-            f"till session {view['code']} is {view['status']};"
-            " only a counted session can be signed off",
-            code="bad_till_transition",
-        )
-    if signer.casefold() == str(view["operator_name"]).casefold():
-        raise ConflictError(
-            "the operator cannot sign off their own count", code="signer_is_operator"
-        )
-    variance = view["variance"]
-    if variance and variance["over_threshold"] and not view["variance_explanation"]:
-        raise StateError(
-            "an over-threshold variance needs a written explanation" " before sign-off",
-            code="variance_unexplained",
-        )
-    if moment < parse_datetime(str(view["counted_at"]), "counted_at"):
-        raise ValidationError("sign-off cannot predate the count", code="bad_signoff_time")
     with mutate(conn):
+        view = get_session(conn, session_code)
+        if view["status"] != "counted":
+            raise StateError(
+                f"till session {view['code']} is {view['status']};"
+                " only a counted session can be signed off",
+                code="bad_till_transition",
+            )
+        if signer.casefold() == str(view["operator_name"]).casefold():
+            raise ConflictError(
+                "the operator cannot sign off their own count", code="signer_is_operator"
+            )
+        variance = view["variance"]
+        if variance and variance["over_threshold"] and not view["variance_explanation"]:
+            raise StateError(
+                "an over-threshold variance needs a written explanation" " before sign-off",
+                code="variance_unexplained",
+            )
+        if moment < parse_datetime(str(view["counted_at"]), "counted_at"):
+            raise ValidationError("sign-off cannot predate the count", code="bad_signoff_time")
         conn.execute(
             "UPDATE till_sessions SET signer_name = ?, signed_off_at = ? WHERE id = ?",
             (signer, format_datetime(moment), view["id"]),
@@ -583,28 +587,28 @@ def close_session(
     """Close a counted session, gated on explanation and sign-off."""
     actor = require_actor(actor)
     closed = parse_datetime(closed_at, "closed_at")
-    view = get_session(conn, session_code)
-    if view["status"] != "counted":
-        raise StateError(
-            f"till session {view['code']} is {view['status']};" " count it before closing",
-            code="bad_till_transition",
-        )
-    if closed < parse_datetime(str(view["counted_at"]), "counted_at"):
-        raise ValidationError("closing cannot predate the count", code="bad_close_time")
-    variance = view["variance"]
-    if variance and variance["over_threshold"]:
-        if not view["variance_explanation"]:
-            raise StateError(
-                f"variance of {variance['total_cents']} cents exceeds the"
-                f" {variance['threshold_cents']} cent threshold and is unexplained",
-                code="variance_unexplained",
-            )
-        if not view["signer_name"]:
-            raise StateError(
-                "an over-threshold variance needs a second-person sign-off" " before closing",
-                code="signoff_required",
-            )
     with mutate(conn):
+        view = get_session(conn, session_code)
+        if view["status"] != "counted":
+            raise StateError(
+                f"till session {view['code']} is {view['status']};" " count it before closing",
+                code="bad_till_transition",
+            )
+        if closed < parse_datetime(str(view["counted_at"]), "counted_at"):
+            raise ValidationError("closing cannot predate the count", code="bad_close_time")
+        variance = view["variance"]
+        if variance and variance["over_threshold"]:
+            if not view["variance_explanation"]:
+                raise StateError(
+                    f"variance of {variance['total_cents']} cents exceeds the"
+                    f" {variance['threshold_cents']} cent threshold and is unexplained",
+                    code="variance_unexplained",
+                )
+            if not view["signer_name"]:
+                raise StateError(
+                    "an over-threshold variance needs a second-person sign-off" " before closing",
+                    code="signoff_required",
+                )
         conn.execute(
             "UPDATE till_sessions SET status = 'closed', closed_at = ? WHERE id = ?",
             (format_datetime(closed), view["id"]),
@@ -630,18 +634,18 @@ def void_session(
     """Void an open session opened in error; movements forbid it."""
     actor = require_actor(actor)
     clean_reason = clean_text(reason, "reason", max_length=500)
-    session = _session_record(conn, session_code)
-    if session["status"] != "open":
-        raise StateError(
-            f"till session {session['code']} is {session['status']} and cannot be voided",
-            code="bad_till_transition",
-        )
-    if int(session["movement_count"]) > 0:
-        raise StateError(
-            "a session with movements cannot be voided; count and close it",
-            code="session_has_movements",
-        )
     with mutate(conn):
+        session = _session_record(conn, session_code)
+        if session["status"] != "open":
+            raise StateError(
+                f"till session {session['code']} is {session['status']} and cannot be voided",
+                code="bad_till_transition",
+            )
+        if int(session["movement_count"]) > 0:
+            raise StateError(
+                "a session with movements cannot be voided; count and close it",
+                code="session_has_movements",
+            )
         conn.execute(
             "UPDATE till_sessions SET status = 'void', void_reason = ? WHERE id = ?",
             (clean_reason, session["id"]),
@@ -681,37 +685,38 @@ def create_banking_batch(
     cleaned = [clean_code(item, "till session code") for item in session_codes]
     if len(set(cleaned)) != len(cleaned):
         raise ValidationError("a session is listed twice", code="duplicate_session")
-    venue = venues.get_venue(conn, venue_code)
-    views = [get_session(conn, item) for item in cleaned]
-    for view in views:
-        if int(view["venue_id"]) != int(venue["id"]):
-            raise ValidationError(
-                f"session {view['code']} is at {view['venue_code']}," f" not {venue['code']}",
-                code="session_venue_mismatch",
-            )
-        if view["status"] != "closed":
-            raise StateError(
-                f"till session {view['code']} is {view['status']};" " only closed sessions bank",
-                code="session_not_closed",
-            )
-        if view["banking_batch_code"]:
-            raise ConflictError(
-                f"till session {view['code']} was already banked in"
-                f" {view['banking_batch_code']}",
-                code="session_already_banked",
-            )
-        if not view["bankable_cash_cents"]:
-            raise ConflictError(
-                f"till session {view['code']} has no bankable cash" " above its retained float",
-                code="nothing_to_bank",
-            )
-        if deposit < parse_date(str(view["business_on"]), "business_on"):
-            raise ValidationError(
-                "the deposit cannot predate a session's business date",
-                code="bad_deposit_date",
-            )
-    total = sum(int(view["bankable_cash_cents"]) for view in views)
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
+        views = [get_session(conn, item) for item in cleaned]
+        for view in views:
+            if int(view["venue_id"]) != int(venue["id"]):
+                raise ValidationError(
+                    f"session {view['code']} is at {view['venue_code']}," f" not {venue['code']}",
+                    code="session_venue_mismatch",
+                )
+            if view["status"] != "closed":
+                raise StateError(
+                    f"till session {view['code']} is {view['status']};"
+                    " only closed sessions bank",
+                    code="session_not_closed",
+                )
+            if view["banking_batch_code"]:
+                raise ConflictError(
+                    f"till session {view['code']} was already banked in"
+                    f" {view['banking_batch_code']}",
+                    code="session_already_banked",
+                )
+            if not view["bankable_cash_cents"]:
+                raise ConflictError(
+                    f"till session {view['code']} has no bankable cash" " above its retained float",
+                    code="nothing_to_bank",
+                )
+            if deposit < parse_date(str(view["business_on"]), "business_on"):
+                raise ValidationError(
+                    "the deposit cannot predate a session's business date",
+                    code="bad_deposit_date",
+                )
+        total = sum(int(view["bankable_cash_cents"]) for view in views)
         if conn.execute("SELECT id FROM banking_batches WHERE code = ?", (batch_code,)).fetchone():
             raise ConflictError(
                 f"banking batch {batch_code} already exists", code="banking_batch_exists"
@@ -826,8 +831,8 @@ def create_settlement(
         )
     bounded_cents(gross_cents, "gross_cents", maximum=1_000_000_000)
     bounded_int(fee_bp, "fee_bp", minimum=0, maximum=10_000)
-    venue = venues.get_venue(conn, venue_code)
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
         if conn.execute(
             "SELECT id FROM card_settlements WHERE code = ?", (settlement_code,)
         ).fetchone():
@@ -956,18 +961,18 @@ def settle_settlement(
     actor = require_actor(actor)
     settled = parse_date(settled_on, "settled_on")
     clean_reference = clean_text(reference, "reference")
-    settlement = _settlement_record(conn, code)
-    if settlement["status"] != "pending":
-        raise StateError(
-            f"card settlement {settlement['code']} is {settlement['status']}",
-            code="bad_settlement_transition",
-        )
-    if settled < parse_date(str(settlement["period_to_on"]), "period_to_on"):
-        raise ValidationError(
-            "a settlement cannot settle before its period ends",
-            code="bad_settlement_date",
-        )
     with mutate(conn):
+        settlement = _settlement_record(conn, code)
+        if settlement["status"] != "pending":
+            raise StateError(
+                f"card settlement {settlement['code']} is {settlement['status']}",
+                code="bad_settlement_transition",
+            )
+        if settled < parse_date(str(settlement["period_to_on"]), "period_to_on"):
+            raise ValidationError(
+                "a settlement cannot settle before its period ends",
+                code="bad_settlement_date",
+            )
         conn.execute(
             "UPDATE card_settlements SET status = 'settled', settled_on = ?,"
             " settlement_reference = ? WHERE id = ?",
@@ -994,14 +999,14 @@ def void_settlement(
     """Void a pending settlement; its chargebacks return to pending."""
     actor = require_actor(actor)
     clean_reason = clean_text(reason, "reason", max_length=500)
-    settlement = _settlement_record(conn, code)
-    if settlement["status"] != "pending":
-        raise StateError(
-            f"card settlement {settlement['code']} is {settlement['status']}"
-            " and cannot be voided",
-            code="bad_settlement_transition",
-        )
     with mutate(conn):
+        settlement = _settlement_record(conn, code)
+        if settlement["status"] != "pending":
+            raise StateError(
+                f"card settlement {settlement['code']} is {settlement['status']}"
+                " and cannot be voided",
+                code="bad_settlement_transition",
+            )
         released = conn.execute(
             "UPDATE card_chargebacks SET status = 'pending',"
             " applied_settlement_id = NULL"
@@ -1039,18 +1044,18 @@ def add_chargeback(
     bounded_cents(amount_cents, "amount_cents", minimum=1)
     clean_reason = clean_text(reason, "reason", max_length=500)
     received = parse_date(received_on, "received_on")
-    settlement = _settlement_record(conn, settlement_code)
-    if settlement["status"] == "void":
-        raise StateError(
-            f"card settlement {settlement['code']} is void",
-            code="bad_settlement_transition",
-        )
-    if received < parse_date(str(settlement["period_from_on"]), "period_from_on"):
-        raise ValidationError(
-            "a chargeback cannot predate the settlement period",
-            code="bad_chargeback_date",
-        )
     with mutate(conn):
+        settlement = _settlement_record(conn, settlement_code)
+        if settlement["status"] == "void":
+            raise StateError(
+                f"card settlement {settlement['code']} is void",
+                code="bad_settlement_transition",
+            )
+        if received < parse_date(str(settlement["period_from_on"]), "period_from_on"):
+            raise ValidationError(
+                "a chargeback cannot predate the settlement period",
+                code="bad_chargeback_date",
+            )
         if conn.execute(
             "SELECT id FROM card_chargebacks WHERE code = ?", (chargeback_code,)
         ).fetchone():
@@ -1130,13 +1135,14 @@ def void_chargeback(
     """Void a pending chargeback (for example one won on representment)."""
     actor = require_actor(actor)
     clean_reason = clean_text(reason, "reason", max_length=500)
-    chargeback = _chargeback_record(conn, code)
-    if chargeback["status"] != "pending":
-        raise StateError(
-            f"chargeback {chargeback['code']} is {chargeback['status']}" " and cannot be voided",
-            code="bad_chargeback_transition",
-        )
     with mutate(conn):
+        chargeback = _chargeback_record(conn, code)
+        if chargeback["status"] != "pending":
+            raise StateError(
+                f"chargeback {chargeback['code']} is {chargeback['status']}"
+                " and cannot be voided",
+                code="bad_chargeback_transition",
+            )
         conn.execute(
             "UPDATE card_chargebacks SET status = 'void', void_reason = ?" " WHERE id = ?",
             (clean_reason, chargeback["id"]),

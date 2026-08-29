@@ -208,13 +208,13 @@ def register_handler(
     handler_code = clean_code(code, "handler code")
     kind = _choice(licence_kind, LICENCE_KINDS, "licence_kind")
     scope = _choice(scope, HANDLER_SCOPES, "scope")
-    person = people.get_person(conn, person_code) if person_code else None
-    issued = parse_date(issued_on, "issued_on")
-    expires = parse_date(expires_on, "expires_on")
-    if expires <= issued:
-        raise ValidationError("expires_on must follow issued_on", code="bad_range")
-    number = clean_text(licence_number, "licence_number", max_length=60)
     with mutate(conn):
+        person = people.get_person(conn, person_code) if person_code else None
+        issued = parse_date(issued_on, "issued_on")
+        expires = parse_date(expires_on, "expires_on")
+        if expires <= issued:
+            raise ValidationError("expires_on must follow issued_on", code="bad_range")
+        number = clean_text(licence_number, "licence_number", max_length=60)
         _check_unique(conn, "animal_handlers", handler_code, "handler")
         if conn.execute(
             "SELECT id FROM animal_handlers WHERE licence_number = ?", (number,)
@@ -273,21 +273,21 @@ def renew_handler(
     licence_number: str | None = None,
 ) -> dict[str, Any]:
     """Renew a handler's licence."""
-    handler = get_handler(conn, code)
-    if handler["status"] == "revoked":
-        raise StateError(f"{handler['code']} is revoked", code="bad_transition")
-    issued = parse_date(issued_on, "issued_on")
-    expires = parse_date(expires_on, "expires_on")
-    if expires <= issued:
-        raise ValidationError("expires_on must follow issued_on", code="bad_range")
-    if issued.isoformat() < handler["issued_on"]:
-        raise ValidationError("a renewal cannot predate the current licence", code="bad_range")
-    number = (
-        clean_text(licence_number, "licence_number", max_length=60)
-        if licence_number
-        else handler["licence_number"]
-    )
     with mutate(conn):
+        handler = get_handler(conn, code)
+        if handler["status"] == "revoked":
+            raise StateError(f"{handler['code']} is revoked", code="bad_transition")
+        issued = parse_date(issued_on, "issued_on")
+        expires = parse_date(expires_on, "expires_on")
+        if expires <= issued:
+            raise ValidationError("expires_on must follow issued_on", code="bad_range")
+        if issued.isoformat() < handler["issued_on"]:
+            raise ValidationError("a renewal cannot predate the current licence", code="bad_range")
+        number = (
+            clean_text(licence_number, "licence_number", max_length=60)
+            if licence_number
+            else handler["licence_number"]
+        )
         if (
             number != handler["licence_number"]
             and conn.execute(
@@ -316,22 +316,22 @@ def set_handler_status(
     conn: sqlite3.Connection, actor: str, code: str, status: str, *, on: str, note: str = ""
 ) -> dict[str, Any]:
     """Suspend, reinstate or revoke a handler."""
-    handler = get_handler(conn, code)
-    status = _choice(status, HANDLER_STATUSES, "status")
-    day = parse_date(on, "on")
-    allowed = {
-        "active": ("suspended", "revoked"),
-        "suspended": ("active", "revoked"),
-        "revoked": (),
-    }
-    if status not in allowed[str(handler["status"])]:
-        raise StateError(
-            f"{handler['code']} is {handler['status']} and cannot become {status}",
-            code="bad_transition",
-        )
-    if status != "active" and not note.strip():
-        raise ValidationError(f"{status} needs a note", code="note_required")
     with mutate(conn):
+        handler = get_handler(conn, code)
+        status = _choice(status, HANDLER_STATUSES, "status")
+        day = parse_date(on, "on")
+        allowed = {
+            "active": ("suspended", "revoked"),
+            "suspended": ("active", "revoked"),
+            "revoked": (),
+        }
+        if status not in allowed[str(handler["status"])]:
+            raise StateError(
+                f"{handler['code']} is {handler['status']} and cannot become {status}",
+                code="bad_transition",
+            )
+        if status != "active" and not note.strip():
+            raise ValidationError(f"{status} needs a note", code="note_required")
         conn.execute(
             "UPDATE animal_handlers SET status = ?, status_on = ?, status_note = ? WHERE id = ?",
             (
@@ -423,16 +423,18 @@ def create_housing(
 ) -> dict[str, Any]:
     """Register animal housing at a venue."""
     housing_code = clean_code(code, "housing code")
-    venue = venues.get_venue(conn, venue_code)
-    if venue["status"] == "closed":
-        raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
-    capacity = bounded_int(capacity, "capacity", minimum=1, maximum=10000)
-    max_weight = bounded_int(max_weight_grams, "max_weight_grams", minimum=0, maximum=10_000_000)
-    allowed = "all"
-    if categories:
-        chosen = [_choice(item, CATEGORIES, "category") for item in categories]
-        allowed = ",".join(dict.fromkeys(chosen))
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
+        if venue["status"] == "closed":
+            raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
+        capacity = bounded_int(capacity, "capacity", minimum=1, maximum=10000)
+        max_weight = bounded_int(
+            max_weight_grams, "max_weight_grams", minimum=0, maximum=10_000_000
+        )
+        allowed = "all"
+        if categories:
+            chosen = [_choice(item, CATEGORIES, "category") for item in categories]
+            allowed = ",".join(dict.fromkeys(chosen))
         _check_unique(conn, "animal_housing", housing_code, "housing")
         cursor = conn.execute(
             "INSERT INTO animal_housing (code, name, venue_id, capacity,"
@@ -501,19 +503,19 @@ def inspect_housing(
     findings: str = "",
 ) -> dict[str, Any]:
     """Inspect housing: a fail quarantines it, a pass reopens it."""
-    housing = get_housing(conn, housing_code)
-    if housing["status"] == "closed":
-        raise StateError(f"{housing['code']} is closed", code="bad_transition")
-    outcome = _choice(outcome, INSPECTION_OUTCOMES, "outcome")
-    inspected = parse_date(inspected_on, "inspected_on")
-    if housing["last_inspected_on"] and inspected.isoformat() < housing["last_inspected_on"]:
-        raise ValidationError(
-            "an inspection cannot predate the latest recorded inspection", code="bad_range"
-        )
-    if outcome == "fail" and not findings.strip():
-        raise ValidationError("a failed inspection needs findings", code="findings_required")
-    next_due = inspected + timedelta(days=HOUSING_INSPECTION_DAYS)
     with mutate(conn):
+        housing = get_housing(conn, housing_code)
+        if housing["status"] == "closed":
+            raise StateError(f"{housing['code']} is closed", code="bad_transition")
+        outcome = _choice(outcome, INSPECTION_OUTCOMES, "outcome")
+        inspected = parse_date(inspected_on, "inspected_on")
+        if housing["last_inspected_on"] and inspected.isoformat() < housing["last_inspected_on"]:
+            raise ValidationError(
+                "an inspection cannot predate the latest recorded inspection", code="bad_range"
+            )
+        if outcome == "fail" and not findings.strip():
+            raise ValidationError("a failed inspection needs findings", code="findings_required")
+        next_due = inspected + timedelta(days=HOUSING_INSPECTION_DAYS)
         cursor = conn.execute(
             "INSERT INTO animal_housing_inspections (housing_id, inspected_on, inspector,"
             " outcome, findings, next_due_on) VALUES (?, ?, ?, ?, ?, ?)",
@@ -565,16 +567,16 @@ def close_housing(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str, note: str
 ) -> dict[str, Any]:
     """Close an empty housing unit."""
-    housing = get_housing(conn, code)
-    if housing["status"] == "closed":
-        raise StateError(f"{housing['code']} is already closed", code="bad_transition")
-    if int(housing["occupants"]):
-        raise StateError(
-            f"{housing['code']} still houses {housing['occupants']} animal(s)",
-            code="housing_not_empty",
-        )
-    day = parse_date(on, "on")
     with mutate(conn):
+        housing = get_housing(conn, code)
+        if housing["status"] == "closed":
+            raise StateError(f"{housing['code']} is already closed", code="bad_transition")
+        if int(housing["occupants"]):
+            raise StateError(
+                f"{housing['code']} still houses {housing['occupants']} animal(s)",
+                code="housing_not_empty",
+            )
+        day = parse_date(on, "on")
         conn.execute(
             "UPDATE animal_housing SET status = 'closed', status_on = ?, status_note = ?"
             " WHERE id = ?",
@@ -694,23 +696,28 @@ def register_animal(
     animal_code = clean_code(code, "animal code")
     category = _choice(category, CATEGORIES, "category")
     sex = _choice(sex, SEXES, "sex")
-    handler = get_handler(conn, handler_code) if handler_code else None
-    if handler is not None and handler["scope"] not in ("all", category):
-        raise StateError(
-            f"handler {handler['code']}'s licence scope is {handler['scope']}," f" not {category}",
-            code="handler_not_licensed",
-        )
-    born = parse_date(born_on, "born_on") if born_on else None
-    weight = bounded_int(weight_grams, "weight_grams", minimum=0, maximum=10_000_000)
-    per_day = bounded_int(max_appearances_per_day, "max_appearances_per_day", minimum=1, maximum=10)
-    consecutive = bounded_int(max_consecutive_days, "max_consecutive_days", minimum=1, maximum=30)
-    rest = bounded_int(min_rest_days, "min_rest_days", minimum=0, maximum=30)
-    min_age = bounded_int(min_age_months, "min_age_months", minimum=0, maximum=120)
-    max_age = bounded_int(max_age_years, "max_age_years", minimum=0, maximum=100)
-    if max_age and min_age > max_age * 12:
-        raise ValidationError("min_age_months exceeds max_age_years", code="bad_range")
-    chip = clean_text(microchip, "microchip", max_length=40, allow_empty=True)
     with mutate(conn):
+        handler = get_handler(conn, handler_code) if handler_code else None
+        if handler is not None and handler["scope"] not in ("all", category):
+            raise StateError(
+                f"handler {handler['code']}'s licence scope is {handler['scope']},"
+                f" not {category}",
+                code="handler_not_licensed",
+            )
+        born = parse_date(born_on, "born_on") if born_on else None
+        weight = bounded_int(weight_grams, "weight_grams", minimum=0, maximum=10_000_000)
+        per_day = bounded_int(
+            max_appearances_per_day, "max_appearances_per_day", minimum=1, maximum=10
+        )
+        consecutive = bounded_int(
+            max_consecutive_days, "max_consecutive_days", minimum=1, maximum=30
+        )
+        rest = bounded_int(min_rest_days, "min_rest_days", minimum=0, maximum=30)
+        min_age = bounded_int(min_age_months, "min_age_months", minimum=0, maximum=120)
+        max_age = bounded_int(max_age_years, "max_age_years", minimum=0, maximum=100)
+        if max_age and min_age > max_age * 12:
+            raise ValidationError("min_age_months exceeds max_age_years", code="bad_range")
+        chip = clean_text(microchip, "microchip", max_length=40, allow_empty=True)
         _check_unique(conn, "stage_animals", animal_code, "animal")
         if (
             chip
@@ -786,21 +793,21 @@ def update_weight(
     conn: sqlite3.Connection, actor: str, code: str, *, weight_grams: int, on: str
 ) -> dict[str, Any]:
     """Record a new weight; housing limits are re-checked at once."""
-    animal = get_animal(conn, code)
-    if animal["status"] == "deceased":
-        raise StateError(f"{animal['code']} is deceased", code="bad_transition")
-    weight = bounded_int(weight_grams, "weight_grams", minimum=1, maximum=10_000_000)
-    day = parse_date(on, "on")
-    if animal["housing_code"]:
-        housing = get_housing(conn, str(animal["housing_code"]))
-        max_weight = int(housing["max_weight_grams"])
-        if max_weight and weight > max_weight:
-            raise StateError(
-                f"{weight}g is over the {max_weight}g limit of {housing['code']};"
-                " move the animal first",
-                code="housing_weight_limit",
-            )
     with mutate(conn):
+        animal = get_animal(conn, code)
+        if animal["status"] == "deceased":
+            raise StateError(f"{animal['code']} is deceased", code="bad_transition")
+        weight = bounded_int(weight_grams, "weight_grams", minimum=1, maximum=10_000_000)
+        day = parse_date(on, "on")
+        if animal["housing_code"]:
+            housing = get_housing(conn, str(animal["housing_code"]))
+            max_weight = int(housing["max_weight_grams"])
+            if max_weight and weight > max_weight:
+                raise StateError(
+                    f"{weight}g is over the {max_weight}g limit of {housing['code']};"
+                    " move the animal first",
+                    code="housing_weight_limit",
+                )
         conn.execute(
             "UPDATE stage_animals SET weight_grams = ? WHERE id = ?", (weight, animal["id"])
         )
@@ -865,29 +872,29 @@ def record_vet_check(
     notes: str = "",
 ) -> dict[str, Any]:
     """Record a veterinary check; unfit suspends, fit may reinstate."""
-    animal = get_animal(conn, animal_code)
-    if animal["status"] in ("retired", "deceased"):
-        raise StateError(f"{animal['code']} is {animal['status']}", code="bad_transition")
-    kind = _choice(kind, VET_KINDS, "kind")
-    outcome = _choice(outcome, VET_OUTCOMES, "outcome")
-    checked = parse_date(checked_on, "checked_on")
-    if animal["last_vet_on"] and checked.isoformat() < animal["last_vet_on"]:
-        raise ValidationError(
-            "a vet check cannot predate the latest recorded check", code="bad_range"
-        )
-    if outcome == "fit_with_conditions" and not conditions.strip():
-        raise ValidationError(
-            "fit_with_conditions needs the conditions spelled out", code="conditions_required"
-        )
-    expires = (
-        parse_date(expires_on, "expires_on")
-        if expires_on
-        else checked + timedelta(days=VET_INTERVAL_DAYS)
-    )
-    if expires <= checked:
-        raise ValidationError("expires_on must follow checked_on", code="bad_range")
-    cost = bounded_cents(cost_cents, "cost_cents", maximum=MAX_MONEY_CENTS)
     with mutate(conn):
+        animal = get_animal(conn, animal_code)
+        if animal["status"] in ("retired", "deceased"):
+            raise StateError(f"{animal['code']} is {animal['status']}", code="bad_transition")
+        kind = _choice(kind, VET_KINDS, "kind")
+        outcome = _choice(outcome, VET_OUTCOMES, "outcome")
+        checked = parse_date(checked_on, "checked_on")
+        if animal["last_vet_on"] and checked.isoformat() < animal["last_vet_on"]:
+            raise ValidationError(
+                "a vet check cannot predate the latest recorded check", code="bad_range"
+            )
+        if outcome == "fit_with_conditions" and not conditions.strip():
+            raise ValidationError(
+                "fit_with_conditions needs the conditions spelled out", code="conditions_required"
+            )
+        expires = (
+            parse_date(expires_on, "expires_on")
+            if expires_on
+            else checked + timedelta(days=VET_INTERVAL_DAYS)
+        )
+        if expires <= checked:
+            raise ValidationError("expires_on must follow checked_on", code="bad_range")
+        cost = bounded_cents(cost_cents, "cost_cents", maximum=MAX_MONEY_CENTS)
         cursor = conn.execute(
             "INSERT INTO animal_vet_checks (animal_id, kind, checked_on, expires_on,"
             " vet_name, outcome, conditions, cost_cents, notes)"
@@ -993,23 +1000,23 @@ def place_animal(
     note: str = "",
 ) -> dict[str, Any]:
     """House an animal in a unit with a free place that fits it."""
-    animal = get_animal(conn, animal_code)
-    if animal["status"] in ("retired", "deceased"):
-        raise StateError(f"{animal['code']} is {animal['status']}", code="bad_transition")
-    if animal["placement_id"] is not None:
-        raise StateError(
-            f"{animal['code']} is already housed at {animal['housing_code']};"
-            " end that placement or record a transport",
-            code="already_housed",
-        )
-    housing = get_housing(conn, housing_code)
-    reasons = _housing_reasons(housing, animal)
-    if int(housing["places_left"]) < 1:
-        reasons.append(f"housing {housing['code']} is full")
-    if reasons:
-        raise StateError("; ".join(reasons), code="housing_blocked")
-    start = parse_date(from_on, "from_on")
     with mutate(conn):
+        animal = get_animal(conn, animal_code)
+        if animal["status"] in ("retired", "deceased"):
+            raise StateError(f"{animal['code']} is {animal['status']}", code="bad_transition")
+        if animal["placement_id"] is not None:
+            raise StateError(
+                f"{animal['code']} is already housed at {animal['housing_code']};"
+                " end that placement or record a transport",
+                code="already_housed",
+            )
+        housing = get_housing(conn, housing_code)
+        reasons = _housing_reasons(housing, animal)
+        if int(housing["places_left"]) < 1:
+            reasons.append(f"housing {housing['code']} is full")
+        if reasons:
+            raise StateError("; ".join(reasons), code="housing_blocked")
+        start = parse_date(from_on, "from_on")
         placement_id = _place(conn, animal, housing, start, note)
         audit.record(
             conn,
@@ -1026,14 +1033,14 @@ def end_placement(
     conn: sqlite3.Connection, actor: str, animal_code: str, *, to_on: str, note: str = ""
 ) -> dict[str, Any]:
     """End an animal's open placement (it leaves the housing)."""
-    animal = get_animal(conn, animal_code)
-    if animal["placement_id"] is None:
-        raise StateError(f"{animal['code']} is not housed anywhere", code="not_housed")
-    end = parse_date(to_on, "to_on")
-    if end.isoformat() < str(animal["housed_from_on"]):
-        raise ValidationError("to_on precedes the placement start", code="bad_range")
-    placement_id = int(animal["placement_id"])
     with mutate(conn):
+        animal = get_animal(conn, animal_code)
+        if animal["placement_id"] is None:
+            raise StateError(f"{animal['code']} is not housed anywhere", code="not_housed")
+        end = parse_date(to_on, "to_on")
+        if end.isoformat() < str(animal["housed_from_on"]):
+            raise ValidationError("to_on precedes the placement start", code="bad_range")
+        placement_id = int(animal["placement_id"])
         conn.execute(
             "UPDATE animal_placements SET to_on = ?,"
             " note = CASE WHEN ? <> '' THEN ? ELSE note END WHERE id = ?",
@@ -1160,35 +1167,35 @@ def create_engagement(
 ) -> dict[str, Any]:
     """Draft an engagement of an animal to a production."""
     engagement_code = clean_code(code, "engagement code")
-    animal = get_animal(conn, animal_code)
-    if animal["status"] in ("retired", "deceased"):
-        raise StateError(f"{animal['code']} is {animal['status']}", code="bad_transition")
-    production = productions.get_production(conn, production_code)
-    if production["status"] in productions.FROZEN:
-        raise StateError(
-            f"production {production['code']} is {production['status']}",
-            code="production_frozen",
-        )
-    handler = get_handler(conn, handler_code)
-    if handler["scope"] not in ("all", animal["category"]):
-        raise StateError(
-            f"handler {handler['code']}'s licence scope is {handler['scope']},"
-            f" not {animal['category']}",
-            code="handler_not_licensed",
-        )
-    starts = parse_date(starts_on, "starts_on")
-    ends = parse_date(ends_on, "ends_on")
-    if ends < starts:
-        raise ValidationError("ends_on precedes starts_on", code="bad_range")
-    fee = bounded_cents(fee_cents, "fee_cents", maximum=MAX_MONEY_CENTS)
-    rehearsal_fee = bounded_cents(
-        rehearsal_fee_cents, "rehearsal_fee_cents", maximum=MAX_MONEY_CENTS
-    )
-    cancel_bp = bounded_int(cancel_fee_bp, "cancel_fee_bp", minimum=0, maximum=10_000)
-    contracted = bounded_int(
-        contracted_appearances, "contracted_appearances", minimum=0, maximum=100_000
-    )
     with mutate(conn):
+        animal = get_animal(conn, animal_code)
+        if animal["status"] in ("retired", "deceased"):
+            raise StateError(f"{animal['code']} is {animal['status']}", code="bad_transition")
+        production = productions.get_production(conn, production_code)
+        if production["status"] in productions.FROZEN:
+            raise StateError(
+                f"production {production['code']} is {production['status']}",
+                code="production_frozen",
+            )
+        handler = get_handler(conn, handler_code)
+        if handler["scope"] not in ("all", animal["category"]):
+            raise StateError(
+                f"handler {handler['code']}'s licence scope is {handler['scope']},"
+                f" not {animal['category']}",
+                code="handler_not_licensed",
+            )
+        starts = parse_date(starts_on, "starts_on")
+        ends = parse_date(ends_on, "ends_on")
+        if ends < starts:
+            raise ValidationError("ends_on precedes starts_on", code="bad_range")
+        fee = bounded_cents(fee_cents, "fee_cents", maximum=MAX_MONEY_CENTS)
+        rehearsal_fee = bounded_cents(
+            rehearsal_fee_cents, "rehearsal_fee_cents", maximum=MAX_MONEY_CENTS
+        )
+        cancel_bp = bounded_int(cancel_fee_bp, "cancel_fee_bp", minimum=0, maximum=10_000)
+        contracted = bounded_int(
+            contracted_appearances, "contracted_appearances", minimum=0, maximum=100_000
+        )
         _check_unique(conn, "animal_engagements", engagement_code, "engagement")
         cursor = conn.execute(
             "INSERT INTO animal_engagements (code, animal_id, production_id, handler_id,"
@@ -1255,43 +1262,43 @@ def activate_engagement(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str
 ) -> dict[str, Any]:
     """Activate a draft engagement once every welfare gate passes."""
-    engagement = get_engagement(conn, code)
-    if engagement["status"] != "draft":
-        raise StateError(
-            f"{engagement['code']} is {engagement['status']}, not draft", code="bad_transition"
-        )
-    day = parse_date(on, "on")
-    animal = get_animal(conn, str(engagement["animal_code"]))
-    handler = get_handler(conn, str(engagement["handler_code"]))
-    starts = parse_date(str(engagement["starts_on"]), "starts_on")
-    reasons: list[str] = []
-    if animal["status"] != "active":
-        reasons.append(f"{animal['code']} is {animal['status']}")
-    if int(animal["open_incidents"]):
-        reasons.append(f"{animal['code']} has open incidents")
-    reasons += _vet_reasons(conn, animal, starts)
-    reasons += _handler_reasons(handler, str(animal["category"]), starts)
-    production = productions.get_production(conn, str(engagement["production_code"]))
-    if production["status"] in productions.FROZEN:
-        reasons.append(f"production {production['code']} is {production['status']}")
-    # Exclusivity cuts both ways: an exclusive engagement cannot overlap
-    # any live one, and a plain one cannot overlap an exclusive live one.
-    for other in list_engagements(conn, animal_code=str(animal["code"]), status="active"):
-        if (
-            other["starts_on"] <= engagement["ends_on"]
-            and engagement["starts_on"] <= other["ends_on"]
-            and (engagement["exclusive"] or other["exclusive"])
-        ):
-            reasons.append(
-                f"overlaps exclusive engagement {other['code']}"
-                f" ({other['starts_on']} to {other['ends_on']})"
-            )
-    if reasons:
-        raise StateError(
-            f"{engagement['code']} cannot activate: {'; '.join(reasons)}",
-            code="engagement_blocked",
-        )
     with mutate(conn):
+        engagement = get_engagement(conn, code)
+        if engagement["status"] != "draft":
+            raise StateError(
+                f"{engagement['code']} is {engagement['status']}, not draft", code="bad_transition"
+            )
+        day = parse_date(on, "on")
+        animal = get_animal(conn, str(engagement["animal_code"]))
+        handler = get_handler(conn, str(engagement["handler_code"]))
+        starts = parse_date(str(engagement["starts_on"]), "starts_on")
+        reasons: list[str] = []
+        if animal["status"] != "active":
+            reasons.append(f"{animal['code']} is {animal['status']}")
+        if int(animal["open_incidents"]):
+            reasons.append(f"{animal['code']} has open incidents")
+        reasons += _vet_reasons(conn, animal, starts)
+        reasons += _handler_reasons(handler, str(animal["category"]), starts)
+        production = productions.get_production(conn, str(engagement["production_code"]))
+        if production["status"] in productions.FROZEN:
+            reasons.append(f"production {production['code']} is {production['status']}")
+        # Exclusivity cuts both ways: an exclusive engagement cannot overlap
+        # any live one, and a plain one cannot overlap an exclusive live one.
+        for other in list_engagements(conn, animal_code=str(animal["code"]), status="active"):
+            if (
+                other["starts_on"] <= engagement["ends_on"]
+                and engagement["starts_on"] <= other["ends_on"]
+                and (engagement["exclusive"] or other["exclusive"])
+            ):
+                reasons.append(
+                    f"overlaps exclusive engagement {other['code']}"
+                    f" ({other['starts_on']} to {other['ends_on']})"
+                )
+        if reasons:
+            raise StateError(
+                f"{engagement['code']} cannot activate: {'; '.join(reasons)}",
+                code="engagement_blocked",
+            )
         conn.execute(
             "UPDATE animal_engagements SET status = 'active', status_on = ? WHERE id = ?",
             (day.isoformat(), engagement["id"]),
@@ -1325,19 +1332,19 @@ def complete_engagement(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str
 ) -> dict[str, Any]:
     """Complete an active engagement with nothing left upcoming."""
-    engagement = get_engagement(conn, code)
-    if engagement["status"] != "active":
-        raise StateError(
-            f"{engagement['code']} is {engagement['status']}, not active", code="bad_transition"
-        )
-    if int(engagement["appearances_upcoming"]):
-        raise StateError(
-            f"{engagement['code']} still has {engagement['appearances_upcoming']}"
-            " upcoming appearance(s)",
-            code="appearances_upcoming",
-        )
-    day = parse_date(on, "on")
     with mutate(conn):
+        engagement = get_engagement(conn, code)
+        if engagement["status"] != "active":
+            raise StateError(
+                f"{engagement['code']} is {engagement['status']}, not active", code="bad_transition"
+            )
+        if int(engagement["appearances_upcoming"]):
+            raise StateError(
+                f"{engagement['code']} still has {engagement['appearances_upcoming']}"
+                " upcoming appearance(s)",
+                code="appearances_upcoming",
+            )
+        day = parse_date(on, "on")
         conn.execute(
             "UPDATE animal_engagements SET status = 'completed', status_on = ? WHERE id = ?",
             (day.isoformat(), engagement["id"]),
@@ -1358,13 +1365,15 @@ def cancel_engagement(
 ) -> dict[str, Any]:
     """Cancel an engagement, cancelling its upcoming appearances at
     the tiered cancellation fee for the notice given."""
-    engagement = get_engagement(conn, code)
-    if engagement["status"] not in ("draft", "active"):
-        raise StateError(f"{engagement['code']} is {engagement['status']}", code="bad_transition")
-    moment = parse_datetime(at, "at")
-    reason = clean_text(note, "note", max_length=500)
-    upcoming = list_appearances(conn, engagement_code=code)
     with mutate(conn):
+        engagement = get_engagement(conn, code)
+        if engagement["status"] not in ("draft", "active"):
+            raise StateError(
+                f"{engagement['code']} is {engagement['status']}", code="bad_transition"
+            )
+        moment = parse_datetime(at, "at")
+        reason = clean_text(note, "note", max_length=500)
+        upcoming = list_appearances(conn, engagement_code=code)
         fees = 0
         for appearance in upcoming:
             if appearance["status"] not in ("scheduled", "signed_off"):
@@ -1677,16 +1686,16 @@ def schedule_appearance(
     scene_note: str = "",
 ) -> dict[str, Any]:
     """Schedule an appearance, refusing unless every gate passes."""
-    engagement = get_engagement(conn, engagement_code)
-    performance = boxoffice.get_performance(conn, performance_id)
-    handler = get_handler(conn, handler_code or str(engagement["handler_code"]))
-    reasons = appearance_reasons(conn, engagement, performance, handler)
-    if reasons:
-        raise StateError(
-            f"{engagement['animal_code']} cannot appear: {'; '.join(reasons)}",
-            code="appearance_blocked",
-        )
     with mutate(conn):
+        engagement = get_engagement(conn, engagement_code)
+        performance = boxoffice.get_performance(conn, performance_id)
+        handler = get_handler(conn, handler_code or str(engagement["handler_code"]))
+        reasons = appearance_reasons(conn, engagement, performance, handler)
+        if reasons:
+            raise StateError(
+                f"{engagement['animal_code']} cannot appear: {'; '.join(reasons)}",
+                code="appearance_blocked",
+            )
         cursor = conn.execute(
             "INSERT INTO animal_appearances (engagement_id, animal_id, performance_id,"
             " handler_id, fee_cents, scene_note) VALUES (?, ?, ?, ?, ?, ?)",
@@ -1750,48 +1759,48 @@ def sign_off_appearance(
     is the twelve hours before curtain, and a fit-with-conditions
     vet check must be explicitly acknowledged.
     """
-    appearance = _appearance_view(conn, appearance_id)
-    if appearance["status"] != "scheduled":
-        raise StateError(
-            f"appearance #{appearance_id} is {appearance['status']}, not scheduled",
-            code="bad_transition",
-        )
-    animal = get_animal(conn, str(appearance["animal_code"]))
-    handler = get_handler(conn, handler_code)
-    moment = parse_datetime(at, "at")
-    starts = parse_datetime(str(appearance["starts_at"]), "starts_at")
-    if moment > starts:
-        raise ValidationError("sign-off is after curtain-up", code="bad_range")
-    if starts - moment > timedelta(hours=SIGNOFF_WINDOW_HOURS):
-        raise ValidationError(
-            f"sign-off is more than {SIGNOFF_WINDOW_HOURS} hours before curtain",
-            code="signoff_too_early",
-        )
-    reasons: list[str] = []
-    if animal["status"] != "active":
-        reasons.append(f"{animal['code']} is {animal['status']}")
-    if int(animal["open_incidents"]):
-        reasons.append(f"{animal['code']} has open incidents")
-    reasons += _vet_reasons(conn, animal, starts.date())
-    reasons += _handler_reasons(handler, str(animal["category"]), starts.date())
-    if reasons:
-        raise StateError(
-            f"appearance #{appearance_id} cannot be signed off: {'; '.join(reasons)}",
-            code="signoff_blocked",
-        )
-    check = _latest_vet(conn, int(animal["id"]), starts.date())
-    if (
-        check is not None
-        and check["outcome"] == "fit_with_conditions"
-        and not conditions_acknowledged
-    ):
-        raise ValidationError(
-            f"the vet check carries conditions ({check['conditions']});"
-            " acknowledge them to sign off",
-            code="conditions_not_acknowledged",
-        )
-    passed = fed and watered and rested and equipment_ok
     with mutate(conn):
+        appearance = _appearance_view(conn, appearance_id)
+        if appearance["status"] != "scheduled":
+            raise StateError(
+                f"appearance #{appearance_id} is {appearance['status']}, not scheduled",
+                code="bad_transition",
+            )
+        animal = get_animal(conn, str(appearance["animal_code"]))
+        handler = get_handler(conn, handler_code)
+        moment = parse_datetime(at, "at")
+        starts = parse_datetime(str(appearance["starts_at"]), "starts_at")
+        if moment > starts:
+            raise ValidationError("sign-off is after curtain-up", code="bad_range")
+        if starts - moment > timedelta(hours=SIGNOFF_WINDOW_HOURS):
+            raise ValidationError(
+                f"sign-off is more than {SIGNOFF_WINDOW_HOURS} hours before curtain",
+                code="signoff_too_early",
+            )
+        reasons: list[str] = []
+        if animal["status"] != "active":
+            reasons.append(f"{animal['code']} is {animal['status']}")
+        if int(animal["open_incidents"]):
+            reasons.append(f"{animal['code']} has open incidents")
+        reasons += _vet_reasons(conn, animal, starts.date())
+        reasons += _handler_reasons(handler, str(animal["category"]), starts.date())
+        if reasons:
+            raise StateError(
+                f"appearance #{appearance_id} cannot be signed off: {'; '.join(reasons)}",
+                code="signoff_blocked",
+            )
+        check = _latest_vet(conn, int(animal["id"]), starts.date())
+        if (
+            check is not None
+            and check["outcome"] == "fit_with_conditions"
+            and not conditions_acknowledged
+        ):
+            raise ValidationError(
+                f"the vet check carries conditions ({check['conditions']});"
+                " acknowledge them to sign off",
+                code="conditions_not_acknowledged",
+            )
+        passed = fed and watered and rested and equipment_ok
         cursor = conn.execute(
             "INSERT INTO animal_signoffs (appearance_id, handler_id, checked_at, outcome,"
             " fed, watered, rested, equipment_ok, conditions_acknowledged, note)"
@@ -1850,17 +1859,17 @@ def perform_appearance(
     conn: sqlite3.Connection, actor: str, appearance_id: int, *, at: str, note: str = ""
 ) -> dict[str, Any]:
     """Mark a signed-off appearance performed; the fee falls due."""
-    appearance = _appearance_view(conn, appearance_id)
-    if appearance["status"] != "signed_off":
-        raise StateError(
-            f"appearance #{appearance_id} is {appearance['status']};"
-            " only a signed-off animal goes on",
-            code="bad_transition",
-        )
-    moment = parse_datetime(at, "at")
-    if format_datetime(moment) < appearance["starts_at"]:
-        raise ValidationError("performed_at precedes the performance", code="bad_range")
     with mutate(conn):
+        appearance = _appearance_view(conn, appearance_id)
+        if appearance["status"] != "signed_off":
+            raise StateError(
+                f"appearance #{appearance_id} is {appearance['status']};"
+                " only a signed-off animal goes on",
+                code="bad_transition",
+            )
+        moment = parse_datetime(at, "at")
+        if format_datetime(moment) < appearance["starts_at"]:
+            raise ValidationError("performed_at precedes the performance", code="bad_range")
         conn.execute(
             "UPDATE animal_appearances SET status = 'performed', performed_at = ?,"
             " fee_due_cents = fee_cents, decided_at = ?, decision_note = ? WHERE id = ?",
@@ -1897,20 +1906,20 @@ def decide_appearance(
     given; a refusal (the animal will not go on) and a no-show earn
     nothing -- welfare refusals are never penalised.
     """
-    appearance = _appearance_view(conn, appearance_id)
-    outcome = _choice(outcome, ("cancelled", "refused", "no_show"), "outcome")
-    if appearance["status"] not in ("scheduled", "signed_off"):
-        raise StateError(
-            f"appearance #{appearance_id} is {appearance['status']}", code="bad_transition"
-        )
-    moment = parse_datetime(at, "at")
-    reason = clean_text(note, "note", max_length=500)
-    fee_due = 0
-    if outcome == "cancelled":
-        engagement = get_engagement(conn, str(appearance["engagement_code"]))
-        starts = parse_datetime(str(appearance["starts_at"]), "starts_at")
-        fee_due = _cancel_fee_cents(engagement, int(appearance["fee_cents"]), starts, moment)
     with mutate(conn):
+        appearance = _appearance_view(conn, appearance_id)
+        outcome = _choice(outcome, ("cancelled", "refused", "no_show"), "outcome")
+        if appearance["status"] not in ("scheduled", "signed_off"):
+            raise StateError(
+                f"appearance #{appearance_id} is {appearance['status']}", code="bad_transition"
+            )
+        moment = parse_datetime(at, "at")
+        reason = clean_text(note, "note", max_length=500)
+        fee_due = 0
+        if outcome == "cancelled":
+            engagement = get_engagement(conn, str(appearance["engagement_code"]))
+            starts = parse_datetime(str(appearance["starts_at"]), "starts_at")
+            fee_due = _cancel_fee_cents(engagement, int(appearance["fee_cents"]), starts, moment)
         conn.execute(
             "UPDATE animal_appearances SET status = ?, fee_due_cents = ?, decided_at = ?,"
             " decision_note = ? WHERE id = ?",
@@ -1954,19 +1963,19 @@ def record_incident(
     appearance_id: int | None = None,
 ) -> dict[str, Any]:
     """Record an incident; the animal is suspended until cleared."""
-    animal = get_animal(conn, animal_code)
-    if animal["status"] in ("retired", "deceased"):
-        raise StateError(f"{animal['code']} is {animal['status']}", code="bad_transition")
-    kind = _choice(kind, INCIDENT_KINDS, "kind")
-    severity = _choice(severity, INCIDENT_SEVERITIES, "severity")
-    occurred = parse_datetime(occurred_at, "occurred_at")
-    if appearance_id is not None:
-        appearance = _appearance_view(conn, appearance_id)
-        if int(appearance["animal_id"]) != int(animal["id"]):
-            raise ValidationError(
-                "the appearance is for a different animal", code="animal_mismatch"
-            )
     with mutate(conn):
+        animal = get_animal(conn, animal_code)
+        if animal["status"] in ("retired", "deceased"):
+            raise StateError(f"{animal['code']} is {animal['status']}", code="bad_transition")
+        kind = _choice(kind, INCIDENT_KINDS, "kind")
+        severity = _choice(severity, INCIDENT_SEVERITIES, "severity")
+        occurred = parse_datetime(occurred_at, "occurred_at")
+        if appearance_id is not None:
+            appearance = _appearance_view(conn, appearance_id)
+            if int(appearance["animal_id"]) != int(animal["id"]):
+                raise ValidationError(
+                    "the appearance is for a different animal", code="animal_mismatch"
+                )
         cursor = conn.execute(
             "INSERT INTO animal_incidents (animal_id, appearance_id, kind, severity,"
             " occurred_at, description, reported_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -2015,45 +2024,45 @@ def advance_incident(
     or after the incident. Closing the last open incident lifts
     the suspension only when the vet check is still current.
     """
-    incident = _incident_view(conn, incident_id)
-    outcome = _choice(outcome, ("under_investigation", "closed"), "outcome")
-    allowed = {
-        "open": ("under_investigation", "closed"),
-        "under_investigation": ("closed",),
-        "closed": (),
-    }
-    if outcome not in allowed[str(incident["status"])]:
-        raise StateError(
-            f"incident #{incident_id} is {incident['status']} and cannot become {outcome}",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
-    if outcome == "closed":
-        if actor == incident["reported_by"]:
-            raise StateError("an incident cannot be closed by its reporter", code="same_actor")
-        if not cleared_by.strip():
-            raise ValidationError(
-                "closing an incident needs who cleared the animal", code="clearance_required"
-            )
-        if cleared_by.strip().casefold() == str(incident["reported_by"]).casefold():
-            raise StateError("an incident cannot be cleared by its reporter", code="same_actor")
-        if not note.strip():
-            raise ValidationError("closing an incident needs a note", code="note_required")
-        if incident["kind"] in VET_CLEARANCE_KINDS:
-            occurred_day = str(incident["occurred_at"])[:10]
-            fit = conn.execute(
-                "SELECT id FROM animal_vet_checks WHERE animal_id = ?"
-                " AND checked_on >= ? AND outcome <> 'unfit'"
-                " ORDER BY checked_on DESC LIMIT 1",
-                (incident["animal_id"], occurred_day),
-            ).fetchone()
-            if fit is None:
-                raise StateError(
-                    f"a {incident['kind']} incident needs a fit vet check"
-                    f" on or after {occurred_day} before it closes",
-                    code="vet_clearance_required",
-                )
     with mutate(conn):
+        incident = _incident_view(conn, incident_id)
+        outcome = _choice(outcome, ("under_investigation", "closed"), "outcome")
+        allowed = {
+            "open": ("under_investigation", "closed"),
+            "under_investigation": ("closed",),
+            "closed": (),
+        }
+        if outcome not in allowed[str(incident["status"])]:
+            raise StateError(
+                f"incident #{incident_id} is {incident['status']} and cannot become {outcome}",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
+        if outcome == "closed":
+            if actor == incident["reported_by"]:
+                raise StateError("an incident cannot be closed by its reporter", code="same_actor")
+            if not cleared_by.strip():
+                raise ValidationError(
+                    "closing an incident needs who cleared the animal", code="clearance_required"
+                )
+            if cleared_by.strip().casefold() == str(incident["reported_by"]).casefold():
+                raise StateError("an incident cannot be cleared by its reporter", code="same_actor")
+            if not note.strip():
+                raise ValidationError("closing an incident needs a note", code="note_required")
+            if incident["kind"] in VET_CLEARANCE_KINDS:
+                occurred_day = str(incident["occurred_at"])[:10]
+                fit = conn.execute(
+                    "SELECT id FROM animal_vet_checks WHERE animal_id = ?"
+                    " AND checked_on >= ? AND outcome <> 'unfit'"
+                    " ORDER BY checked_on DESC LIMIT 1",
+                    (incident["animal_id"], occurred_day),
+                ).fetchone()
+                if fit is None:
+                    raise StateError(
+                        f"a {incident['kind']} incident needs a fit vet check"
+                        f" on or after {occurred_day} before it closes",
+                        code="vet_clearance_required",
+                    )
         conn.execute(
             "UPDATE animal_incidents SET status = ?, decided_on = ?, decided_by = ?,"
             " decision_note = ?, cleared_by = ? WHERE id = ?",
@@ -2126,33 +2135,36 @@ def retire_animal(
 ) -> dict[str, Any]:
     """Retire an animal: planned, so blocked by future appearances
     and by active engagements; the placement is ended."""
-    animal = get_animal(conn, code)
-    if animal["status"] in ("retired", "deceased"):
-        raise StateError(f"{animal['code']} is already {animal['status']}", code="bad_transition")
-    day = parse_date(on, "on")
-    upcoming = conn.execute(
-        "SELECT COUNT(*) AS n FROM animal_appearances ap"
-        " JOIN performances pf ON pf.id = ap.performance_id"
-        " WHERE ap.animal_id = ? AND ap.status IN ('scheduled', 'signed_off')"
-        " AND substr(pf.starts_at, 1, 10) >= ?",
-        (animal["id"], day.isoformat()),
-    ).fetchone()["n"]
-    if int(upcoming):
-        raise StateError(
-            f"{animal['code']} still has {upcoming} upcoming appearance(s);"
-            " cancel them before retiring",
-            code="appearances_upcoming",
-        )
-    active = conn.execute(
-        "SELECT COUNT(*) AS n FROM animal_engagements" " WHERE animal_id = ? AND status = 'active'",
-        (animal["id"],),
-    ).fetchone()["n"]
-    if int(active):
-        raise StateError(
-            f"{animal['code']} still has {active} active engagement(s)",
-            code="engagements_active",
-        )
     with mutate(conn):
+        animal = get_animal(conn, code)
+        if animal["status"] in ("retired", "deceased"):
+            raise StateError(
+                f"{animal['code']} is already {animal['status']}", code="bad_transition"
+            )
+        day = parse_date(on, "on")
+        upcoming = conn.execute(
+            "SELECT COUNT(*) AS n FROM animal_appearances ap"
+            " JOIN performances pf ON pf.id = ap.performance_id"
+            " WHERE ap.animal_id = ? AND ap.status IN ('scheduled', 'signed_off')"
+            " AND substr(pf.starts_at, 1, 10) >= ?",
+            (animal["id"], day.isoformat()),
+        ).fetchone()["n"]
+        if int(upcoming):
+            raise StateError(
+                f"{animal['code']} still has {upcoming} upcoming appearance(s);"
+                " cancel them before retiring",
+                code="appearances_upcoming",
+            )
+        active = conn.execute(
+            "SELECT COUNT(*) AS n FROM animal_engagements"
+            " WHERE animal_id = ? AND status = 'active'",
+            (animal["id"],),
+        ).fetchone()["n"]
+        if int(active):
+            raise StateError(
+                f"{animal['code']} still has {active} active engagement(s)",
+                code="engagements_active",
+            )
         conn.execute(
             "UPDATE animal_placements SET to_on = ? WHERE animal_id = ? AND to_on IS NULL",
             (day.isoformat(), animal["id"]),
@@ -2179,12 +2191,12 @@ def record_death(
     """Record an animal's death: upcoming appearances and transports
     are cancelled with no fee due, the placement ends, and active
     engagements are cancelled. Irreversible."""
-    animal = get_animal(conn, code)
-    if animal["status"] == "deceased":
-        raise StateError(f"{animal['code']} is already deceased", code="bad_transition")
-    day = parse_date(on, "on")
-    reason = clean_text(cause, "cause", max_length=500)
     with mutate(conn):
+        animal = get_animal(conn, code)
+        if animal["status"] == "deceased":
+            raise StateError(f"{animal['code']} is already deceased", code="bad_transition")
+        day = parse_date(on, "on")
+        reason = clean_text(cause, "cause", max_length=500)
         cancelled = conn.execute(
             "UPDATE animal_appearances SET status = 'cancelled', fee_due_cents = 0,"
             " decided_at = ?, decision_note = ?"
@@ -2270,62 +2282,67 @@ def schedule_transport(
     the window may not overlap a live appearance or another
     transport, and the handler must be licensed for the animal.
     """
-    animal = get_animal(conn, animal_code)
-    if animal["status"] in ("retired", "deceased"):
-        raise StateError(f"{animal['code']} is {animal['status']}", code="bad_transition")
-    handler = get_handler(conn, handler_code)
-    depart = parse_datetime(depart_at, "depart_at")
-    arrive = parse_datetime(arrive_at, "arrive_at")
-    if arrive <= depart:
-        raise ValidationError("arrive_at must follow depart_at", code="bad_range")
-    _require_handler(handler, str(animal["category"]), depart.date())
-    destination = get_housing(conn, to_housing_code) if to_housing_code else None
-    venue = venues.get_venue(conn, to_venue_code) if to_venue_code else None
-    if destination is None and venue is None:
-        raise ValidationError(
-            "a transport needs a destination housing or venue", code="destination_required"
-        )
-    if (
-        destination is not None
-        and venue is not None
-        and int(destination["venue_id"]) != int(venue["id"])
-    ):
-        raise ValidationError("the destination housing is not at that venue", code="venue_mismatch")
-    if destination is not None:
-        reasons = _housing_reasons(destination, animal)
-        already_there = animal["housing_code"] == destination["code"]
-        if int(destination["places_left"]) < 1 and not already_there:
-            reasons.append(f"housing {destination['code']} is full")
-        if reasons:
-            raise StateError("; ".join(reasons), code="housing_blocked")
-    for appearance_id, start, end in _live_appearance_windows(conn, animal_id=int(animal["id"])):
-        if depart < end and start < arrive:
-            raise StateError(
-                f"transport overlaps appearance #{appearance_id} at" f" {format_datetime(start)}",
-                code="transport_conflict",
-            )
-    for other in conn.execute(
-        "SELECT id, depart_at, arrive_at FROM animal_transports"
-        " WHERE animal_id = ? AND status IN ('scheduled', 'in_transit')",
-        (animal["id"],),
-    ).fetchall():
-        other_depart = parse_datetime(str(other["depart_at"]), "depart_at")
-        other_arrive = parse_datetime(str(other["arrive_at"]), "arrive_at")
-        if depart < other_arrive and other_depart < arrive:
-            raise StateError(
-                f"transport overlaps transport #{other['id']}", code="transport_conflict"
-            )
-    cost = bounded_cents(cost_cents, "cost_cents", maximum=MAX_MONEY_CENTS)
-    if destination is not None:
-        to_venue_id = int(destination["venue_id"])
-    elif venue is not None:
-        to_venue_id = int(venue["id"])
-    else:  # pragma: no cover - destination enforced above
-        raise ValidationError("a transport needs a destination", code="destination_required")
-    from_housing_id = None
-    if animal["housing_code"]:
-        from_housing_id = int(get_housing(conn, str(animal["housing_code"]))["id"])
     with mutate(conn):
+        animal = get_animal(conn, animal_code)
+        if animal["status"] in ("retired", "deceased"):
+            raise StateError(f"{animal['code']} is {animal['status']}", code="bad_transition")
+        handler = get_handler(conn, handler_code)
+        depart = parse_datetime(depart_at, "depart_at")
+        arrive = parse_datetime(arrive_at, "arrive_at")
+        if arrive <= depart:
+            raise ValidationError("arrive_at must follow depart_at", code="bad_range")
+        _require_handler(handler, str(animal["category"]), depart.date())
+        destination = get_housing(conn, to_housing_code) if to_housing_code else None
+        venue = venues.get_venue(conn, to_venue_code) if to_venue_code else None
+        if destination is None and venue is None:
+            raise ValidationError(
+                "a transport needs a destination housing or venue", code="destination_required"
+            )
+        if (
+            destination is not None
+            and venue is not None
+            and int(destination["venue_id"]) != int(venue["id"])
+        ):
+            raise ValidationError(
+                "the destination housing is not at that venue", code="venue_mismatch"
+            )
+        if destination is not None:
+            reasons = _housing_reasons(destination, animal)
+            already_there = animal["housing_code"] == destination["code"]
+            if int(destination["places_left"]) < 1 and not already_there:
+                reasons.append(f"housing {destination['code']} is full")
+            if reasons:
+                raise StateError("; ".join(reasons), code="housing_blocked")
+        for appearance_id, start, end in _live_appearance_windows(
+            conn, animal_id=int(animal["id"])
+        ):
+            if depart < end and start < arrive:
+                raise StateError(
+                    f"transport overlaps appearance #{appearance_id} at"
+                    f" {format_datetime(start)}",
+                    code="transport_conflict",
+                )
+        for other in conn.execute(
+            "SELECT id, depart_at, arrive_at FROM animal_transports"
+            " WHERE animal_id = ? AND status IN ('scheduled', 'in_transit')",
+            (animal["id"],),
+        ).fetchall():
+            other_depart = parse_datetime(str(other["depart_at"]), "depart_at")
+            other_arrive = parse_datetime(str(other["arrive_at"]), "arrive_at")
+            if depart < other_arrive and other_depart < arrive:
+                raise StateError(
+                    f"transport overlaps transport #{other['id']}", code="transport_conflict"
+                )
+        cost = bounded_cents(cost_cents, "cost_cents", maximum=MAX_MONEY_CENTS)
+        if destination is not None:
+            to_venue_id = int(destination["venue_id"])
+        elif venue is not None:
+            to_venue_id = int(venue["id"])
+        else:  # pragma: no cover - destination enforced above
+            raise ValidationError("a transport needs a destination", code="destination_required")
+        from_housing_id = None
+        if animal["housing_code"]:
+            from_housing_id = int(get_housing(conn, str(animal["housing_code"]))["id"])
         cursor = conn.execute(
             "INSERT INTO animal_transports (animal_id, handler_id, from_housing_id,"
             " to_housing_id, to_venue_id, depart_at, arrive_at, vehicle, cost_cents, note)"
@@ -2359,13 +2376,13 @@ def depart_transport(
     conn: sqlite3.Connection, actor: str, transport_id: int, *, at: str
 ) -> dict[str, Any]:
     """Mark a scheduled transport departed."""
-    transport = _transport_view(conn, transport_id)
-    if transport["status"] != "scheduled":
-        raise StateError(
-            f"transport #{transport_id} is {transport['status']}", code="bad_transition"
-        )
-    moment = parse_datetime(at, "at")
     with mutate(conn):
+        transport = _transport_view(conn, transport_id)
+        if transport["status"] != "scheduled":
+            raise StateError(
+                f"transport #{transport_id} is {transport['status']}", code="bad_transition"
+            )
+        moment = parse_datetime(at, "at")
         conn.execute(
             "UPDATE animal_transports SET status = 'in_transit', actual_depart_at = ?"
             " WHERE id = ?",
@@ -2391,28 +2408,31 @@ def arrive_transport(
     have taken the place meanwhile); the old placement ends the
     day before the new one opens when they differ.
     """
-    transport = _transport_view(conn, transport_id)
-    if transport["status"] not in ("scheduled", "in_transit"):
-        raise StateError(
-            f"transport #{transport_id} is {transport['status']}", code="bad_transition"
-        )
-    moment = parse_datetime(at, "at")
-    if transport["actual_depart_at"] and format_datetime(moment) < transport["actual_depart_at"]:
-        raise ValidationError("arrival precedes departure", code="bad_range")
-    animal = get_animal(conn, str(transport["animal_code"]))
-    destination = (
-        get_housing(conn, str(transport["to_housing_code"]))
-        if transport["to_housing_code"]
-        else None
-    )
-    if destination is not None and animal["housing_code"] != destination["code"]:
-        reasons = _housing_reasons(destination, animal)
-        if int(destination["places_left"]) < 1:
-            reasons.append(f"housing {destination['code']} is full")
-        if reasons:
-            raise StateError("; ".join(reasons), code="housing_blocked")
-    arrival_day = moment.date()
     with mutate(conn):
+        transport = _transport_view(conn, transport_id)
+        if transport["status"] not in ("scheduled", "in_transit"):
+            raise StateError(
+                f"transport #{transport_id} is {transport['status']}", code="bad_transition"
+            )
+        moment = parse_datetime(at, "at")
+        if (
+            transport["actual_depart_at"]
+            and format_datetime(moment) < transport["actual_depart_at"]
+        ):
+            raise ValidationError("arrival precedes departure", code="bad_range")
+        animal = get_animal(conn, str(transport["animal_code"]))
+        destination = (
+            get_housing(conn, str(transport["to_housing_code"]))
+            if transport["to_housing_code"]
+            else None
+        )
+        if destination is not None and animal["housing_code"] != destination["code"]:
+            reasons = _housing_reasons(destination, animal)
+            if int(destination["places_left"]) < 1:
+                reasons.append(f"housing {destination['code']} is full")
+            if reasons:
+                raise StateError("; ".join(reasons), code="housing_blocked")
+        arrival_day = moment.date()
         conn.execute(
             "UPDATE animal_transports SET status = 'arrived',"
             " actual_depart_at = COALESCE(actual_depart_at, depart_at),"
@@ -2445,12 +2465,12 @@ def cancel_transport(
     conn: sqlite3.Connection, actor: str, transport_id: int, *, note: str = ""
 ) -> dict[str, Any]:
     """Cancel a scheduled transport."""
-    transport = _transport_view(conn, transport_id)
-    if transport["status"] != "scheduled":
-        raise StateError(
-            f"transport #{transport_id} is {transport['status']}", code="bad_transition"
-        )
     with mutate(conn):
+        transport = _transport_view(conn, transport_id)
+        if transport["status"] != "scheduled":
+            raise StateError(
+                f"transport #{transport_id} is {transport['status']}", code="bad_transition"
+            )
         conn.execute(
             "UPDATE animal_transports SET status = 'cancelled',"
             " note = CASE WHEN ? <> '' THEN ? ELSE note END WHERE id = ?",

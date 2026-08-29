@@ -133,28 +133,28 @@ def add_capture(
     """Plan a capture with its rights window."""
     _choice(kind, CAPTURE_KINDS, "kind")
     capture_code = clean_code(code, "capture code")
-    production = productions.get_production(conn, production_code)
-    start = parse_date(rights_from, "rights_from")
-    end = parse_date(rights_to, "rights_to")
-    if end < start:
-        raise ValidationError("rights_to is before rights_from", code="bad_range")
-    filmed = parse_date(capture_on, "capture_on") if capture_on else None
-    if filmed and filmed > end:
-        raise ValidationError("capture date is after the rights window", code="bad_dates")
-    bounded_int(capture_cost_cents, "capture cost", minimum=0, maximum=MAX_CENTS)
-    if performance_id is not None:
-        perf = conn.execute(
-            "SELECT production_id FROM performances WHERE id = ?", (performance_id,)
-        ).fetchone()
-        if perf is None:
-            raise NotFoundError(
-                f"performance #{performance_id} not found", code="performance_not_found"
-            )
-        if int(perf["production_id"]) != int(production["id"]):
-            raise ValidationError(
-                "performance belongs to a different production", code="wrong_production"
-            )
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        start = parse_date(rights_from, "rights_from")
+        end = parse_date(rights_to, "rights_to")
+        if end < start:
+            raise ValidationError("rights_to is before rights_from", code="bad_range")
+        filmed = parse_date(capture_on, "capture_on") if capture_on else None
+        if filmed and filmed > end:
+            raise ValidationError("capture date is after the rights window", code="bad_dates")
+        bounded_int(capture_cost_cents, "capture cost", minimum=0, maximum=MAX_CENTS)
+        if performance_id is not None:
+            perf = conn.execute(
+                "SELECT production_id FROM performances WHERE id = ?", (performance_id,)
+            ).fetchone()
+            if perf is None:
+                raise NotFoundError(
+                    f"performance #{performance_id} not found", code="performance_not_found"
+                )
+            if int(perf["production_id"]) != int(production["id"]):
+                raise ValidationError(
+                    "performance belongs to a different production", code="wrong_production"
+                )
         if conn.execute("SELECT id FROM captures WHERE code = ?", (capture_code,)).fetchone():
             raise ConflictError(f"capture {capture_code} already exists", code="capture_exists")
         cursor = conn.execute(
@@ -200,22 +200,24 @@ def set_capture_status(
     the same transaction — a withdrawn film must not stay on sale.
     """
     _choice(status, CAPTURE_STATUSES, "status")
-    capture = get_capture(conn, code)
-    current = str(capture["status"])
-    if status not in CAPTURE_TRANSITIONS[current]:
-        raise StateError(f"capture cannot go from {current} to {status}", code="bad_transition")
-    filmed = parse_date(capture_on, "capture_on") if capture_on else None
-    if status == "captured" and filmed is None and not capture["capture_on"]:
-        raise ValidationError("marking captured needs the capture date", code="date_required")
-    if status == "released":
-        if int(capture["consents"]) == 0:
-            raise StateError("no consents recorded; nothing may be released", code="no_consents")
-        if int(capture["consents_blocking"]) > 0:
-            raise StateError(
-                f"{capture['consents_blocking']} consent(s) are not granted",
-                code="consents_blocking",
-            )
     with mutate(conn):
+        capture = get_capture(conn, code)
+        current = str(capture["status"])
+        if status not in CAPTURE_TRANSITIONS[current]:
+            raise StateError(f"capture cannot go from {current} to {status}", code="bad_transition")
+        filmed = parse_date(capture_on, "capture_on") if capture_on else None
+        if status == "captured" and filmed is None and not capture["capture_on"]:
+            raise ValidationError("marking captured needs the capture date", code="date_required")
+        if status == "released":
+            if int(capture["consents"]) == 0:
+                raise StateError(
+                    "no consents recorded; nothing may be released", code="no_consents"
+                )
+            if int(capture["consents_blocking"]) > 0:
+                raise StateError(
+                    f"{capture['consents_blocking']} consent(s) are not granted",
+                    code="consents_blocking",
+                )
         if filmed:
             conn.execute(
                 "UPDATE captures SET status = ?, capture_on = ? WHERE id = ?",
@@ -297,14 +299,14 @@ def add_consent(
 ) -> dict[str, Any]:
     """Record that a person's consent is needed (starts pending)."""
     _choice(kind, CONSENT_KINDS, "kind")
-    capture = get_capture(conn, capture_code)
-    if capture["status"] in ("released", "withdrawn"):
-        raise StateError(
-            f"capture is {capture['status']}; consents are closed", code="capture_closed"
-        )
-    person = people.get_person(conn, person_code)
-    bounded_int(fee_cents, "fee", minimum=0, maximum=MAX_CENTS)
     with mutate(conn):
+        capture = get_capture(conn, capture_code)
+        if capture["status"] in ("released", "withdrawn"):
+            raise StateError(
+                f"capture is {capture['status']}; consents are closed", code="capture_closed"
+            )
+        person = people.get_person(conn, person_code)
+        bounded_int(fee_cents, "fee", minimum=0, maximum=MAX_CENTS)
         if conn.execute(
             "SELECT id FROM capture_consents WHERE capture_id = ? AND person_id = ?",
             (int(capture["id"]), int(person["id"])),
@@ -343,23 +345,23 @@ def set_consent_status(
     on a released capture cannot be withdrawn here (withdraw the
     capture instead, which takes the releases down)."""
     _choice(status, CONSENT_STATUSES, "status")
-    capture = get_capture(conn, capture_code)
-    person = people.get_person(conn, person_code)
-    row = conn.execute(
-        "SELECT id, status FROM capture_consents WHERE capture_id = ? AND person_id = ?",
-        (int(capture["id"]), int(person["id"])),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(
-            f"no consent for {person['code']} on {capture['code']}", code="consent_not_found"
-        )
-    if capture["status"] == "released" and status != "granted":
-        raise StateError(
-            "capture is released; withdraw it to stop distribution",
-            code="capture_released",
-        )
-    day = parse_date(decided_on, "decided_on") if decided_on else None
     with mutate(conn):
+        capture = get_capture(conn, capture_code)
+        person = people.get_person(conn, person_code)
+        row = conn.execute(
+            "SELECT id, status FROM capture_consents WHERE capture_id = ? AND person_id = ?",
+            (int(capture["id"]), int(person["id"])),
+        ).fetchone()
+        if row is None:
+            raise NotFoundError(
+                f"no consent for {person['code']} on {capture['code']}", code="consent_not_found"
+            )
+        if capture["status"] == "released" and status != "granted":
+            raise StateError(
+                "capture is released; withdraw it to stop distribution",
+                code="capture_released",
+            )
+        day = parse_date(decided_on, "decided_on") if decided_on else None
         conn.execute(
             "UPDATE capture_consents SET status = ?, decided_on = ? WHERE id = ?",
             (status, day.isoformat() if day else None, int(row["id"])),
@@ -442,30 +444,30 @@ def add_release(
     house_share_bp: int = 7000,
 ) -> dict[str, Any]:
     """Schedule a platform window inside the capture's rights window."""
-    capture = get_capture(conn, capture_code)
-    if capture["status"] not in ("ready", "released"):
-        raise StateError(
-            f"capture is {capture['status']}; releases need ready or released",
-            code="capture_not_ready",
-        )
-    if int(capture["consents_blocking"]) > 0 or int(capture["consents"]) == 0:
-        raise StateError("consents are not all granted", code="consents_blocking")
-    start = parse_date(window_from, "window_from")
-    end = parse_date(window_to, "window_to")
-    if end < start:
-        raise ValidationError("window_to is before window_from", code="bad_range")
-    if start.isoformat() < str(capture["rights_from"]) or end.isoformat() > str(
-        capture["rights_to"]
-    ):
-        raise ValidationError(
-            "release window must sit inside the rights window"
-            f" ({capture['rights_from']}..{capture['rights_to']})",
-            code="outside_rights",
-        )
-    bounded_int(price_cents, "price", minimum=0, maximum=MAX_CENTS)
-    bounded_int(house_share_bp, "house_share_bp", minimum=0, maximum=10_000)
-    platform_name = clean_text(platform, "platform")
     with mutate(conn):
+        capture = get_capture(conn, capture_code)
+        if capture["status"] not in ("ready", "released"):
+            raise StateError(
+                f"capture is {capture['status']}; releases need ready or released",
+                code="capture_not_ready",
+            )
+        if int(capture["consents_blocking"]) > 0 or int(capture["consents"]) == 0:
+            raise StateError("consents are not all granted", code="consents_blocking")
+        start = parse_date(window_from, "window_from")
+        end = parse_date(window_to, "window_to")
+        if end < start:
+            raise ValidationError("window_to is before window_from", code="bad_range")
+        if start.isoformat() < str(capture["rights_from"]) or end.isoformat() > str(
+            capture["rights_to"]
+        ):
+            raise ValidationError(
+                "release window must sit inside the rights window"
+                f" ({capture['rights_from']}..{capture['rights_to']})",
+                code="outside_rights",
+            )
+        bounded_int(price_cents, "price", minimum=0, maximum=MAX_CENTS)
+        bounded_int(house_share_bp, "house_share_bp", minimum=0, maximum=10_000)
+        platform_name = clean_text(platform, "platform")
         overlap = conn.execute(
             "SELECT id FROM capture_releases WHERE capture_id = ?"
             " AND lower(platform) = lower(?)"
@@ -508,11 +510,11 @@ def set_release_status(
 ) -> dict[str, Any]:
     """Go live, end, or take down a release."""
     _choice(status, RELEASE_STATUSES, "status")
-    release = _release_view(conn, release_id)
-    current = str(release["status"])
-    if status not in RELEASE_TRANSITIONS[current]:
-        raise StateError(f"release cannot go from {current} to {status}", code="bad_transition")
     with mutate(conn):
+        release = _release_view(conn, release_id)
+        current = str(release["status"])
+        if status not in RELEASE_TRANSITIONS[current]:
+            raise StateError(f"release cannot go from {current} to {status}", code="bad_transition")
         conn.execute("UPDATE capture_releases SET status = ? WHERE id = ?", (status, release_id))
         audit.record(
             conn,
@@ -562,30 +564,33 @@ def record_sales(
     may not exceed cumulative gross, and the platform fee may not
     exceed what refunds leave. Net splits house/platform by share.
     """
-    release = _release_view(conn, release_id)
-    if release["status"] not in ("live", "ended"):
-        raise StateError(
-            f"release is {release['status']}; sales cannot be recorded",
-            code="release_not_live",
-        )
-    day = parse_date(occurred_on, "occurred_on")
-    if not (str(release["window_from"]) <= day.isoformat() <= str(release["window_to"])):
-        raise ValidationError("sales date is outside the release window", code="outside_window")
-    bounded_int(views, "views", minimum=0, maximum=1_000_000_000)
-    bounded_int(gross_cents, "gross", minimum=0, maximum=MAX_CENTS)
-    bounded_int(refunds_cents, "refunds", minimum=0, maximum=MAX_CENTS)
-    bounded_int(platform_fee_cents, "platform fee", minimum=0, maximum=MAX_CENTS)
-    if int(release["refunds_cents"]) + refunds_cents > int(release["gross_cents"]) + gross_cents:
-        raise ValidationError("refunds would exceed gross taken", code="refunds_over_gross")
-    net = gross_cents - refunds_cents - platform_fee_cents
-    if net < 0:
-        raise ValidationError(
-            "platform fee exceeds gross after refunds for the day", code="fee_over_net"
-        )
-    house, platform = allocate(
-        net, [int(release["house_share_bp"]), 10_000 - int(release["house_share_bp"])]
-    )
     with mutate(conn):
+        release = _release_view(conn, release_id)
+        if release["status"] not in ("live", "ended"):
+            raise StateError(
+                f"release is {release['status']}; sales cannot be recorded",
+                code="release_not_live",
+            )
+        day = parse_date(occurred_on, "occurred_on")
+        if not (str(release["window_from"]) <= day.isoformat() <= str(release["window_to"])):
+            raise ValidationError("sales date is outside the release window", code="outside_window")
+        bounded_int(views, "views", minimum=0, maximum=1_000_000_000)
+        bounded_int(gross_cents, "gross", minimum=0, maximum=MAX_CENTS)
+        bounded_int(refunds_cents, "refunds", minimum=0, maximum=MAX_CENTS)
+        bounded_int(platform_fee_cents, "platform fee", minimum=0, maximum=MAX_CENTS)
+        if (
+            int(release["refunds_cents"]) + refunds_cents
+            > int(release["gross_cents"]) + gross_cents
+        ):
+            raise ValidationError("refunds would exceed gross taken", code="refunds_over_gross")
+        net = gross_cents - refunds_cents - platform_fee_cents
+        if net < 0:
+            raise ValidationError(
+                "platform fee exceeds gross after refunds for the day", code="fee_over_net"
+            )
+        house, platform = allocate(
+            net, [int(release["house_share_bp"]), 10_000 - int(release["house_share_bp"])]
+        )
         cursor = conn.execute(
             "INSERT INTO streaming_sales (release_id, occurred_on, views,"
             " gross_cents, refunds_cents, platform_fee_cents, house_cents,"

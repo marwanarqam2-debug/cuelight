@@ -216,8 +216,8 @@ def add_location(
     location_code = clean_code(code, "location code")
     kind = _choice(kind, LOCATION_KINDS, "kind")
     capacity = bounded_int(capacity_items, "capacity_items", minimum=1, maximum=100_000)
-    venue_id = _optional_id(conn, "venues", venue_code, "venue")
     with mutate(conn):
+        venue_id = _optional_id(conn, "venues", venue_code, "venue")
         if conn.execute(
             "SELECT id FROM archive_locations WHERE code = ?", (location_code,)
         ).fetchone():
@@ -274,13 +274,13 @@ def set_location_status(
 ) -> dict[str, Any]:
     """Close/reopen a location; a location holding items stays open."""
     status = _choice(status, LOCATION_STATUSES, "status")
-    location = get_location(conn, code)
-    if status == "closed" and int(location["occupancy"]) > 0:
-        raise StateError(
-            f"{location['code']} still holds {location['occupancy']} item(s)",
-            code="location_occupied",
-        )
     with mutate(conn):
+        location = get_location(conn, code)
+        if status == "closed" and int(location["occupancy"]) > 0:
+            raise StateError(
+                f"{location['code']} still holds {location['occupancy']} item(s)",
+                code="location_occupied",
+            )
         conn.execute(
             "UPDATE archive_locations SET status = ? WHERE id = ?",
             (status, location["id"]),
@@ -404,11 +404,11 @@ def add_item(
     appraiser_name = clean_text(appraiser, "appraiser", allow_empty=True)
     if appraisal > 0 and not appraiser_name:
         raise ValidationError("an appraisal must name its appraiser", code="appraiser_required")
-    location_id = _lookup_id(conn, "archive_locations", location_code, "location")
-    production_id = _optional_id(conn, "productions", production_code, "production")
-    season_id = _optional_id(conn, "seasons", season_code, "season")
-    venue_id = _optional_id(conn, "venues", venue_code, "venue")
     with mutate(conn):
+        location_id = _lookup_id(conn, "archive_locations", location_code, "location")
+        production_id = _optional_id(conn, "productions", production_code, "production")
+        season_id = _optional_id(conn, "seasons", season_code, "season")
+        venue_id = _optional_id(conn, "venues", venue_code, "venue")
         _check_capacity(conn, location_id)
         row = conn.execute(
             "SELECT COALESCE(MAX(accession_seq), 0) AS top FROM archive_items"
@@ -520,15 +520,15 @@ def move_item(
     conn: sqlite3.Connection, actor: str, accession_number: str, *, location_code: str
 ) -> dict[str, Any]:
     """Move a held item to another location, capacity-checked."""
-    item = get_item(conn, accession_number)
-    _require_held(item, "be moved")
-    location_id = _lookup_id(conn, "archive_locations", location_code, "location")
-    if location_id == item["location_id"]:
-        raise ConflictError(
-            f"{item['accession_number']} is already in {item['location_code']}",
-            code="already_there",
-        )
     with mutate(conn):
+        item = get_item(conn, accession_number)
+        _require_held(item, "be moved")
+        location_id = _lookup_id(conn, "archive_locations", location_code, "location")
+        if location_id == item["location_id"]:
+            raise ConflictError(
+                f"{item['accession_number']} is already in {item['location_code']}",
+                code="already_there",
+            )
         _check_capacity(conn, location_id)
         conn.execute(
             "UPDATE archive_items SET location_id = ? WHERE id = ?",
@@ -560,16 +560,18 @@ def record_condition_check(
     Checks are refused while an item is out on loan or deaccessioned:
     the loan return and the deaccession record are those moments.
     """
-    item = get_item(conn, accession_number)
-    if item["status"] in ("on_loan", "deaccessioned"):
-        raise StateError(
-            f"{item['accession_number']} is {item['status']};"
-            " condition is recorded on return or not at all",
-            code="item_not_held",
-        )
-    grade = _choice(condition_grade, CONDITION_GRADES, "condition_grade")
-    checked = _date_not_before(checked_on, "checked_on", str(item["acquired_on"]), "acquisition")
     with mutate(conn):
+        item = get_item(conn, accession_number)
+        if item["status"] in ("on_loan", "deaccessioned"):
+            raise StateError(
+                f"{item['accession_number']} is {item['status']};"
+                " condition is recorded on return or not at all",
+                code="item_not_held",
+            )
+        grade = _choice(condition_grade, CONDITION_GRADES, "condition_grade")
+        checked = _date_not_before(
+            checked_on, "checked_on", str(item["acquired_on"]), "acquisition"
+        )
         cursor = conn.execute(
             "INSERT INTO archive_condition_checks"
             " (item_id, checked_on, condition_grade, checker, notes)"
@@ -621,20 +623,22 @@ def appraise_item(
     sit below it -- the insurance report then flags the item as
     underinsured rather than the gap being hidden.
     """
-    item = get_item(conn, accession_number)
-    if item["status"] == "deaccessioned":
-        raise StateError(f"{item['accession_number']} is deaccessioned", code="item_deaccessioned")
-    appraised = _date_not_before(
-        appraised_on, "appraised_on", str(item["acquired_on"]), "acquisition"
-    )
-    value = bounded_cents(value_cents, "value_cents", maximum=_MAX_CENTS)
-    insurance = (
-        value
-        if insurance_cents is None
-        else bounded_cents(insurance_cents, "insurance_cents", maximum=_MAX_CENTS)
-    )
-    appraiser_name = clean_text(appraiser, "appraiser")
     with mutate(conn):
+        item = get_item(conn, accession_number)
+        if item["status"] == "deaccessioned":
+            raise StateError(
+                f"{item['accession_number']} is deaccessioned", code="item_deaccessioned"
+            )
+        appraised = _date_not_before(
+            appraised_on, "appraised_on", str(item["acquired_on"]), "acquisition"
+        )
+        value = bounded_cents(value_cents, "value_cents", maximum=_MAX_CENTS)
+        insurance = (
+            value
+            if insurance_cents is None
+            else bounded_cents(insurance_cents, "insurance_cents", maximum=_MAX_CENTS)
+        )
+        appraiser_name = clean_text(appraiser, "appraiser")
         cursor = conn.execute(
             "INSERT INTO archive_appraisals (item_id, appraised_on, appraiser,"
             " value_cents, insurance_cents, method, notes)"
@@ -723,12 +727,14 @@ def propose_treatment(
     notes: str = "",
 ) -> dict[str, Any]:
     """Propose a treatment for a held item with no live treatment."""
-    item = get_item(conn, accession_number)
-    _require_held(item, "be treated")
-    kind = _choice(kind, TREATMENT_KINDS, "kind")
-    proposed = _date_not_before(proposed_on, "proposed_on", str(item["acquired_on"]), "acquisition")
-    estimate = bounded_cents(estimated_cost_cents, "estimated_cost_cents", maximum=_MAX_CENTS)
     with mutate(conn):
+        item = get_item(conn, accession_number)
+        _require_held(item, "be treated")
+        kind = _choice(kind, TREATMENT_KINDS, "kind")
+        proposed = _date_not_before(
+            proposed_on, "proposed_on", str(item["acquired_on"]), "acquisition"
+        )
+        estimate = bounded_cents(estimated_cost_cents, "estimated_cost_cents", maximum=_MAX_CENTS)
         live = conn.execute(
             "SELECT id FROM archive_conservation WHERE item_id = ?"
             " AND status IN ('proposed', 'approved', 'in_progress')",
@@ -811,10 +817,10 @@ def _treatment_transition(
 
 def approve_treatment(conn: sqlite3.Connection, actor: str, treatment_id: int) -> dict[str, Any]:
     """Approve a proposed treatment."""
-    _treatment_transition(
-        conn, actor, treatment_id, from_status=("proposed",), action="be approved"
-    )
     with mutate(conn):
+        _treatment_transition(
+            conn, actor, treatment_id, from_status=("proposed",), action="be approved"
+        )
         conn.execute(
             "UPDATE archive_conservation SET status = 'approved' WHERE id = ?",
             (treatment_id,),
@@ -834,21 +840,23 @@ def start_treatment(
     conservator: str = "",
 ) -> dict[str, Any]:
     """Start an approved treatment; the item enters conservation."""
-    treatment = _treatment_transition(
-        conn, actor, treatment_id, from_status=("approved",), action="be started"
-    )
-    item = _item_view(conn, int(treatment["item_id"]))
-    _require_held(item, "enter conservation")
-    started = _date_not_before(
-        started_on, "started_on", str(treatment["proposed_on"]), "the proposal"
-    )
-    name = clean_text(conservator, "conservator", allow_empty=True) or str(treatment["conservator"])
-    if not name:
-        raise ValidationError(
-            "a treatment must name its conservator before it starts",
-            code="conservator_required",
-        )
     with mutate(conn):
+        treatment = _treatment_transition(
+            conn, actor, treatment_id, from_status=("approved",), action="be started"
+        )
+        item = _item_view(conn, int(treatment["item_id"]))
+        _require_held(item, "enter conservation")
+        started = _date_not_before(
+            started_on, "started_on", str(treatment["proposed_on"]), "the proposal"
+        )
+        name = clean_text(conservator, "conservator", allow_empty=True) or str(
+            treatment["conservator"]
+        )
+        if not name:
+            raise ValidationError(
+                "a treatment must name its conservator before it starts",
+                code="conservator_required",
+            )
         conn.execute(
             "UPDATE archive_conservation SET status = 'in_progress',"
             " started_on = ?, conservator = ? WHERE id = ?",
@@ -880,15 +888,15 @@ def complete_treatment(
     notes: str = "",
 ) -> dict[str, Any]:
     """Complete a treatment; the item returns held at its new grade."""
-    treatment = _treatment_transition(
-        conn, actor, treatment_id, from_status=("in_progress",), action="be completed"
-    )
-    grade = _choice(condition_after, CONDITION_GRADES, "condition_after")
-    completed = _date_not_before(
-        completed_on, "completed_on", str(treatment["started_on"]), "the start"
-    )
-    cost = bounded_cents(actual_cost_cents, "actual_cost_cents", maximum=_MAX_CENTS)
     with mutate(conn):
+        treatment = _treatment_transition(
+            conn, actor, treatment_id, from_status=("in_progress",), action="be completed"
+        )
+        grade = _choice(condition_after, CONDITION_GRADES, "condition_after")
+        completed = _date_not_before(
+            completed_on, "completed_on", str(treatment["started_on"]), "the start"
+        )
+        cost = bounded_cents(actual_cost_cents, "actual_cost_cents", maximum=_MAX_CENTS)
         conn.execute(
             "UPDATE archive_conservation SET status = 'completed',"
             " completed_on = ?, closed_on = ?, actual_cost_cents = ?,"
@@ -923,17 +931,17 @@ def cancel_treatment(
     conn: sqlite3.Connection, actor: str, treatment_id: int, *, cancelled_on: str
 ) -> dict[str, Any]:
     """Cancel a treatment before work starts; in-progress work finishes."""
-    treatment = _treatment_transition(
-        conn,
-        actor,
-        treatment_id,
-        from_status=("proposed", "approved"),
-        action="be cancelled",
-    )
-    cancelled = _date_not_before(
-        cancelled_on, "cancelled_on", str(treatment["proposed_on"]), "the proposal"
-    )
     with mutate(conn):
+        treatment = _treatment_transition(
+            conn,
+            actor,
+            treatment_id,
+            from_status=("proposed", "approved"),
+            action="be cancelled",
+        )
+        cancelled = _date_not_before(
+            cancelled_on, "cancelled_on", str(treatment["proposed_on"]), "the proposal"
+        )
         conn.execute(
             "UPDATE archive_conservation SET status = 'cancelled'," " closed_on = ? WHERE id = ?",
             (cancelled.isoformat(), treatment_id),
@@ -1004,25 +1012,27 @@ def request_loan(
     item: two institutions may ask for the same weeks, but only one
     can be approved into them.
     """
-    item = get_item(conn, accession_number)
-    _require_held(item, "be lent")
-    if item["condition_grade"] == "fragile":
-        raise StateError(
-            f"{item['accession_number']} is fragile and does not travel;"
-            " conservation or digitisation first",
-            code="item_fragile",
-        )
-    purpose = _choice(purpose, LOAN_PURPOSES, "purpose")
-    requested = parse_date(requested_on, "requested_on")
-    planned = _date_not_before(
-        planned_out_on, "planned_out_on", requested.isoformat(), "the request"
-    )
-    due = _date_not_before(due_on, "due_on", planned.isoformat(), "the planned out date")
-    if (due - planned).days > MAX_LOAN_DAYS:
-        raise ValidationError(f"a loan may run at most {MAX_LOAN_DAYS} days", code="loan_too_long")
-    fee = bounded_cents(fee_cents, "fee_cents", maximum=_MAX_CENTS)
-    email = clean_email(contact_email) if contact_email.strip() else ""
     with mutate(conn):
+        item = get_item(conn, accession_number)
+        _require_held(item, "be lent")
+        if item["condition_grade"] == "fragile":
+            raise StateError(
+                f"{item['accession_number']} is fragile and does not travel;"
+                " conservation or digitisation first",
+                code="item_fragile",
+            )
+        purpose = _choice(purpose, LOAN_PURPOSES, "purpose")
+        requested = parse_date(requested_on, "requested_on")
+        planned = _date_not_before(
+            planned_out_on, "planned_out_on", requested.isoformat(), "the request"
+        )
+        due = _date_not_before(due_on, "due_on", planned.isoformat(), "the planned out date")
+        if (due - planned).days > MAX_LOAN_DAYS:
+            raise ValidationError(
+                f"a loan may run at most {MAX_LOAN_DAYS} days", code="loan_too_long"
+            )
+        fee = bounded_cents(fee_cents, "fee_cents", maximum=_MAX_CENTS)
+        email = clean_email(contact_email) if contact_email.strip() else ""
         clash = conn.execute(
             "SELECT id FROM archive_loans WHERE item_id = ?"
             " AND status IN ('approved', 'out')"
@@ -1119,26 +1129,26 @@ def approve_loan(
     insured value.  Approval also re-checks overlap, since another
     request may have been approved into the same weeks meanwhile.
     """
-    loan = _loan_transition(conn, loan_id, from_status=("requested",), action="be approved")
-    cover = bounded_cents(insurance_cents, "insurance_cents", maximum=_MAX_CENTS)
-    reference = clean_text(
-        insurance_reference, "insurance_reference", max_length=120, allow_empty=True
-    )
-    value = max(int(loan["appraisal_cents"]), int(loan["item_insurance_cents"]))
-    if value > INSURANCE_THRESHOLD_CENTS:
-        if not reference:
-            raise ValidationError(
-                f"{loan['accession_number']} is valued above the insurance"
-                " threshold; an insurance reference is required",
-                code="insurance_required",
-            )
-        if cover < int(loan["item_insurance_cents"]):
-            raise ValidationError(
-                "loan insurance cover must be at least the item's insured"
-                f" value ({loan['item_insurance_cents']} cents)",
-                code="insurance_short",
-            )
     with mutate(conn):
+        loan = _loan_transition(conn, loan_id, from_status=("requested",), action="be approved")
+        cover = bounded_cents(insurance_cents, "insurance_cents", maximum=_MAX_CENTS)
+        reference = clean_text(
+            insurance_reference, "insurance_reference", max_length=120, allow_empty=True
+        )
+        value = max(int(loan["appraisal_cents"]), int(loan["item_insurance_cents"]))
+        if value > INSURANCE_THRESHOLD_CENTS:
+            if not reference:
+                raise ValidationError(
+                    f"{loan['accession_number']} is valued above the insurance"
+                    " threshold; an insurance reference is required",
+                    code="insurance_required",
+                )
+            if cover < int(loan["item_insurance_cents"]):
+                raise ValidationError(
+                    "loan insurance cover must be at least the item's insured"
+                    f" value ({loan['item_insurance_cents']} cents)",
+                    code="insurance_short",
+                )
         clash = conn.execute(
             "SELECT id FROM archive_loans WHERE item_id = ? AND id != ?"
             " AND status IN ('approved', 'out')"
@@ -1174,8 +1184,8 @@ def approve_loan(
 
 def reject_loan(conn: sqlite3.Connection, actor: str, loan_id: int, *, note: str) -> dict[str, Any]:
     """Reject a requested loan, with the reason on record."""
-    _loan_transition(conn, loan_id, from_status=("requested",), action="be rejected")
     with mutate(conn):
+        _loan_transition(conn, loan_id, from_status=("requested",), action="be rejected")
         conn.execute(
             "UPDATE archive_loans SET status = 'rejected', decision_note = ?" " WHERE id = ?",
             (clean_text(note, "note", max_length=500), loan_id),
@@ -1186,8 +1196,10 @@ def reject_loan(conn: sqlite3.Connection, actor: str, loan_id: int, *, note: str
 
 def cancel_loan(conn: sqlite3.Connection, actor: str, loan_id: int) -> dict[str, Any]:
     """Cancel a requested or approved loan before it goes out."""
-    _loan_transition(conn, loan_id, from_status=("requested", "approved"), action="be cancelled")
     with mutate(conn):
+        _loan_transition(
+            conn, loan_id, from_status=("requested", "approved"), action="be cancelled"
+        )
         conn.execute("UPDATE archive_loans SET status = 'cancelled' WHERE id = ?", (loan_id,))
         audit.record(conn, actor, "archive.loan_cancel", "archive_loan", loan_id, {})
     return _loan_view(conn, loan_id)
@@ -1202,18 +1214,18 @@ def checkout_loan(
     condition_out: str | None = None,
 ) -> dict[str, Any]:
     """Send an approved loan out, recording the condition it left in."""
-    loan = _loan_transition(conn, loan_id, from_status=("approved",), action="go out")
-    item = _item_view(conn, int(loan["item_id"]))
-    _require_held(item, "go out on loan")
-    out = _date_not_before(out_on, "out_on", str(loan["requested_on"]), "the request")
-    if out.isoformat() > str(loan["due_on"]):
-        raise ValidationError("an item cannot go out after its due date", code="bad_range")
-    grade = _choice(
-        condition_out if condition_out is not None else str(item["condition_grade"]),
-        CONDITION_GRADES,
-        "condition_out",
-    )
     with mutate(conn):
+        loan = _loan_transition(conn, loan_id, from_status=("approved",), action="go out")
+        item = _item_view(conn, int(loan["item_id"]))
+        _require_held(item, "go out on loan")
+        out = _date_not_before(out_on, "out_on", str(loan["requested_on"]), "the request")
+        if out.isoformat() > str(loan["due_on"]):
+            raise ValidationError("an item cannot go out after its due date", code="bad_range")
+        grade = _choice(
+            condition_out if condition_out is not None else str(item["condition_grade"]),
+            CONDITION_GRADES,
+            "condition_out",
+        )
         conn.execute(
             "UPDATE archive_loans SET status = 'out', out_on = ?,"
             " condition_out = ? WHERE id = ?",
@@ -1245,17 +1257,17 @@ def return_loan(
     Coming back in a worse grade than it went out requires damage
     notes; the item's grade becomes the condition in either way.
     """
-    loan = _loan_transition(conn, loan_id, from_status=("out",), action="be returned")
-    returned = _date_not_before(returned_on, "returned_on", str(loan["out_on"]), "going out")
-    grade = _choice(condition_in, CONDITION_GRADES, "condition_in")
-    notes = clean_text(damage_notes, "damage_notes", max_length=1000, allow_empty=True)
-    if _CONDITION_RANK[grade] < _CONDITION_RANK[str(loan["condition_out"])] and not notes:
-        raise ValidationError(
-            f"{loan['accession_number']} came back {grade} after leaving"
-            f" {loan['condition_out']}; damage notes are required",
-            code="damage_notes_required",
-        )
     with mutate(conn):
+        loan = _loan_transition(conn, loan_id, from_status=("out",), action="be returned")
+        returned = _date_not_before(returned_on, "returned_on", str(loan["out_on"]), "going out")
+        grade = _choice(condition_in, CONDITION_GRADES, "condition_in")
+        notes = clean_text(damage_notes, "damage_notes", max_length=1000, allow_empty=True)
+        if _CONDITION_RANK[grade] < _CONDITION_RANK[str(loan["condition_out"])] and not notes:
+            raise ValidationError(
+                f"{loan['accession_number']} came back {grade} after leaving"
+                f" {loan['condition_out']}; damage notes are required",
+                code="damage_notes_required",
+            )
         conn.execute(
             "UPDATE archive_loans SET status = 'returned', returned_on = ?,"
             " condition_in = ?, damage_notes = ? WHERE id = ?",
@@ -1311,12 +1323,12 @@ def queue_digitisation(
     notes: str = "",
 ) -> dict[str, Any]:
     """Queue digitisation of a held item; one live job per item."""
-    item = get_item(conn, accession_number)
-    _require_held(item, "be digitised")
-    format = _choice(format, DIGITISATION_FORMATS, "format")
-    queued = _date_not_before(queued_on, "queued_on", str(item["acquired_on"]), "acquisition")
-    priority = bounded_int(priority, "priority", minimum=1, maximum=5)
     with mutate(conn):
+        item = get_item(conn, accession_number)
+        _require_held(item, "be digitised")
+        format = _choice(format, DIGITISATION_FORMATS, "format")
+        queued = _date_not_before(queued_on, "queued_on", str(item["acquired_on"]), "acquisition")
+        priority = bounded_int(priority, "priority", minimum=1, maximum=5)
         live = conn.execute(
             "SELECT id FROM archive_digitisation WHERE item_id = ?"
             " AND status IN ('queued', 'in_progress')",
@@ -1397,14 +1409,16 @@ def start_digitisation(
     operator: str = "",
 ) -> dict[str, Any]:
     """Start a queued job; the item must still be held."""
-    job = _job_transition(conn, job_id, from_status=("queued",), action="be started")
-    item = _item_view(conn, int(job["item_id"]))
-    _require_held(item, "be digitised")
-    started = _date_not_before(started_on, "started_on", str(job["queued_on"]), "queueing")
-    name = clean_text(operator, "operator", allow_empty=True) or str(job["operator"])
-    if not name:
-        raise ValidationError("a digitisation job must name its operator", code="operator_required")
     with mutate(conn):
+        job = _job_transition(conn, job_id, from_status=("queued",), action="be started")
+        item = _item_view(conn, int(job["item_id"]))
+        _require_held(item, "be digitised")
+        started = _date_not_before(started_on, "started_on", str(job["queued_on"]), "queueing")
+        name = clean_text(operator, "operator", allow_empty=True) or str(job["operator"])
+        if not name:
+            raise ValidationError(
+                "a digitisation job must name its operator", code="operator_required"
+            )
         conn.execute(
             "UPDATE archive_digitisation SET status = 'in_progress',"
             " started_on = ?, operator = ? WHERE id = ?",
@@ -1430,18 +1444,20 @@ def complete_digitisation(
     A surrogate without a verifiable checksum is not a preservation
     copy, so completion refuses anything but 64 lower-case hex.
     """
-    job = _job_transition(conn, job_id, from_status=("in_progress",), action="be completed")
-    completed = _date_not_before(completed_on, "completed_on", str(job["started_on"]), "the start")
-    checksum = checksum_sha256.strip().lower()
-    if not _CHECKSUM_RE.match(checksum):
-        raise ValidationError(
-            "checksum_sha256 must be 64 hexadecimal characters", code="bad_checksum"
-        )
-    size = bounded_int(file_bytes, "file_bytes", minimum=1, maximum=10**15)
-    page_count = (
-        bounded_int(pages, "pages", minimum=1, maximum=1_000_000) if pages is not None else None
-    )
     with mutate(conn):
+        job = _job_transition(conn, job_id, from_status=("in_progress",), action="be completed")
+        completed = _date_not_before(
+            completed_on, "completed_on", str(job["started_on"]), "the start"
+        )
+        checksum = checksum_sha256.strip().lower()
+        if not _CHECKSUM_RE.match(checksum):
+            raise ValidationError(
+                "checksum_sha256 must be 64 hexadecimal characters", code="bad_checksum"
+            )
+        size = bounded_int(file_bytes, "file_bytes", minimum=1, maximum=10**15)
+        page_count = (
+            bounded_int(pages, "pages", minimum=1, maximum=1_000_000) if pages is not None else None
+        )
         conn.execute(
             "UPDATE archive_digitisation SET status = 'completed',"
             " completed_on = ?, file_uri = ?, checksum_sha256 = ?,"
@@ -1470,8 +1486,8 @@ def fail_digitisation(
     conn: sqlite3.Connection, actor: str, job_id: int, *, reason: str
 ) -> dict[str, Any]:
     """Fail a live job with the reason; it may then be re-queued."""
-    _job_transition(conn, job_id, from_status=("queued", "in_progress"), action="be failed")
     with mutate(conn):
+        _job_transition(conn, job_id, from_status=("queued", "in_progress"), action="be failed")
         conn.execute(
             "UPDATE archive_digitisation SET status = 'failed'," " failure_reason = ? WHERE id = ?",
             (clean_text(reason, "reason", max_length=500), job_id),
@@ -1482,8 +1498,8 @@ def fail_digitisation(
 
 def cancel_digitisation(conn: sqlite3.Connection, actor: str, job_id: int) -> dict[str, Any]:
     """Cancel a queued job before work starts."""
-    _job_transition(conn, job_id, from_status=("queued",), action="be cancelled")
     with mutate(conn):
+        _job_transition(conn, job_id, from_status=("queued",), action="be cancelled")
         conn.execute("UPDATE archive_digitisation SET status = 'cancelled' WHERE id = ?", (job_id,))
         audit.record(conn, actor, "archive.digitisation_cancel", "archive_digitisation", job_id, {})
     return _job_view(conn, job_id)
@@ -1530,12 +1546,14 @@ def request_access(
     Asking is always allowed -- even for closed material, so the
     refusal is on record -- but the visit cannot precede the ask.
     """
-    item = get_item(conn, accession_number)
-    if item["status"] == "deaccessioned":
-        raise StateError(f"{item['accession_number']} is deaccessioned", code="item_deaccessioned")
-    requested = parse_date(requested_on, "requested_on")
-    visit = _date_not_before(visit_on, "visit_on", requested.isoformat(), "the request")
     with mutate(conn):
+        item = get_item(conn, accession_number)
+        if item["status"] == "deaccessioned":
+            raise StateError(
+                f"{item['accession_number']} is deaccessioned", code="item_deaccessioned"
+            )
+        requested = parse_date(requested_on, "requested_on")
+        visit = _date_not_before(visit_on, "visit_on", requested.isoformat(), "the request")
         cursor = conn.execute(
             "INSERT INTO archive_access_requests (item_id, researcher_name,"
             " researcher_email, institution, purpose, requested_on, visit_on,"
@@ -1617,28 +1635,30 @@ def decide_access(
     supervised for restricted material, and a free reading-room
     seat on the visit day.
     """
-    request = _access_transition(conn, request_id, from_status=("requested",), action="be decided")
-    supervised_flag = bool(request["supervised"]) if supervised is None else supervised
-    if approved:
-        if request["access_level"] == "closed":
-            raise StateError(
-                f"{request['accession_number']} is closed to researchers",
-                code="access_closed",
-            )
-        if request["access_level"] == "restricted" and not supervised_flag:
-            raise StateError(
-                f"{request['accession_number']} is restricted;"
-                " approval requires a supervised visit",
-                code="supervision_required",
-            )
-        if request["item_status"] != "held":
-            raise StateError(
-                f"{request['accession_number']} is {request['item_status']};"
-                " it cannot be visited",
-                code="item_not_held",
-            )
-    status = "approved" if approved else "denied"
     with mutate(conn):
+        request = _access_transition(
+            conn, request_id, from_status=("requested",), action="be decided"
+        )
+        supervised_flag = bool(request["supervised"]) if supervised is None else supervised
+        if approved:
+            if request["access_level"] == "closed":
+                raise StateError(
+                    f"{request['accession_number']} is closed to researchers",
+                    code="access_closed",
+                )
+            if request["access_level"] == "restricted" and not supervised_flag:
+                raise StateError(
+                    f"{request['accession_number']} is restricted;"
+                    " approval requires a supervised visit",
+                    code="supervision_required",
+                )
+            if request["item_status"] != "held":
+                raise StateError(
+                    f"{request['accession_number']} is {request['item_status']};"
+                    " it cannot be visited",
+                    code="item_not_held",
+                )
+        status = "approved" if approved else "denied"
         if approved:
             seats = conn.execute(
                 "SELECT COUNT(*) AS taken FROM archive_access_requests"
@@ -1681,12 +1701,14 @@ def complete_access(
     attended: bool = True,
 ) -> dict[str, Any]:
     """Close an approved visit as completed, or as a no-show."""
-    request = _access_transition(conn, request_id, from_status=("approved",), action="be completed")
-    completed = _date_not_before(
-        completed_on, "completed_on", str(request["visit_on"]), "the visit"
-    )
-    status = "completed" if attended else "no_show"
     with mutate(conn):
+        request = _access_transition(
+            conn, request_id, from_status=("approved",), action="be completed"
+        )
+        completed = _date_not_before(
+            completed_on, "completed_on", str(request["visit_on"]), "the visit"
+        )
+        status = "completed" if attended else "no_show"
         conn.execute(
             "UPDATE archive_access_requests SET status = ?, completed_on = ?" " WHERE id = ?",
             (status, completed.isoformat(), request_id),
@@ -1704,10 +1726,10 @@ def complete_access(
 
 def cancel_access(conn: sqlite3.Connection, actor: str, request_id: int) -> dict[str, Any]:
     """Cancel a requested or approved visit, freeing its seat."""
-    _access_transition(
-        conn, request_id, from_status=("requested", "approved"), action="be cancelled"
-    )
     with mutate(conn):
+        _access_transition(
+            conn, request_id, from_status=("requested", "approved"), action="be cancelled"
+        )
         conn.execute(
             "UPDATE archive_access_requests SET status = 'cancelled' WHERE id = ?",
             (request_id,),
@@ -1756,25 +1778,27 @@ def propose_deaccession(
     proposed; in particular never while it is out on loan.  The
     item is frozen as ``deaccession_pending`` until decided.
     """
-    item = get_item(conn, accession_number)
-    _require_held(item, "be deaccessioned")
-    reason_kind = _choice(reason_kind, DEACCESSION_REASONS, "reason_kind")
-    proposed = _date_not_before(proposed_on, "proposed_on", str(item["acquired_on"]), "acquisition")
-    live_checks = (
-        ("archive_loans", "status IN ('requested', 'approved', 'out')", "a live loan"),
-        (
-            "archive_conservation",
-            "status IN ('proposed', 'approved', 'in_progress')",
-            "a live treatment",
-        ),
-        (
-            "archive_digitisation",
-            "status IN ('queued', 'in_progress')",
-            "a live digitisation job",
-        ),
-        ("archive_access_requests", "status = 'approved'", "an approved visit"),
-    )
     with mutate(conn):
+        item = get_item(conn, accession_number)
+        _require_held(item, "be deaccessioned")
+        reason_kind = _choice(reason_kind, DEACCESSION_REASONS, "reason_kind")
+        proposed = _date_not_before(
+            proposed_on, "proposed_on", str(item["acquired_on"]), "acquisition"
+        )
+        live_checks = (
+            ("archive_loans", "status IN ('requested', 'approved', 'out')", "a live loan"),
+            (
+                "archive_conservation",
+                "status IN ('proposed', 'approved', 'in_progress')",
+                "a live treatment",
+            ),
+            (
+                "archive_digitisation",
+                "status IN ('queued', 'in_progress')",
+                "a live digitisation job",
+            ),
+            ("archive_access_requests", "status = 'approved'", "an approved visit"),
+        )
         for table, condition, label in live_checks:
             records.require_identifier(table, _LIVE_CHECK_TABLES, "table")
             records.require_identifier(condition, _LIVE_CHECK_CONDITIONS, "condition")
@@ -1842,22 +1866,23 @@ def decide_deaccession(
     note: str = "",
 ) -> dict[str, Any]:
     """Approve or reject a deaccession; never one's own proposal."""
-    deaccession = _deaccession_view(conn, deaccession_id)
-    if deaccession["status"] != "proposed":
-        raise StateError(
-            f"deaccession #{deaccession_id} is {deaccession['status']};" " it cannot be decided",
-            code="bad_transition",
-        )
-    if actor.strip().casefold() == str(deaccession["proposed_by"]).strip().casefold():
-        raise StateError(
-            "a deaccession must be decided by someone other than its proposer",
-            code="self_approval",
-        )
-    decided = _date_not_before(
-        decided_on, "decided_on", str(deaccession["proposed_on"]), "the proposal"
-    )
-    status = "approved" if approved else "rejected"
     with mutate(conn):
+        deaccession = _deaccession_view(conn, deaccession_id)
+        if deaccession["status"] != "proposed":
+            raise StateError(
+                f"deaccession #{deaccession_id} is {deaccession['status']};"
+                " it cannot be decided",
+                code="bad_transition",
+            )
+        if actor.strip().casefold() == str(deaccession["proposed_by"]).strip().casefold():
+            raise StateError(
+                "a deaccession must be decided by someone other than its proposer",
+                code="self_approval",
+            )
+        decided = _date_not_before(
+            decided_on, "decided_on", str(deaccession["proposed_on"]), "the proposal"
+        )
+        status = "approved" if approved else "rejected"
         conn.execute(
             "UPDATE archive_deaccessions SET status = ?, approved_by = ?,"
             " decided_on = ?, decision_note = ? WHERE id = ?",
@@ -1900,26 +1925,26 @@ def complete_deaccession(
     A sale must record proceeds and a recipient; every other method
     records no proceeds, and a transfer names where it went.
     """
-    deaccession = _deaccession_view(conn, deaccession_id)
-    if deaccession["status"] != "approved":
-        raise StateError(
-            f"deaccession #{deaccession_id} is {deaccession['status']};"
-            " only an approved deaccession completes",
-            code="bad_transition",
-        )
-    method = _choice(method, DEACCESSION_METHODS, "method")
-    proceeds = bounded_cents(proceeds_cents, "proceeds_cents", maximum=_MAX_CENTS)
-    recipient_name = clean_text(recipient, "recipient", allow_empty=True)
-    if method == "sale" and proceeds <= 0:
-        raise ValidationError("a sale must record its proceeds", code="proceeds_required")
-    if method != "sale" and proceeds > 0:
-        raise ValidationError("only a sale records proceeds", code="proceeds_not_allowed")
-    if method in ("sale", "transfer") and not recipient_name:
-        raise ValidationError(f"a {method} must name its recipient", code="recipient_required")
-    completed = _date_not_before(
-        completed_on, "completed_on", str(deaccession["decided_on"]), "the decision"
-    )
     with mutate(conn):
+        deaccession = _deaccession_view(conn, deaccession_id)
+        if deaccession["status"] != "approved":
+            raise StateError(
+                f"deaccession #{deaccession_id} is {deaccession['status']};"
+                " only an approved deaccession completes",
+                code="bad_transition",
+            )
+        method = _choice(method, DEACCESSION_METHODS, "method")
+        proceeds = bounded_cents(proceeds_cents, "proceeds_cents", maximum=_MAX_CENTS)
+        recipient_name = clean_text(recipient, "recipient", allow_empty=True)
+        if method == "sale" and proceeds <= 0:
+            raise ValidationError("a sale must record its proceeds", code="proceeds_required")
+        if method != "sale" and proceeds > 0:
+            raise ValidationError("only a sale records proceeds", code="proceeds_not_allowed")
+        if method in ("sale", "transfer") and not recipient_name:
+            raise ValidationError(f"a {method} must name its recipient", code="recipient_required")
+        completed = _date_not_before(
+            completed_on, "completed_on", str(deaccession["decided_on"]), "the decision"
+        )
         conn.execute(
             "UPDATE archive_deaccessions SET status = 'completed',"
             " completed_on = ?, method = ?, recipient = ?,"

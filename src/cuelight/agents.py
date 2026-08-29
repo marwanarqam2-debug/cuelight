@@ -244,15 +244,17 @@ def set_agency_status(
     """Suspend, reactivate or close an agency (closing is final)."""
     actor = require_actor(actor)
     choice(status, AGENCY_STATUSES, "status")
-    agency = _agency_record(conn, code)
-    if agency["status"] == "closed" and status != "closed":
-        raise StateError(f"agency {agency['code']} is closed", code="agency_closed")
-    if status == agency["status"]:
-        raise StateError(f"agency {agency['code']} is already {status}", code="no_transition")
-    clean_reason = clean_text(reason, "reason", max_length=500, allow_empty=True)
-    if status in ("suspended", "closed") and not clean_reason:
-        raise ValidationError(f"marking an agency {status} needs a reason", code="reason_required")
     with mutate(conn):
+        agency = _agency_record(conn, code)
+        if agency["status"] == "closed" and status != "closed":
+            raise StateError(f"agency {agency['code']} is closed", code="agency_closed")
+        if status == agency["status"]:
+            raise StateError(f"agency {agency['code']} is already {status}", code="no_transition")
+        clean_reason = clean_text(reason, "reason", max_length=500, allow_empty=True)
+        if status in ("suspended", "closed") and not clean_reason:
+            raise ValidationError(
+                f"marking an agency {status} needs a reason", code="reason_required"
+            )
         if status == "closed":
             live = conn.execute(
                 "SELECT COUNT(*) AS n FROM representation_agreements r"
@@ -298,10 +300,10 @@ def add_agent(
     actor = require_actor(actor)
     agent_code = clean_code(code, "agent code")
     clean = clean_email(email)
-    agency = _agency_record(conn, agency_code)
-    if agency["status"] == "closed":
-        raise StateError(f"agency {agency['code']} is closed", code="agency_closed")
     with mutate(conn):
+        agency = _agency_record(conn, agency_code)
+        if agency["status"] == "closed":
+            raise StateError(f"agency {agency['code']} is closed", code="agency_closed")
         if conn.execute("SELECT id FROM artist_agents WHERE code = ?", (agent_code,)).fetchone():
             raise ConflictError(f"agent {agent_code} already exists", code="agent_exists")
         if conn.execute("SELECT id FROM artist_agents WHERE email = ?", (clean,)).fetchone():
@@ -375,18 +377,20 @@ def set_agent_status(
     """Suspend, reinstate or mark an agent as left."""
     actor = require_actor(actor)
     choice(status, AGENT_STATUSES, "status")
-    agent = _agent_record(conn, code)
-    if agent["status"] == "left" and status != "left":
-        raise StateError(
-            f"{agent['code']} has left; register them afresh to return",
-            code="agent_left",
-        )
-    if status == agent["status"]:
-        raise StateError(f"{agent['code']} is already {status}", code="no_transition")
-    clean_reason = clean_text(reason, "reason", max_length=500, allow_empty=True)
-    if status in ("suspended", "left") and not clean_reason:
-        raise ValidationError(f"marking an agent {status} needs a reason", code="reason_required")
     with mutate(conn):
+        agent = _agent_record(conn, code)
+        if agent["status"] == "left" and status != "left":
+            raise StateError(
+                f"{agent['code']} has left; register them afresh to return",
+                code="agent_left",
+            )
+        if status == agent["status"]:
+            raise StateError(f"{agent['code']} is already {status}", code="no_transition")
+        clean_reason = clean_text(reason, "reason", max_length=500, allow_empty=True)
+        if status in ("suspended", "left") and not clean_reason:
+            raise ValidationError(
+                f"marking an agent {status} needs a reason", code="reason_required"
+            )
         conn.execute(
             "UPDATE artist_agents SET status = ?, status_reason = ? WHERE id = ?",
             (status, clean_reason if status != "active" else "", agent["id"]),
@@ -439,18 +443,20 @@ def add_agreement(
     ends = parse_date(ends_on, "ends_on") if ends_on else None
     if ends is not None and ends < starts:
         raise ValidationError("ends_on must not precede starts_on", code="bad_agreement_dates")
-    agent = _agent_record(conn, agent_code)
-    if agent["status"] != "active":
-        raise StateError(f"agent {agent['code']} is {agent['status']}", code="agent_not_active")
-    if agent["agency_status"] != "active":
-        raise StateError(
-            f"agency {agent['agency_code']} is {agent['agency_status']}",
-            code="agency_not_active",
-        )
-    artist = people.get_person(conn, artist_code)
-    if artist["status"] != "active":
-        raise StateError(f"artist {artist['code']} is {artist['status']}", code="artist_not_active")
     with mutate(conn):
+        agent = _agent_record(conn, agent_code)
+        if agent["status"] != "active":
+            raise StateError(f"agent {agent['code']} is {agent['status']}", code="agent_not_active")
+        if agent["agency_status"] != "active":
+            raise StateError(
+                f"agency {agent['agency_code']} is {agent['agency_status']}",
+                code="agency_not_active",
+            )
+        artist = people.get_person(conn, artist_code)
+        if artist["status"] != "active":
+            raise StateError(
+                f"artist {artist['code']} is {artist['status']}", code="artist_not_active"
+            )
         if conn.execute(
             "SELECT id FROM representation_agreements WHERE code = ?",
             (agreement_code,),
@@ -613,17 +619,17 @@ def terminate_agreement(
     actor = require_actor(actor)
     terminated = parse_date(on, "on")
     clean_reason = clean_text(reason, "reason", max_length=500)
-    agreement = _agreement_record(conn, code)
-    if agreement["status"] != "active":
-        raise StateError(
-            f"agreement {agreement['code']} is {agreement['status']}",
-            code="bad_agreement_transition",
-        )
-    if terminated < parse_date(str(agreement["starts_on"]), "starts_on"):
-        raise ValidationError(
-            "an agreement cannot terminate before it starts", code="bad_termination_date"
-        )
     with mutate(conn):
+        agreement = _agreement_record(conn, code)
+        if agreement["status"] != "active":
+            raise StateError(
+                f"agreement {agreement['code']} is {agreement['status']}",
+                code="bad_agreement_transition",
+            )
+        if terminated < parse_date(str(agreement["starts_on"]), "starts_on"):
+            raise ValidationError(
+                "an agreement cannot terminate before it starts", code="bad_termination_date"
+            )
         conn.execute(
             "UPDATE representation_agreements SET status = 'terminated',"
             " terminated_on = ?, termination_reason = ? WHERE id = ?",
@@ -672,58 +678,58 @@ def add_engagement(
         raise ValidationError(
             "an engagement is booked by the day it ends", code="bad_engagement_dates"
         )
-    agreement = _agreement_record(conn, agreement_code)
-    if agreement["scope"] != "all" and agreement["scope"] != scope:
-        raise ConflictError(
-            f"agreement {agreement['code']} covers {agreement['scope']}," f" not {scope} work",
-            code="scope_mismatch",
-        )
-    if agreement["agency_status"] != "active":
-        raise StateError(
-            f"agency {agreement['agency_code']} is {agreement['agency_status']}",
-            code="agency_not_active",
-        )
-    term_start = parse_date(str(agreement["starts_on"]), "starts_on")
-    if booked < term_start:
-        raise ConflictError(
-            f"booked {booked_on} before agreement {agreement['code']}"
-            f" starts {agreement['starts_on']}",
-            code="booked_outside_term",
-        )
-    runoff = False
-    if agreement["status"] == "terminated":
-        terminated = parse_date(str(agreement["terminated_on"]), "terminated_on")
-        if booked > terminated:
+    with mutate(conn):
+        agreement = _agreement_record(conn, agreement_code)
+        if agreement["scope"] != "all" and agreement["scope"] != scope:
             raise ConflictError(
-                f"agreement {agreement['code']} terminated"
-                f" {agreement['terminated_on']}; bookings after that earn"
-                " no commission here",
-                code="booked_after_termination",
+                f"agreement {agreement['code']} covers {agreement['scope']}," f" not {scope} work",
+                code="scope_mismatch",
             )
-        horizon = terminated + timedelta(days=int(agreement["runoff_days"]))
-        if starts > horizon:
-            raise ConflictError(
-                f"engagement starts {starts_on}, beyond the run-off window"
-                f" ending {horizon.isoformat()}",
-                code="outside_runoff",
+        if agreement["agency_status"] != "active":
+            raise StateError(
+                f"agency {agreement['agency_code']} is {agreement['agency_status']}",
+                code="agency_not_active",
             )
-        runoff = starts > terminated
-    elif agreement["ends_on"] is not None:
-        term_end = parse_date(str(agreement["ends_on"]), "ends_on")
-        if booked > term_end:
+        term_start = parse_date(str(agreement["starts_on"]), "starts_on")
+        if booked < term_start:
             raise ConflictError(
-                f"booked {booked_on} after agreement {agreement['code']}"
-                f" ends {agreement['ends_on']}",
+                f"booked {booked_on} before agreement {agreement['code']}"
+                f" starts {agreement['starts_on']}",
                 code="booked_outside_term",
             )
-        runoff = starts > term_end
-    money = commission_breakdown(
-        fee_cents,
-        int(agreement["commission_bp"]),
-        int(agreement["vat_bp"]),
-        int(agreement["withholding_bp"]),
-    )
-    with mutate(conn):
+        runoff = False
+        if agreement["status"] == "terminated":
+            terminated = parse_date(str(agreement["terminated_on"]), "terminated_on")
+            if booked > terminated:
+                raise ConflictError(
+                    f"agreement {agreement['code']} terminated"
+                    f" {agreement['terminated_on']}; bookings after that earn"
+                    " no commission here",
+                    code="booked_after_termination",
+                )
+            horizon = terminated + timedelta(days=int(agreement["runoff_days"]))
+            if starts > horizon:
+                raise ConflictError(
+                    f"engagement starts {starts_on}, beyond the run-off window"
+                    f" ending {horizon.isoformat()}",
+                    code="outside_runoff",
+                )
+            runoff = starts > terminated
+        elif agreement["ends_on"] is not None:
+            term_end = parse_date(str(agreement["ends_on"]), "ends_on")
+            if booked > term_end:
+                raise ConflictError(
+                    f"booked {booked_on} after agreement {agreement['code']}"
+                    f" ends {agreement['ends_on']}",
+                    code="booked_outside_term",
+                )
+            runoff = starts > term_end
+        money = commission_breakdown(
+            fee_cents,
+            int(agreement["commission_bp"]),
+            int(agreement["vat_bp"]),
+            int(agreement["withholding_bp"]),
+        )
         if conn.execute(
             "SELECT id FROM agent_engagements WHERE code = ?", (engagement_code,)
         ).fetchone():
@@ -857,32 +863,34 @@ def set_engagement_status(
     """
     actor = require_actor(actor)
     choice(status, ("completed", "cancelled"), "status")
-    engagement = _engagement_record(conn, code)
-    if engagement["status"] != "booked":
-        raise StateError(
-            f"engagement {engagement['code']} is {engagement['status']}",
-            code="bad_engagement_transition",
-        )
-    if engagement["statement_status"] in ("issued", "paid"):
-        raise StateError(
-            f"engagement {engagement['code']} sits on issued statement"
-            f" {engagement['statement_code']} and is locked",
-            code="engagement_locked",
-        )
-    completed = None
-    clean_reason = clean_text(reason, "reason", max_length=500, allow_empty=True)
-    if status == "completed":
-        if on is None:
-            raise ValidationError("completing an engagement needs the date", code="date_required")
-        completed = parse_date(on, "on")
-        if completed < parse_date(str(engagement["starts_on"]), "starts_on"):
-            raise ValidationError(
-                "an engagement cannot complete before it starts",
-                code="bad_completion_date",
-            )
-    elif not clean_reason:
-        raise ValidationError("cancelling an engagement needs a reason", code="reason_required")
     with mutate(conn):
+        engagement = _engagement_record(conn, code)
+        if engagement["status"] != "booked":
+            raise StateError(
+                f"engagement {engagement['code']} is {engagement['status']}",
+                code="bad_engagement_transition",
+            )
+        if engagement["statement_status"] in ("issued", "paid"):
+            raise StateError(
+                f"engagement {engagement['code']} sits on issued statement"
+                f" {engagement['statement_code']} and is locked",
+                code="engagement_locked",
+            )
+        completed = None
+        clean_reason = clean_text(reason, "reason", max_length=500, allow_empty=True)
+        if status == "completed":
+            if on is None:
+                raise ValidationError(
+                    "completing an engagement needs the date", code="date_required"
+                )
+            completed = parse_date(on, "on")
+            if completed < parse_date(str(engagement["starts_on"]), "starts_on"):
+                raise ValidationError(
+                    "an engagement cannot complete before it starts",
+                    code="bad_completion_date",
+                )
+        elif not clean_reason:
+            raise ValidationError("cancelling an engagement needs a reason", code="reason_required")
         conn.execute(
             "UPDATE agent_engagements SET status = ?, completed_on = ?,"
             " cancel_reason = ? WHERE id = ?",
@@ -941,8 +949,8 @@ def create_statement(
         raise ValidationError(
             "period_to_on must not precede period_from_on", code="bad_statement_dates"
         )
-    agency = _agency_record(conn, agency_code)
     with mutate(conn):
+        agency = _agency_record(conn, agency_code)
         if conn.execute(
             "SELECT id FROM commission_statements WHERE code = ?", (statement_code,)
         ).fetchone():
@@ -1067,28 +1075,28 @@ def issue_statement(conn: sqlite3.Connection, actor: str, code: str, *, on: str)
     """Issue a draft statement; the issuer is never its creator."""
     actor = require_actor(actor)
     issued = parse_date(on, "on")
-    statement = _statement_record(conn, code)
-    if statement["status"] != "draft":
-        raise StateError(
-            f"statement {statement['code']} is {statement['status']}",
-            code="bad_statement_transition",
-        )
-    if actor.casefold() == str(statement["created_by"]).casefold():
-        raise ConflictError(
-            f"{statement['created_by']} drafted statement"
-            f" {statement['code']} and cannot issue it",
-            code="issuer_is_creator",
-        )
-    if int(statement["line_count"]) == 0:
-        raise StateError(
-            f"statement {statement['code']} has no lines left to issue",
-            code="statement_empty",
-        )
-    if issued < parse_date(str(statement["period_from_on"]), "period_from_on"):
-        raise ValidationError(
-            "a statement issues inside or after its period", code="bad_issue_date"
-        )
     with mutate(conn):
+        statement = _statement_record(conn, code)
+        if statement["status"] != "draft":
+            raise StateError(
+                f"statement {statement['code']} is {statement['status']}",
+                code="bad_statement_transition",
+            )
+        if actor.casefold() == str(statement["created_by"]).casefold():
+            raise ConflictError(
+                f"{statement['created_by']} drafted statement"
+                f" {statement['code']} and cannot issue it",
+                code="issuer_is_creator",
+            )
+        if int(statement["line_count"]) == 0:
+            raise StateError(
+                f"statement {statement['code']} has no lines left to issue",
+                code="statement_empty",
+            )
+        if issued < parse_date(str(statement["period_from_on"]), "period_from_on"):
+            raise ValidationError(
+                "a statement issues inside or after its period", code="bad_issue_date"
+            )
         conn.execute(
             "UPDATE commission_statements SET status = 'issued',"
             " issued_by = ?, issued_on = ? WHERE id = ?",
@@ -1111,18 +1119,18 @@ def void_statement(
     """Void a draft or issued-but-unpaid statement, freeing its lines."""
     actor = require_actor(actor)
     clean_reason = clean_text(reason, "reason", max_length=500)
-    statement = _statement_record(conn, code)
-    if statement["status"] not in ("draft", "issued"):
-        raise StateError(
-            f"statement {statement['code']} is {statement['status']}",
-            code="bad_statement_transition",
-        )
-    if int(statement["paid_cents"]) > 0:
-        raise StateError(
-            f"statement {statement['code']} already has payments against it",
-            code="statement_has_payments",
-        )
     with mutate(conn):
+        statement = _statement_record(conn, code)
+        if statement["status"] not in ("draft", "issued"):
+            raise StateError(
+                f"statement {statement['code']} is {statement['status']}",
+                code="bad_statement_transition",
+            )
+        if int(statement["paid_cents"]) > 0:
+            raise StateError(
+                f"statement {statement['code']} already has payments against it",
+                code="statement_has_payments",
+            )
         conn.execute(
             "DELETE FROM commission_statement_lines WHERE statement_id = ?",
             (statement["id"],),
@@ -1162,23 +1170,25 @@ def record_payment(
     choice(method, PAYMENT_METHODS, "method")
     bounded_cents(amount_cents, "amount_cents", minimum=1, maximum=10_000_000_000)
     paid = parse_date(paid_on, "paid_on")
-    statement = _statement_record(conn, statement_code)
-    if statement["status"] != "issued":
-        raise StateError(
-            f"statement {statement['code']} is {statement['status']};"
-            " only an issued statement takes payments",
-            code="bad_statement_transition",
-        )
-    if paid < parse_date(str(statement["issued_on"]), "issued_on"):
-        raise ValidationError("a payment cannot predate the issue date", code="bad_payment_date")
-    outstanding = int(statement["total_due_cents"]) - int(statement["paid_cents"])
-    if amount_cents > outstanding:
-        raise ConflictError(
-            f"statement {statement['code']} has {outstanding} cent(s)"
-            f" outstanding, not {amount_cents}",
-            code="payment_too_large",
-        )
     with mutate(conn):
+        statement = _statement_record(conn, statement_code)
+        if statement["status"] != "issued":
+            raise StateError(
+                f"statement {statement['code']} is {statement['status']};"
+                " only an issued statement takes payments",
+                code="bad_statement_transition",
+            )
+        if paid < parse_date(str(statement["issued_on"]), "issued_on"):
+            raise ValidationError(
+                "a payment cannot predate the issue date", code="bad_payment_date"
+            )
+        outstanding = int(statement["total_due_cents"]) - int(statement["paid_cents"])
+        if amount_cents > outstanding:
+            raise ConflictError(
+                f"statement {statement['code']} has {outstanding} cent(s)"
+                f" outstanding, not {amount_cents}",
+                code="payment_too_large",
+            )
         if conn.execute(
             "SELECT id FROM agent_commission_payments WHERE code = ?", (payment_code,)
         ).fetchone():

@@ -186,9 +186,9 @@ def create_store(
 ) -> dict[str, Any]:
     """Register a secure weapons store."""
     store_code = clean_code(code, "store code")
-    venue = venues.get_venue(conn, venue_code) if venue_code else None
-    capacity = bounded_int(capacity, "capacity", minimum=1, maximum=10000)
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code) if venue_code else None
+        capacity = bounded_int(capacity, "capacity", minimum=1, maximum=10000)
         _check_unique(conn, "armoury_stores", store_code, "store")
         cursor = conn.execute(
             "INSERT INTO armoury_stores (code, name, venue_id, capacity, location, notes)"
@@ -244,20 +244,20 @@ def inspect_store(
     findings: str = "",
 ) -> dict[str, Any]:
     """Inspect a store: a fail quarantines it, a pass reopens it."""
-    store = get_store(conn, store_code)
-    if store["status"] == "closed":
-        raise StateError(f"{store['code']} is closed", code="bad_transition")
-    outcome = _choice(outcome, INSPECTION_OUTCOMES, "outcome")
-    inspected = parse_date(inspected_on, "inspected_on")
-    if store["last_inspected_on"] and inspected.isoformat() < store["last_inspected_on"]:
-        raise ValidationError(
-            "an inspection cannot predate the latest recorded inspection",
-            code="bad_range",
-        )
-    if outcome == "fail" and not findings.strip():
-        raise ValidationError("a failed inspection needs findings", code="findings_required")
-    next_due = inspected + timedelta(days=INSPECTION_INTERVAL_DAYS)
     with mutate(conn):
+        store = get_store(conn, store_code)
+        if store["status"] == "closed":
+            raise StateError(f"{store['code']} is closed", code="bad_transition")
+        outcome = _choice(outcome, INSPECTION_OUTCOMES, "outcome")
+        inspected = parse_date(inspected_on, "inspected_on")
+        if store["last_inspected_on"] and inspected.isoformat() < store["last_inspected_on"]:
+            raise ValidationError(
+                "an inspection cannot predate the latest recorded inspection",
+                code="bad_range",
+            )
+        if outcome == "fail" and not findings.strip():
+            raise ValidationError("a failed inspection needs findings", code="findings_required")
+        next_due = inspected + timedelta(days=INSPECTION_INTERVAL_DAYS)
         cursor = conn.execute(
             "INSERT INTO store_inspections (store_id, inspected_on, inspector, outcome,"
             " findings, next_due_on) VALUES (?, ?, ?, ?, ?, ?)",
@@ -309,16 +309,16 @@ def close_store(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str, note: str
 ) -> dict[str, Any]:
     """Close an empty store."""
-    store = get_store(conn, code)
-    if store["status"] == "closed":
-        raise StateError(f"{store['code']} is already closed", code="bad_transition")
-    if int(store["weapons"]):
-        raise StateError(
-            f"{store['code']} still holds {store['weapons']} weapon(s)",
-            code="store_not_empty",
-        )
-    day = parse_date(on, "on")
     with mutate(conn):
+        store = get_store(conn, code)
+        if store["status"] == "closed":
+            raise StateError(f"{store['code']} is already closed", code="bad_transition")
+        if int(store["weapons"]):
+            raise StateError(
+                f"{store['code']} still holds {store['weapons']} weapon(s)",
+                code="store_not_empty",
+            )
+        day = parse_date(on, "on")
         conn.execute(
             "UPDATE armoury_stores SET status = 'closed', status_on = ?,"
             " status_note = ? WHERE id = ?",
@@ -372,13 +372,13 @@ def register_armourer(
     """Register a certified armourer."""
     armourer_code = clean_code(code, "armourer code")
     kind = _choice(certificate_kind, CERTIFICATE_KINDS, "certificate_kind")
-    person = people.get_person(conn, person_code) if person_code else None
-    issued = parse_date(issued_on, "issued_on")
-    expires = parse_date(expires_on, "expires_on")
-    if expires <= issued:
-        raise ValidationError("expires_on must follow issued_on", code="bad_range")
-    number = clean_text(certificate_number, "certificate_number", max_length=60)
     with mutate(conn):
+        person = people.get_person(conn, person_code) if person_code else None
+        issued = parse_date(issued_on, "issued_on")
+        expires = parse_date(expires_on, "expires_on")
+        if expires <= issued:
+            raise ValidationError("expires_on must follow issued_on", code="bad_range")
+        number = clean_text(certificate_number, "certificate_number", max_length=60)
         _check_unique(conn, "armourers", armourer_code, "armourer")
         if conn.execute(
             "SELECT id FROM armourers WHERE certificate_number = ?", (number,)
@@ -434,21 +434,23 @@ def renew_armourer(
     certificate_number: str | None = None,
 ) -> dict[str, Any]:
     """Renew an armourer's certificate."""
-    armourer = get_armourer(conn, code)
-    if armourer["status"] == "revoked":
-        raise StateError(f"{armourer['code']} is revoked", code="bad_transition")
-    issued = parse_date(issued_on, "issued_on")
-    expires = parse_date(expires_on, "expires_on")
-    if expires <= issued:
-        raise ValidationError("expires_on must follow issued_on", code="bad_range")
-    if issued.isoformat() < armourer["issued_on"]:
-        raise ValidationError("a renewal cannot predate the current certificate", code="bad_range")
-    number = (
-        clean_text(certificate_number, "certificate_number", max_length=60)
-        if certificate_number
-        else armourer["certificate_number"]
-    )
     with mutate(conn):
+        armourer = get_armourer(conn, code)
+        if armourer["status"] == "revoked":
+            raise StateError(f"{armourer['code']} is revoked", code="bad_transition")
+        issued = parse_date(issued_on, "issued_on")
+        expires = parse_date(expires_on, "expires_on")
+        if expires <= issued:
+            raise ValidationError("expires_on must follow issued_on", code="bad_range")
+        if issued.isoformat() < armourer["issued_on"]:
+            raise ValidationError(
+                "a renewal cannot predate the current certificate", code="bad_range"
+            )
+        number = (
+            clean_text(certificate_number, "certificate_number", max_length=60)
+            if certificate_number
+            else armourer["certificate_number"]
+        )
         if (
             number != armourer["certificate_number"]
             and conn.execute(
@@ -485,22 +487,22 @@ def set_armourer_status(
     note: str = "",
 ) -> dict[str, Any]:
     """Suspend, reinstate or revoke an armourer."""
-    armourer = get_armourer(conn, code)
-    status = _choice(status, ARMOURER_STATUSES, "status")
-    day = parse_date(on, "on")
-    allowed = {
-        "active": ("suspended", "revoked"),
-        "suspended": ("active", "revoked"),
-        "revoked": (),
-    }
-    if status not in allowed[str(armourer["status"])]:
-        raise StateError(
-            f"{armourer['code']} is {armourer['status']} and cannot become {status}",
-            code="bad_transition",
-        )
-    if status != "active" and not note.strip():
-        raise ValidationError(f"{status} needs a note", code="note_required")
     with mutate(conn):
+        armourer = get_armourer(conn, code)
+        status = _choice(status, ARMOURER_STATUSES, "status")
+        day = parse_date(on, "on")
+        allowed = {
+            "active": ("suspended", "revoked"),
+            "suspended": ("active", "revoked"),
+            "revoked": (),
+        }
+        if status not in allowed[str(armourer["status"])]:
+            raise StateError(
+                f"{armourer['code']} is {armourer['status']} and cannot become {status}",
+                code="bad_transition",
+            )
+        if status != "active" and not note.strip():
+            raise ValidationError(f"{status} needs a note", code="note_required")
         conn.execute(
             "UPDATE armourers SET status = ?, status_on = ?, status_note = ? WHERE id = ?",
             (
@@ -596,24 +598,24 @@ def register_weapon(
     """Register a licensed stage weapon into a store with room for it."""
     weapon_code = clean_code(code, "weapon code")
     kind = _choice(kind, WEAPON_KINDS, "kind")
-    store = get_store(conn, store_code)
-    if store["status"] == "closed":
-        raise StateError(f"store {store['code']} is closed", code="store_closed")
-    if store["status"] == "quarantined":
-        raise StateError(f"store {store['code']} is quarantined", code="store_quarantined")
-    if int(store["places_left"]) < 1:
-        raise StateError(f"store {store['code']} is full", code="store_full")
-    serial = clean_text(serial_number, "serial_number", max_length=60)
-    if kind in BLANK_KINDS and not calibre.strip():
-        raise ValidationError("a blank-firing weapon needs a calibre", code="calibre_required")
-    acquired = parse_date(acquired_on, "acquired_on") if acquired_on else None
-    proof_due = parse_date(proof_due_on, "proof_due_on") if proof_due_on else None
-    if acquired is not None and proof_due is None:
-        proof_due = acquired + timedelta(days=PROOF_INTERVAL_DAYS)
-    if acquired is not None and proof_due is not None and proof_due < acquired:
-        raise ValidationError("proof_due_on precedes acquired_on", code="bad_range")
-    purchase = bounded_cents(purchase_cents, "purchase_cents", maximum=MAX_MONEY_CENTS)
     with mutate(conn):
+        store = get_store(conn, store_code)
+        if store["status"] == "closed":
+            raise StateError(f"store {store['code']} is closed", code="store_closed")
+        if store["status"] == "quarantined":
+            raise StateError(f"store {store['code']} is quarantined", code="store_quarantined")
+        if int(store["places_left"]) < 1:
+            raise StateError(f"store {store['code']} is full", code="store_full")
+        serial = clean_text(serial_number, "serial_number", max_length=60)
+        if kind in BLANK_KINDS and not calibre.strip():
+            raise ValidationError("a blank-firing weapon needs a calibre", code="calibre_required")
+        acquired = parse_date(acquired_on, "acquired_on") if acquired_on else None
+        proof_due = parse_date(proof_due_on, "proof_due_on") if proof_due_on else None
+        if acquired is not None and proof_due is None:
+            proof_due = acquired + timedelta(days=PROOF_INTERVAL_DAYS)
+        if acquired is not None and proof_due is not None and proof_due < acquired:
+            raise ValidationError("proof_due_on precedes acquired_on", code="bad_range")
+        purchase = bounded_cents(purchase_cents, "purchase_cents", maximum=MAX_MONEY_CENTS)
         _check_unique(conn, "stage_weapons", weapon_code, "weapon")
         if conn.execute(
             "SELECT id FROM stage_weapons WHERE serial_number = ?", (serial,)
@@ -681,25 +683,27 @@ def transfer_weapon(
     on: str,
 ) -> dict[str, Any]:
     """Transfer an in-store weapon between stores, armourer-supervised."""
-    weapon = get_weapon(conn, code)
-    if weapon["status"] != "in_store":
-        raise StateError(
-            f"{weapon['code']} is {weapon['status']}; only in-store weapons transfer",
-            code="bad_transition",
-        )
-    destination = get_store(conn, to_store_code)
-    if destination["id"] == weapon["store_id"]:
-        raise ValidationError("the weapon is already in that store", code="bad_transfer")
-    if destination["status"] == "closed":
-        raise StateError(f"store {destination['code']} is closed", code="store_closed")
-    if destination["status"] == "quarantined":
-        raise StateError(f"store {destination['code']} is quarantined", code="store_quarantined")
-    if int(destination["places_left"]) < 1:
-        raise StateError(f"store {destination['code']} is full", code="store_full")
-    armourer = get_armourer(conn, armourer_code)
-    day = parse_date(on, "on")
-    _require_current_armourer(armourer, day)
     with mutate(conn):
+        weapon = get_weapon(conn, code)
+        if weapon["status"] != "in_store":
+            raise StateError(
+                f"{weapon['code']} is {weapon['status']}; only in-store weapons transfer",
+                code="bad_transition",
+            )
+        destination = get_store(conn, to_store_code)
+        if destination["id"] == weapon["store_id"]:
+            raise ValidationError("the weapon is already in that store", code="bad_transfer")
+        if destination["status"] == "closed":
+            raise StateError(f"store {destination['code']} is closed", code="store_closed")
+        if destination["status"] == "quarantined":
+            raise StateError(
+                f"store {destination['code']} is quarantined", code="store_quarantined"
+            )
+        if int(destination["places_left"]) < 1:
+            raise StateError(f"store {destination['code']} is full", code="store_full")
+        armourer = get_armourer(conn, armourer_code)
+        day = parse_date(on, "on")
+        _require_current_armourer(armourer, day)
         conn.execute(
             "UPDATE stage_weapons SET store_id = ? WHERE id = ?",
             (destination["id"], weapon["id"]),
@@ -731,19 +735,19 @@ def decommission_weapon(
     certificate: str,
 ) -> dict[str, Any]:
     """Decommission a weapon irreversibly, with method and certificate."""
-    weapon = get_weapon(conn, code)
-    if weapon["status"] in ("issued", "decommissioned", "lost"):
-        raise StateError(
-            f"{weapon['code']} is {weapon['status']} and cannot be decommissioned",
-            code="bad_transition",
-        )
-    if int(weapon["open_incidents"]):
-        raise StateError(f"{weapon['code']} has open incidents", code="open_incidents")
-    method = _choice(method, DECOMMISSION_METHODS, "method")
-    armourer = get_armourer(conn, armourer_code)
-    day = parse_date(on, "on")
-    _require_current_armourer(armourer, day)
     with mutate(conn):
+        weapon = get_weapon(conn, code)
+        if weapon["status"] in ("issued", "decommissioned", "lost"):
+            raise StateError(
+                f"{weapon['code']} is {weapon['status']} and cannot be decommissioned",
+                code="bad_transition",
+            )
+        if int(weapon["open_incidents"]):
+            raise StateError(f"{weapon['code']} has open incidents", code="open_incidents")
+        method = _choice(method, DECOMMISSION_METHODS, "method")
+        armourer = get_armourer(conn, armourer_code)
+        day = parse_date(on, "on")
+        _require_current_armourer(armourer, day)
         conn.execute(
             "UPDATE stage_weapons SET status = 'decommissioned',"
             " decommissioned_on = ?, decommission_method = ?,"
@@ -770,11 +774,13 @@ def report_weapon_lost(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str, note: str
 ) -> dict[str, Any]:
     """Report a weapon lost (an open custody record is marked lost too)."""
-    weapon = get_weapon(conn, code)
-    if weapon["status"] in ("decommissioned", "lost"):
-        raise StateError(f"{weapon['code']} is already {weapon['status']}", code="bad_transition")
-    day = parse_date(on, "on")
     with mutate(conn):
+        weapon = get_weapon(conn, code)
+        if weapon["status"] in ("decommissioned", "lost"):
+            raise StateError(
+                f"{weapon['code']} is already {weapon['status']}", code="bad_transition"
+            )
+        day = parse_date(on, "on")
         conn.execute(
             "UPDATE stage_weapons SET status = 'lost', status_on = ?, status_note = ?"
             " WHERE id = ?",
@@ -943,15 +949,15 @@ def write_off_lot(
     reason: str,
 ) -> dict[str, Any]:
     """Write off damaged or expired blanks from a lot's available stock."""
-    lot = get_lot(conn, code)
-    quantity = bounded_int(quantity, "quantity", minimum=1, maximum=1_000_000)
-    if quantity > int(lot["available"]):
-        raise ValidationError(
-            f"only {lot['available']} blanks are available to write off",
-            code="insufficient_stock",
-        )
-    day = parse_date(on, "on")
     with mutate(conn):
+        lot = get_lot(conn, code)
+        quantity = bounded_int(quantity, "quantity", minimum=1, maximum=1_000_000)
+        if quantity > int(lot["available"]):
+            raise ValidationError(
+                f"only {lot['available']} blanks are available to write off",
+                code="insufficient_stock",
+            )
+        day = parse_date(on, "on")
         conn.execute(
             "UPDATE blank_lots SET written_off = written_off + ?,"
             " status = CASE WHEN ? >= ? THEN 'depleted' ELSE status END"
@@ -978,11 +984,11 @@ def quarantine_lot(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str, note: str
 ) -> dict[str, Any]:
     """Quarantine a blank lot (suspect batch); nothing issues from it."""
-    lot = get_lot(conn, code)
-    if lot["status"] != "in_stock":
-        raise StateError(f"lot {lot['code']} is {lot['status']}", code="bad_transition")
-    day = parse_date(on, "on")
     with mutate(conn):
+        lot = get_lot(conn, code)
+        if lot["status"] != "in_stock":
+            raise StateError(f"lot {lot['code']} is {lot['status']}", code="bad_transition")
+        day = parse_date(on, "on")
         conn.execute(
             "UPDATE blank_lots SET status = 'quarantined', status_on = ?,"
             " status_note = ? WHERE id = ?",
@@ -1001,13 +1007,15 @@ def quarantine_lot(
 
 def release_lot(conn: sqlite3.Connection, actor: str, code: str, *, on: str) -> dict[str, Any]:
     """Release a quarantined lot back into stock."""
-    lot = get_lot(conn, code)
-    if lot["status"] != "quarantined":
-        raise StateError(f"lot {lot['code']} is not quarantined", code="bad_transition")
-    day = parse_date(on, "on")
-    if day.isoformat() > lot["expires_on"]:
-        raise StateError(f"lot {lot['code']} expired on {lot['expires_on']}", code="lot_expired")
     with mutate(conn):
+        lot = get_lot(conn, code)
+        if lot["status"] != "quarantined":
+            raise StateError(f"lot {lot['code']} is not quarantined", code="bad_transition")
+        day = parse_date(on, "on")
+        if day.isoformat() > lot["expires_on"]:
+            raise StateError(
+                f"lot {lot['code']} expired on {lot['expires_on']}", code="lot_expired"
+            )
         conn.execute(
             "UPDATE blank_lots SET status = 'in_stock', status_on = ? WHERE id = ?",
             (day.isoformat(), lot["id"]),
@@ -1101,53 +1109,55 @@ def issue_weapon(
     notes: str = "",
 ) -> dict[str, Any]:
     """Issue a weapon to a named holder, drawing blanks from a lot."""
-    weapon = get_weapon(conn, weapon_code)
-    holder = people.get_person(conn, holder_code)
-    if holder["status"] != "active":
-        raise StateError(f"holder {holder['code']} is not active", code="holder_inactive")
-    armourer = get_armourer(conn, armourer_code)
-    purpose = _choice(purpose, CUSTODY_PURPOSES, "purpose")
-    production = productions.get_production(conn, production_code) if production_code else None
-    if performance_id is not None:
-        performance = conn.execute(
-            "SELECT id, production_id FROM performances WHERE id = ?", (performance_id,)
-        ).fetchone()
-        if performance is None:
-            raise NotFoundError(
-                f"performance #{performance_id} does not exist",
-                code="performance_not_found",
-            )
-        if production is not None and int(performance["production_id"]) != int(production["id"]):
-            raise ValidationError(
-                "the performance belongs to a different production",
-                code="production_mismatch",
-            )
-        if production is None:
-            production = productions.get_production(
-                conn,
-                str(
-                    conn.execute(
-                        "SELECT code FROM productions WHERE id = ?",
-                        (performance["production_id"],),
-                    ).fetchone()["code"]
-                ),
-            )
-    lot = get_lot(conn, lot_code) if lot_code else None
-    blanks = bounded_int(blanks, "blanks", minimum=0, maximum=100000)
-    if lot is not None and not blanks:
-        raise ValidationError(
-            "a blank lot is only drawn on when blanks issue", code="lot_without_blanks"
-        )
-    issued = parse_datetime(issued_at, "issued_at")
-    due_back = parse_datetime(due_back_at, "due_back_at")
-    if due_back <= issued:
-        raise ValidationError("due_back_at must follow issued_at", code="bad_range")
-    reasons = issue_reasons(conn, weapon, armourer, lot, blanks, issued)
-    if reasons:
-        raise StateError(
-            f"{weapon['code']} cannot issue: {'; '.join(reasons)}", code="issue_blocked"
-        )
     with mutate(conn):
+        weapon = get_weapon(conn, weapon_code)
+        holder = people.get_person(conn, holder_code)
+        if holder["status"] != "active":
+            raise StateError(f"holder {holder['code']} is not active", code="holder_inactive")
+        armourer = get_armourer(conn, armourer_code)
+        purpose = _choice(purpose, CUSTODY_PURPOSES, "purpose")
+        production = productions.get_production(conn, production_code) if production_code else None
+        if performance_id is not None:
+            performance = conn.execute(
+                "SELECT id, production_id FROM performances WHERE id = ?", (performance_id,)
+            ).fetchone()
+            if performance is None:
+                raise NotFoundError(
+                    f"performance #{performance_id} does not exist",
+                    code="performance_not_found",
+                )
+            if production is not None and int(performance["production_id"]) != int(
+                production["id"]
+            ):
+                raise ValidationError(
+                    "the performance belongs to a different production",
+                    code="production_mismatch",
+                )
+            if production is None:
+                production = productions.get_production(
+                    conn,
+                    str(
+                        conn.execute(
+                            "SELECT code FROM productions WHERE id = ?",
+                            (performance["production_id"],),
+                        ).fetchone()["code"]
+                    ),
+                )
+        lot = get_lot(conn, lot_code) if lot_code else None
+        blanks = bounded_int(blanks, "blanks", minimum=0, maximum=100000)
+        if lot is not None and not blanks:
+            raise ValidationError(
+                "a blank lot is only drawn on when blanks issue", code="lot_without_blanks"
+            )
+        issued = parse_datetime(issued_at, "issued_at")
+        due_back = parse_datetime(due_back_at, "due_back_at")
+        if due_back <= issued:
+            raise ValidationError("due_back_at must follow issued_at", code="bad_range")
+        reasons = issue_reasons(conn, weapon, armourer, lot, blanks, issued)
+        if reasons:
+            raise StateError(
+                f"{weapon['code']} cannot issue: {'; '.join(reasons)}", code="issue_blocked"
+            )
         cursor = conn.execute(
             "INSERT INTO weapon_custody (weapon_id, holder_id, armourer_id,"
             " production_id, performance_id, purpose, lot_id, blanks_issued,"
@@ -1208,36 +1218,38 @@ def return_weapon(
     and quarantines the weapon. Misfires do the same. A clean return
     puts the weapon back in store.
     """
-    custody = _custody_view(conn, custody_id)
-    if custody["status"] != "issued":
-        raise StateError(f"custody #{custody_id} is {custody['status']}", code="bad_transition")
-    armourer = get_armourer(conn, armourer_code)
-    returned = parse_datetime(returned_at, "returned_at")
-    _require_current_armourer(armourer, returned.date())
-    if format_datetime(returned) < custody["issued_at"]:
-        raise ValidationError("returned_at precedes the issue", code="bad_range")
-    fired = bounded_int(blanks_fired, "blanks_fired", minimum=0, maximum=100000)
-    back = bounded_int(blanks_returned, "blanks_returned", minimum=0, maximum=100000)
-    misfired = bounded_int(blanks_misfired, "blanks_misfired", minimum=0, maximum=100000)
-    issued_blanks = int(custody["blanks_issued"])
-    accounted = fired + back + misfired
-    if accounted > issued_blanks:
-        raise ValidationError("more blanks accounted for than were issued", code="blank_overcount")
-    shortfall = issued_blanks - accounted
-    if shortfall and not discrepancy_note.strip():
-        raise ValidationError(
-            f"{shortfall} blank(s) unaccounted for; a discrepancy note is required",
-            code="blank_discrepancy",
-        )
-    damage = clean_text(damage_note, "damage_note", max_length=1000, allow_empty=True)
-    late_minutes = max(
-        int((returned - parse_datetime(custody["due_back_at"], "due_back_at")).total_seconds())
-        // 60,
-        0,
-    )
-    weapon = get_weapon(conn, str(custody["weapon_code"]))
-    quarantined = bool(shortfall or misfired or damage or int(weapon["open_incidents"]))
     with mutate(conn):
+        custody = _custody_view(conn, custody_id)
+        if custody["status"] != "issued":
+            raise StateError(f"custody #{custody_id} is {custody['status']}", code="bad_transition")
+        armourer = get_armourer(conn, armourer_code)
+        returned = parse_datetime(returned_at, "returned_at")
+        _require_current_armourer(armourer, returned.date())
+        if format_datetime(returned) < custody["issued_at"]:
+            raise ValidationError("returned_at precedes the issue", code="bad_range")
+        fired = bounded_int(blanks_fired, "blanks_fired", minimum=0, maximum=100000)
+        back = bounded_int(blanks_returned, "blanks_returned", minimum=0, maximum=100000)
+        misfired = bounded_int(blanks_misfired, "blanks_misfired", minimum=0, maximum=100000)
+        issued_blanks = int(custody["blanks_issued"])
+        accounted = fired + back + misfired
+        if accounted > issued_blanks:
+            raise ValidationError(
+                "more blanks accounted for than were issued", code="blank_overcount"
+            )
+        shortfall = issued_blanks - accounted
+        if shortfall and not discrepancy_note.strip():
+            raise ValidationError(
+                f"{shortfall} blank(s) unaccounted for; a discrepancy note is required",
+                code="blank_discrepancy",
+            )
+        damage = clean_text(damage_note, "damage_note", max_length=1000, allow_empty=True)
+        late_minutes = max(
+            int((returned - parse_datetime(custody["due_back_at"], "due_back_at")).total_seconds())
+            // 60,
+            0,
+        )
+        weapon = get_weapon(conn, str(custody["weapon_code"]))
+        quarantined = bool(shortfall or misfired or damage or int(weapon["open_incidents"]))
         conn.execute(
             "UPDATE weapon_custody SET status = 'returned', returned_at = ?,"
             " returned_to_armourer_id = ?, blanks_fired = ?, blanks_returned = ?,"
@@ -1368,18 +1380,18 @@ def record_incident(
     custody_id: int | None = None,
 ) -> dict[str, Any]:
     """Record an incident; the weapon is quarantined until it closes."""
-    weapon = get_weapon(conn, weapon_code)
-    if weapon["status"] == "decommissioned":
-        raise StateError(f"{weapon['code']} is decommissioned", code="bad_transition")
-    kind = _choice(kind, INCIDENT_KINDS, "kind")
-    occurred = parse_datetime(occurred_at, "occurred_at")
-    if custody_id is not None:
-        custody = _custody_view(conn, custody_id)
-        if int(custody["weapon_id"]) != int(weapon["id"]):
-            raise ValidationError(
-                "the custody record is for a different weapon", code="weapon_mismatch"
-            )
     with mutate(conn):
+        weapon = get_weapon(conn, weapon_code)
+        if weapon["status"] == "decommissioned":
+            raise StateError(f"{weapon['code']} is decommissioned", code="bad_transition")
+        kind = _choice(kind, INCIDENT_KINDS, "kind")
+        occurred = parse_datetime(occurred_at, "occurred_at")
+        if custody_id is not None:
+            custody = _custody_view(conn, custody_id)
+            if int(custody["weapon_id"]) != int(weapon["id"]):
+                raise ValidationError(
+                    "the custody record is for a different weapon", code="weapon_mismatch"
+                )
         cursor = conn.execute(
             "INSERT INTO weapon_incidents (weapon_id, custody_id, kind, occurred_at,"
             " description, reported_by) VALUES (?, ?, ?, ?, ?, ?)",
@@ -1425,35 +1437,37 @@ def advance_incident(
     when it was the last open incident on a quarantined weapon,
     returns the weapon to store.
     """
-    incident = _incident_view(conn, incident_id)
-    outcome = _choice(outcome, ("under_investigation", "closed"), "outcome")
-    allowed = {
-        "open": ("under_investigation", "closed"),
-        "under_investigation": ("closed",),
-        "closed": (),
-    }
-    if outcome not in allowed[str(incident["status"])]:
-        raise StateError(
-            f"incident #{incident_id} is {incident['status']} and cannot become" f" {outcome}",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
-    if outcome == "closed":
-        if actor == incident["reported_by"]:
-            raise StateError("an incident cannot be closed by its reporter", code="same_actor")
-        if armourer_code is None:
-            raise ValidationError("closing an incident needs an armourer", code="armourer_required")
-        armourer = get_armourer(conn, armourer_code)
-        reporter = str(incident["reported_by"]).casefold()
-        if reporter in {
-            str(armourer["code"]).casefold(),
-            str(armourer["full_name"]).casefold(),
-        }:
-            raise StateError("an incident cannot be closed by its reporter", code="same_actor")
-        _require_current_armourer(armourer, day)
-        if not note.strip():
-            raise ValidationError("closing an incident needs a note", code="note_required")
     with mutate(conn):
+        incident = _incident_view(conn, incident_id)
+        outcome = _choice(outcome, ("under_investigation", "closed"), "outcome")
+        allowed = {
+            "open": ("under_investigation", "closed"),
+            "under_investigation": ("closed",),
+            "closed": (),
+        }
+        if outcome not in allowed[str(incident["status"])]:
+            raise StateError(
+                f"incident #{incident_id} is {incident['status']} and cannot become" f" {outcome}",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
+        if outcome == "closed":
+            if actor == incident["reported_by"]:
+                raise StateError("an incident cannot be closed by its reporter", code="same_actor")
+            if armourer_code is None:
+                raise ValidationError(
+                    "closing an incident needs an armourer", code="armourer_required"
+                )
+            armourer = get_armourer(conn, armourer_code)
+            reporter = str(incident["reported_by"]).casefold()
+            if reporter in {
+                str(armourer["code"]).casefold(),
+                str(armourer["full_name"]).casefold(),
+            }:
+                raise StateError("an incident cannot be closed by its reporter", code="same_actor")
+            _require_current_armourer(armourer, day)
+            if not note.strip():
+                raise ValidationError("closing an incident needs a note", code="note_required")
         conn.execute(
             "UPDATE weapon_incidents SET status = ?, decided_on = ?, decided_by = ?,"
             " decision_note = ? WHERE id = ?",
@@ -1533,14 +1547,14 @@ def send_to_maintenance(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str, note: str = ""
 ) -> dict[str, Any]:
     """Send an in-store or quarantined weapon to maintenance."""
-    weapon = get_weapon(conn, code)
-    if weapon["status"] not in ("in_store", "quarantined"):
-        raise StateError(
-            f"{weapon['code']} is {weapon['status']} and cannot go to maintenance",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
     with mutate(conn):
+        weapon = get_weapon(conn, code)
+        if weapon["status"] not in ("in_store", "quarantined"):
+            raise StateError(
+                f"{weapon['code']} is {weapon['status']} and cannot go to maintenance",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
         conn.execute(
             "UPDATE stage_weapons SET status = 'maintenance', status_on = ?,"
             " status_note = ? WHERE id = ?",
@@ -1574,29 +1588,29 @@ def record_maintenance(
     notes: str = "",
 ) -> dict[str, Any]:
     """Record service/repair/proof; proof and inspection push the due date out."""
-    weapon = get_weapon(conn, code)
-    if weapon["status"] in ("issued", "decommissioned", "lost"):
-        raise StateError(
-            f"{weapon['code']} is {weapon['status']}; maintenance needs it in hand",
-            code="bad_transition",
-        )
-    kind = _choice(kind, MAINTENANCE_KINDS, "kind")
-    outcome = _choice(outcome, MAINTENANCE_OUTCOMES, "outcome")
-    if outcome == "returned_to_service" and int(weapon["open_incidents"]):
-        raise StateError(
-            f"{weapon['code']} has open incidents; close them before it" " returns to service",
-            code="open_incidents",
-        )
-    day = parse_date(on, "on")
-    cost = bounded_cents(cost_cents, "cost_cents", maximum=MAX_MONEY_CENTS)
-    # Only proof/inspection resets the proof clock; a service or repair
-    # leaves the existing proof due date standing.
-    next_due = day + timedelta(days=PROOF_INTERVAL_DAYS) if kind in PROOF_KINDS else None
-    status = {
-        "returned_to_service": "in_store",
-        "quarantined": "quarantined",
-    }[outcome]
     with mutate(conn):
+        weapon = get_weapon(conn, code)
+        if weapon["status"] in ("issued", "decommissioned", "lost"):
+            raise StateError(
+                f"{weapon['code']} is {weapon['status']}; maintenance needs it in hand",
+                code="bad_transition",
+            )
+        kind = _choice(kind, MAINTENANCE_KINDS, "kind")
+        outcome = _choice(outcome, MAINTENANCE_OUTCOMES, "outcome")
+        if outcome == "returned_to_service" and int(weapon["open_incidents"]):
+            raise StateError(
+                f"{weapon['code']} has open incidents; close them before it" " returns to service",
+                code="open_incidents",
+            )
+        day = parse_date(on, "on")
+        cost = bounded_cents(cost_cents, "cost_cents", maximum=MAX_MONEY_CENTS)
+        # Only proof/inspection resets the proof clock; a service or repair
+        # leaves the existing proof due date standing.
+        next_due = day + timedelta(days=PROOF_INTERVAL_DAYS) if kind in PROOF_KINDS else None
+        status = {
+            "returned_to_service": "in_store",
+            "quarantined": "quarantined",
+        }[outcome]
         cursor = conn.execute(
             "INSERT INTO weapon_maintenance (weapon_id, kind, performed_on,"
             " performed_by, outcome, cost_cents, next_due_on, notes)"

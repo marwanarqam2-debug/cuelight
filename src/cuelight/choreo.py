@@ -90,14 +90,14 @@ def certify_coordinator(
 ) -> dict[str, Any]:
     """Record a coordinator certification for one kind of sequence."""
     _choice(kind, KINDS, "kind")
-    person = people.get_person(conn, person_code)
-    if person["status"] != "active":
-        raise StateError(f"person {person['code']} is inactive", code="person_inactive")
-    start = parse_date(certified_on, "certified_on")
-    end = parse_date(expires_on, "expires_on")
-    if end < start:
-        raise ValidationError("expires_on is before certified_on", code="bad_range")
     with mutate(conn):
+        person = people.get_person(conn, person_code)
+        if person["status"] != "active":
+            raise StateError(f"person {person['code']} is inactive", code="person_inactive")
+        start = parse_date(certified_on, "certified_on")
+        end = parse_date(expires_on, "expires_on")
+        if end < start:
+            raise ValidationError("expires_on is before certified_on", code="bad_range")
         overlap = conn.execute(
             "SELECT id FROM choreo_coordinators WHERE person_id = ? AND kind = ?"
             " AND certified_on <= ? AND expires_on >= ?",
@@ -250,18 +250,18 @@ def add_sequence(
     _choice(kind, KINDS, "kind")
     _choice(risk, RISKS, "risk")
     bounded_int(check_window_days, "check_window_days", minimum=1, maximum=90)
-    production = productions.get_production(conn, production_code)
-    if production["status"] in productions.FROZEN:
-        raise StateError(
-            f"production {production['code']} is {production['status']}",
-            code="production_frozen",
-        )
-    sequence_code = clean_code(code, "sequence code")
-    coordinator_id: int | None = None
-    if coordinator_code is not None:
-        coordinator = people.get_person(conn, coordinator_code)
-        coordinator_id = int(coordinator["id"])
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        if production["status"] in productions.FROZEN:
+            raise StateError(
+                f"production {production['code']} is {production['status']}",
+                code="production_frozen",
+            )
+        sequence_code = clean_code(code, "sequence code")
+        coordinator_id: int | None = None
+        if coordinator_code is not None:
+            coordinator = people.get_person(conn, coordinator_code)
+            coordinator_id = int(coordinator["id"])
         clash = conn.execute(
             "SELECT id FROM choreo_sequences WHERE production_id = ? AND code = ?",
             (int(production["id"]), sequence_code),
@@ -306,24 +306,24 @@ def set_coordinator(
     coordinator_code: str | None,
 ) -> dict[str, Any]:
     """Assign or clear a sequence's coordinator (never a participant)."""
-    sequence = get_sequence(conn, production_code, code)
-    if sequence["status"] == "retired":
-        raise StateError("sequence is retired", code="sequence_final")
-    coordinator_id: int | None = None
-    if coordinator_code is not None:
-        coordinator = people.get_person(conn, coordinator_code)
-        if any(int(p["person_id"]) == int(coordinator["id"]) for p in sequence["participants"]):
-            raise StateError(
-                "the coordinator cannot participate in their own sequence",
-                code="coordinator_is_participant",
-            )
-        coordinator_id = int(coordinator["id"])
-    if sequence["risk"] == "high" and coordinator_id is None and sequence["status"] == "active":
-        raise StateError(
-            "a high-risk active sequence cannot lose its coordinator",
-            code="coordinator_required",
-        )
     with mutate(conn):
+        sequence = get_sequence(conn, production_code, code)
+        if sequence["status"] == "retired":
+            raise StateError("sequence is retired", code="sequence_final")
+        coordinator_id: int | None = None
+        if coordinator_code is not None:
+            coordinator = people.get_person(conn, coordinator_code)
+            if any(int(p["person_id"]) == int(coordinator["id"]) for p in sequence["participants"]):
+                raise StateError(
+                    "the coordinator cannot participate in their own sequence",
+                    code="coordinator_is_participant",
+                )
+            coordinator_id = int(coordinator["id"])
+        if sequence["risk"] == "high" and coordinator_id is None and sequence["status"] == "active":
+            raise StateError(
+                "a high-risk active sequence cannot lose its coordinator",
+                code="coordinator_required",
+            )
         conn.execute(
             "UPDATE choreo_sequences SET coordinator_person_id = ? WHERE id = ?",
             (coordinator_id, int(sequence["id"])),
@@ -366,33 +366,33 @@ def add_participant(
     role_code: str | None = None,
 ) -> dict[str, Any]:
     """Add a participant: active person, signed contract, not coordinator."""
-    sequence = get_sequence(conn, production_code, code)
-    if sequence["status"] == "retired":
-        raise StateError("sequence is retired", code="sequence_final")
-    person = people.get_person(conn, person_code)
-    if person["status"] != "active":
-        raise StateError(f"person {person['code']} is inactive", code="person_inactive")
-    if sequence["coordinator_person_id"] is not None and int(
-        sequence["coordinator_person_id"]
-    ) == int(person["id"]):
-        raise StateError(
-            "the coordinator cannot participate in their own sequence",
-            code="coordinator_is_participant",
-        )
-    role_id: int | None = None
-    if role_code is not None:
-        role_id = int(productions.get_role(conn, production_code, role_code)["id"])
-    contract = conn.execute(
-        "SELECT id FROM contracts WHERE person_id = ? AND production_id = ?"
-        " AND status IN ('signed', 'active') LIMIT 1",
-        (int(person["id"]), int(sequence["production_id"])),
-    ).fetchone()
-    if contract is None:
-        raise StateError(
-            f"{person['code']} has no signed contract on {production_code.upper()}",
-            code="no_signed_contract",
-        )
     with mutate(conn):
+        sequence = get_sequence(conn, production_code, code)
+        if sequence["status"] == "retired":
+            raise StateError("sequence is retired", code="sequence_final")
+        person = people.get_person(conn, person_code)
+        if person["status"] != "active":
+            raise StateError(f"person {person['code']} is inactive", code="person_inactive")
+        if sequence["coordinator_person_id"] is not None and int(
+            sequence["coordinator_person_id"]
+        ) == int(person["id"]):
+            raise StateError(
+                "the coordinator cannot participate in their own sequence",
+                code="coordinator_is_participant",
+            )
+        role_id: int | None = None
+        if role_code is not None:
+            role_id = int(productions.get_role(conn, production_code, role_code)["id"])
+        contract = conn.execute(
+            "SELECT id FROM contracts WHERE person_id = ? AND production_id = ?"
+            " AND status IN ('signed', 'active') LIMIT 1",
+            (int(person["id"]), int(sequence["production_id"])),
+        ).fetchone()
+        if contract is None:
+            raise StateError(
+                f"{person['code']} has no signed contract on {production_code.upper()}",
+                code="no_signed_contract",
+            )
         live = conn.execute(
             "SELECT id FROM choreo_participants WHERE sequence_id = ?"
             " AND person_id = ? AND status = 'active'",
@@ -422,9 +422,9 @@ def remove_participant(
     conn: sqlite3.Connection, actor: str, production_code: str, code: str, person_code: str
 ) -> dict[str, Any]:
     """Remove a participant; an active sequence below strength suspends."""
-    sequence = get_sequence(conn, production_code, code)
-    person = people.get_person(conn, person_code)
     with mutate(conn):
+        sequence = get_sequence(conn, production_code, code)
+        person = people.get_person(conn, person_code)
         cursor = conn.execute(
             "UPDATE choreo_participants SET status = 'removed'"
             " WHERE sequence_id = ? AND person_id = ? AND status = 'active'",
@@ -476,23 +476,23 @@ def grant_consent(
     notes: str = "",
 ) -> dict[str, Any]:
     """Record a participant's consent (witness required for intimacy)."""
-    sequence = get_sequence(conn, production_code, code)
-    person = people.get_person(conn, person_code)
-    if not any(int(p["person_id"]) == int(person["id"]) for p in sequence["participants"]):
-        raise StateError(
-            f"{person['code']} does not participate in {sequence['code']}",
-            code="not_participant",
-        )
-    if sequence["kind"] == "intimacy" and not witness.strip():
-        raise ValidationError("intimacy consent needs a named witness", code="witness_required")
-    current = _current_consent(conn, int(sequence["id"]), int(person["id"]))
-    if current is not None and current["status"] == "granted":
-        raise StateError(
-            f"{person['code']} has already consented to {sequence['code']}",
-            code="already_consented",
-        )
-    moment = parse_datetime(granted_at, "granted_at")
     with mutate(conn):
+        sequence = get_sequence(conn, production_code, code)
+        person = people.get_person(conn, person_code)
+        if not any(int(p["person_id"]) == int(person["id"]) for p in sequence["participants"]):
+            raise StateError(
+                f"{person['code']} does not participate in {sequence['code']}",
+                code="not_participant",
+            )
+        if sequence["kind"] == "intimacy" and not witness.strip():
+            raise ValidationError("intimacy consent needs a named witness", code="witness_required")
+        current = _current_consent(conn, int(sequence["id"]), int(person["id"]))
+        if current is not None and current["status"] == "granted":
+            raise StateError(
+                f"{person['code']} has already consented to {sequence['code']}",
+                code="already_consented",
+            )
+        moment = parse_datetime(granted_at, "granted_at")
         cursor = conn.execute(
             "INSERT INTO choreo_consents (sequence_id, person_id, status,"
             " granted_at, witness, notes) VALUES (?, ?, 'granted', ?, ?, ?)",
@@ -527,17 +527,17 @@ def withdraw_consent(
     notes: str = "",
 ) -> dict[str, Any]:
     """Withdraw consent; an active sequence suspends immediately."""
-    sequence = get_sequence(conn, production_code, code)
-    person = people.get_person(conn, person_code)
-    current = _current_consent(conn, int(sequence["id"]), int(person["id"]))
-    if current is None or current["status"] != "granted":
-        raise StateError(
-            f"{person['code']} has no live consent to withdraw", code="no_live_consent"
-        )
-    moment = parse_datetime(withdrawn_at, "withdrawn_at")
-    if moment < parse_datetime(str(current["granted_at"])):
-        raise ValidationError("withdrawn_at is before the grant", code="bad_range")
     with mutate(conn):
+        sequence = get_sequence(conn, production_code, code)
+        person = people.get_person(conn, person_code)
+        current = _current_consent(conn, int(sequence["id"]), int(person["id"]))
+        if current is None or current["status"] != "granted":
+            raise StateError(
+                f"{person['code']} has no live consent to withdraw", code="no_live_consent"
+            )
+        moment = parse_datetime(withdrawn_at, "withdrawn_at")
+        if moment < parse_datetime(str(current["granted_at"])):
+            raise ValidationError("withdrawn_at is before the grant", code="bad_range")
         conn.execute(
             "UPDATE choreo_consents SET status = 'withdrawn', withdrawn_at = ?,"
             " notes = ? WHERE id = ?",
@@ -608,19 +608,21 @@ def set_sequence_status(
 ) -> dict[str, Any]:
     """Activate (gates enforced), suspend or retire a sequence."""
     _choice(status, SEQUENCE_STATUSES, "status")
-    sequence = get_sequence(conn, production_code, code)
-    current = str(sequence["status"])
-    if status not in SEQUENCE_TRANSITIONS[current]:
-        raise StateError(f"sequence cannot go from {current} to {status}", code="bad_transition")
-    if status == "active":
-        day = parse_date(as_of, "as_of") if as_of else date.today()
-        blockers = _activation_blockers(conn, sequence, day)
-        if blockers:
-            raise StateError(
-                "sequence is not safe to activate: " + "; ".join(blockers),
-                code="activation_blocked",
-            )
     with mutate(conn):
+        sequence = get_sequence(conn, production_code, code)
+        current = str(sequence["status"])
+        if status not in SEQUENCE_TRANSITIONS[current]:
+            raise StateError(
+                f"sequence cannot go from {current} to {status}", code="bad_transition"
+            )
+        if status == "active":
+            day = parse_date(as_of, "as_of") if as_of else date.today()
+            blockers = _activation_blockers(conn, sequence, day)
+            if blockers:
+                raise StateError(
+                    "sequence is not safe to activate: " + "; ".join(blockers),
+                    code="activation_blocked",
+                )
         conn.execute(
             "UPDATE choreo_sequences SET status = ? WHERE id = ?",
             (status, int(sequence["id"])),
@@ -674,25 +676,29 @@ def schedule_check(
     Consent is the gate: a sequence with a participant whose consent
     is missing or withdrawn cannot even be called to check.
     """
-    sequence = get_sequence(conn, production_code, code)
-    if sequence["status"] not in ("active", "suspended"):
-        raise StateError(
-            f"sequence is {sequence['status']}; only active/suspended sequences are checked",
-            code="sequence_not_active",
-        )
-    missing = [p["person_code"] for p in sequence["participants"] if p["consent"] != "granted"]
-    if missing:
-        raise StateError(f"consent not current for: {', '.join(missing)}", code="consent_missing")
-    moment = parse_datetime(scheduled_for, "scheduled_for")
-    if performance_id is not None:
-        performance = boxoffice.get_performance(conn, performance_id)
-        if int(performance["production_id"]) != int(sequence["production_id"]):
-            raise ValidationError(
-                "performance belongs to another production", code="wrong_production"
-            )
-        if moment >= parse_datetime(str(performance["starts_at"])):
-            raise ValidationError("a check call must be before curtain", code="check_after_curtain")
     with mutate(conn):
+        sequence = get_sequence(conn, production_code, code)
+        if sequence["status"] not in ("active", "suspended"):
+            raise StateError(
+                f"sequence is {sequence['status']}; only active/suspended sequences are checked",
+                code="sequence_not_active",
+            )
+        missing = [p["person_code"] for p in sequence["participants"] if p["consent"] != "granted"]
+        if missing:
+            raise StateError(
+                f"consent not current for: {', '.join(missing)}", code="consent_missing"
+            )
+        moment = parse_datetime(scheduled_for, "scheduled_for")
+        if performance_id is not None:
+            performance = boxoffice.get_performance(conn, performance_id)
+            if int(performance["production_id"]) != int(sequence["production_id"]):
+                raise ValidationError(
+                    "performance belongs to another production", code="wrong_production"
+                )
+            if moment >= parse_datetime(str(performance["starts_at"])):
+                raise ValidationError(
+                    "a check call must be before curtain", code="check_after_curtain"
+                )
         cursor = conn.execute(
             "INSERT INTO choreo_checks (sequence_id, performance_id,"
             " scheduled_for, notes) VALUES (?, ?, ?, ?)",
@@ -727,17 +733,17 @@ def record_check(
 ) -> dict[str, Any]:
     """Record a check call's pass/fail; a fail suspends the sequence."""
     _choice(result, ("passed", "failed"), "result")
-    check = _check_view(conn, check_id)
-    if check["status"] != "scheduled":
-        raise StateError(f"check #{check_id} is {check['status']}", code="check_final")
-    checker = people.get_person(conn, checked_by_code)
-    sequence = _sequence_view(conn, int(check["sequence_id"]))
-    if any(int(p["person_id"]) == int(checker["id"]) for p in sequence["participants"]):
-        raise StateError(
-            "a participant cannot check their own sequence", code="checker_is_participant"
-        )
-    moment = parse_datetime(checked_at, "checked_at")
     with mutate(conn):
+        check = _check_view(conn, check_id)
+        if check["status"] != "scheduled":
+            raise StateError(f"check #{check_id} is {check['status']}", code="check_final")
+        checker = people.get_person(conn, checked_by_code)
+        sequence = _sequence_view(conn, int(check["sequence_id"]))
+        if any(int(p["person_id"]) == int(checker["id"]) for p in sequence["participants"]):
+            raise StateError(
+                "a participant cannot check their own sequence", code="checker_is_participant"
+            )
+        moment = parse_datetime(checked_at, "checked_at")
         conn.execute(
             "UPDATE choreo_checks SET status = ?, checked_by_person_id = ?,"
             " checked_at = ?, notes = ? WHERE id = ?",
@@ -768,10 +774,10 @@ def record_check(
 
 def cancel_check(conn: sqlite3.Connection, actor: str, check_id: int) -> dict[str, Any]:
     """Cancel a scheduled check call."""
-    check = _check_view(conn, check_id)
-    if check["status"] != "scheduled":
-        raise StateError(f"check #{check_id} is {check['status']}", code="check_final")
     with mutate(conn):
+        check = _check_view(conn, check_id)
+        if check["status"] != "scheduled":
+            raise StateError(f"check #{check_id} is {check['status']}", code="check_final")
         conn.execute("UPDATE choreo_checks SET status = 'cancelled' WHERE id = ?", (check_id,))
         audit.record(conn, actor, "choreo.check_cancel", "choreo_check", check_id, {})
     return _check_view(conn, check_id)
@@ -841,15 +847,15 @@ def log_incident(
 ) -> dict[str, Any]:
     """Log an incident; a major one suspends an active sequence."""
     _choice(severity, SEVERITIES, "severity")
-    sequence = get_sequence(conn, production_code, code)
-    moment = parse_datetime(occurred_at, "occurred_at")
-    if performance_id is not None:
-        performance = boxoffice.get_performance(conn, performance_id)
-        if int(performance["production_id"]) != int(sequence["production_id"]):
-            raise ValidationError(
-                "performance belongs to another production", code="wrong_production"
-            )
     with mutate(conn):
+        sequence = get_sequence(conn, production_code, code)
+        moment = parse_datetime(occurred_at, "occurred_at")
+        if performance_id is not None:
+            performance = boxoffice.get_performance(conn, performance_id)
+            if int(performance["production_id"]) != int(sequence["production_id"]):
+                raise ValidationError(
+                    "performance belongs to another production", code="wrong_production"
+                )
         cursor = conn.execute(
             "INSERT INTO choreo_incidents (sequence_id, performance_id,"
             " occurred_at, severity, description, reported_by)"
@@ -885,10 +891,12 @@ def close_incident(
     conn: sqlite3.Connection, actor: str, incident_id: int, *, resolution: str
 ) -> dict[str, Any]:
     """Close an incident with a recorded resolution."""
-    incident = _incident_view(conn, incident_id)
-    if incident["status"] != "open":
-        raise StateError(f"incident #{incident_id} is {incident['status']}", code="incident_final")
     with mutate(conn):
+        incident = _incident_view(conn, incident_id)
+        if incident["status"] != "open":
+            raise StateError(
+                f"incident #{incident_id} is {incident['status']}", code="incident_final"
+            )
         conn.execute(
             "UPDATE choreo_incidents SET status = 'closed', resolution = ?,"
             " closed_by = ? WHERE id = ?",

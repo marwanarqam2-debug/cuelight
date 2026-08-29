@@ -271,12 +271,12 @@ def set_child_status(
     """Activate or deactivate a child performer record."""
     actor = require_actor(actor)
     choice(status, CHILD_STATUSES, "status")
-    child = _child_record(conn, code)
-    if status == child["status"]:
-        raise StateError(
-            f"child performer {child['code']} is already {status}", code="no_transition"
-        )
     with mutate(conn):
+        child = _child_record(conn, code)
+        if status == child["status"]:
+            raise StateError(
+                f"child performer {child['code']} is already {status}", code="no_transition"
+            )
         conn.execute("UPDATE child_performers SET status = ? WHERE id = ?", (status, child["id"]))
         audit.record(
             conn,
@@ -317,14 +317,14 @@ def add_licence(
         raise ValidationError(
             "valid_to_on must not precede valid_from_on", code="bad_licence_dates"
         )
-    child = _child_record(conn, child_code)
-    born = parse_date(str(child["date_of_birth"]), "date_of_birth")
-    if age_on(born, end) >= 18:
-        raise ValidationError(
-            "a child licence must not run past the eighteenth birthday",
-            code="licence_past_eighteen",
-        )
     with mutate(conn):
+        child = _child_record(conn, child_code)
+        born = parse_date(str(child["date_of_birth"]), "date_of_birth")
+        if age_on(born, end) >= 18:
+            raise ValidationError(
+                "a child licence must not run past the eighteenth birthday",
+                code="licence_past_eighteen",
+            )
         if conn.execute("SELECT id FROM child_licences WHERE code = ?", (licence_code,)).fetchone():
             raise ConflictError(f"licence {licence_code} already exists", code="licence_exists")
         clash = conn.execute(
@@ -410,13 +410,13 @@ def set_licence_status(
     """Suspend, reactivate or revoke a licence."""
     actor = require_actor(actor)
     choice(status, LICENCE_STATUSES, "status")
-    licence = _licence_record(conn, code)
-    if status not in LICENCE_TRANSITIONS[str(licence["status"])]:
-        raise StateError(
-            f"licence {licence['code']} is {licence['status']} and cannot become {status}",
-            code="bad_licence_transition",
-        )
     with mutate(conn):
+        licence = _licence_record(conn, code)
+        if status not in LICENCE_TRANSITIONS[str(licence["status"])]:
+            raise StateError(
+                f"licence {licence['code']} is {licence['status']} and cannot become {status}",
+                code="bad_licence_transition",
+            )
         if status == "active":
             clash = conn.execute(
                 "SELECT code FROM child_licences"
@@ -534,14 +534,14 @@ def set_chaperone_status(
     """Suspend, reactivate or retire a chaperone."""
     actor = require_actor(actor)
     choice(status, CHAPERONE_STATUSES, "status")
-    chaperone = _chaperone_record(conn, code)
-    if status not in CHAPERONE_TRANSITIONS[str(chaperone["status"])]:
-        raise StateError(
-            f"chaperone {chaperone['code']} is {chaperone['status']}"
-            f" and cannot become {status}",
-            code="bad_chaperone_transition",
-        )
     with mutate(conn):
+        chaperone = _chaperone_record(conn, code)
+        if status not in CHAPERONE_TRANSITIONS[str(chaperone["status"])]:
+            raise StateError(
+                f"chaperone {chaperone['code']} is {chaperone['status']}"
+                f" and cannot become {status}",
+                code="bad_chaperone_transition",
+            )
         conn.execute(
             "UPDATE child_chaperones SET status = ? WHERE id = ?",
             (status, chaperone["id"]),
@@ -700,17 +700,17 @@ def add_assignment(
         raise ValidationError(
             "an assignment starts and finishes on one day", code="bad_assignment_times"
         )
-    child = _child_record(conn, child_code)
-    if child["status"] != "active":
-        raise StateError(f"child performer {child['code']} is inactive", code="child_inactive")
-    licence = _licence_record(conn, licence_code)
-    chaperone = _chaperone_record(conn, chaperone_code)
-    production = productions.get_production(conn, production_code)
-    if production["status"] == "cancelled":
-        raise StateError(
-            f"production {production['code']} is cancelled", code="production_cancelled"
-        )
     with mutate(conn):
+        child = _child_record(conn, child_code)
+        if child["status"] != "active":
+            raise StateError(f"child performer {child['code']} is inactive", code="child_inactive")
+        licence = _licence_record(conn, licence_code)
+        chaperone = _chaperone_record(conn, chaperone_code)
+        production = productions.get_production(conn, production_code)
+        if production["status"] == "cancelled":
+            raise StateError(
+                f"production {production['code']} is cancelled", code="production_cancelled"
+            )
         if conn.execute(
             "SELECT id FROM child_assignments WHERE code = ?", (assignment_code,)
         ).fetchone():
@@ -818,13 +818,14 @@ def cancel_assignment(
     """Cancel a scheduled assignment, freeing every allowance."""
     actor = require_actor(actor)
     clean_reason = clean_text(reason, "reason", max_length=500, allow_empty=True)
-    assignment = _assignment_record(conn, code)
-    if assignment["status"] != "scheduled" or assignment["signed_in_at"]:
-        raise StateError(
-            f"assignment {assignment['code']} is {assignment['status']}" " and cannot be cancelled",
-            code="bad_assignment_transition",
-        )
     with mutate(conn):
+        assignment = _assignment_record(conn, code)
+        if assignment["status"] != "scheduled" or assignment["signed_in_at"]:
+            raise StateError(
+                f"assignment {assignment['code']} is {assignment['status']}"
+                " and cannot be cancelled",
+                code="bad_assignment_transition",
+            )
         conn.execute(
             "UPDATE child_assignments SET status = 'cancelled'," " cancel_reason = ? WHERE id = ?",
             (clean_reason, assignment["id"]),
@@ -844,25 +845,25 @@ def sign_in(conn: sqlite3.Connection, actor: str, code: str, *, at: str) -> dict
     """Sign a child in, from an hour before the call to its end."""
     actor = require_actor(actor)
     moment = parse_datetime(at, "at")
-    assignment = _assignment_record(conn, code)
-    if assignment["status"] != "scheduled":
-        raise StateError(
-            f"assignment {assignment['code']} is {assignment['status']}",
-            code="bad_assignment_transition",
-        )
-    if assignment["signed_in_at"]:
-        raise StateError(
-            f"{assignment['child_code']} already signed in at" f" {assignment['signed_in_at']}",
-            code="already_signed_in",
-        )
-    starts = parse_datetime(str(assignment["starts_at"]), "starts_at")
-    ends = parse_datetime(str(assignment["ends_at"]), "ends_at")
-    if not starts - timedelta(hours=1) <= moment <= ends:
-        raise ValidationError(
-            "sign-in runs from an hour before the call to its end",
-            code="bad_sign_in_time",
-        )
     with mutate(conn):
+        assignment = _assignment_record(conn, code)
+        if assignment["status"] != "scheduled":
+            raise StateError(
+                f"assignment {assignment['code']} is {assignment['status']}",
+                code="bad_assignment_transition",
+            )
+        if assignment["signed_in_at"]:
+            raise StateError(
+                f"{assignment['child_code']} already signed in at" f" {assignment['signed_in_at']}",
+                code="already_signed_in",
+            )
+        starts = parse_datetime(str(assignment["starts_at"]), "starts_at")
+        ends = parse_datetime(str(assignment["ends_at"]), "ends_at")
+        if not starts - timedelta(hours=1) <= moment <= ends:
+            raise ValidationError(
+                "sign-in runs from an hour before the call to its end",
+                code="bad_sign_in_time",
+            )
         conn.execute(
             "UPDATE child_assignments SET signed_in_at = ? WHERE id = ?",
             (format_datetime(moment), assignment["id"]),
@@ -882,23 +883,23 @@ def sign_out(conn: sqlite3.Connection, actor: str, code: str, *, at: str) -> dic
     """Sign a child out, completing the assignment with actual minutes."""
     actor = require_actor(actor)
     moment = parse_datetime(at, "at")
-    assignment = _assignment_record(conn, code)
-    if assignment["status"] != "scheduled" or not assignment["signed_in_at"]:
-        raise StateError(
-            f"assignment {assignment['code']} has no open sign-in",
-            code="not_signed_in",
-        )
-    signed_in = parse_datetime(str(assignment["signed_in_at"]), "signed_in_at")
-    if moment <= signed_in:
-        raise ValidationError("sign-out must be after sign-in", code="bad_sign_out_time")
-    ends = parse_datetime(str(assignment["ends_at"]), "ends_at")
-    if moment > ends + timedelta(hours=2):
-        raise ValidationError(
-            "sign-out more than two hours after the call ends needs a"
-            " corrected record, not a sign-out",
-            code="bad_sign_out_time",
-        )
     with mutate(conn):
+        assignment = _assignment_record(conn, code)
+        if assignment["status"] != "scheduled" or not assignment["signed_in_at"]:
+            raise StateError(
+                f"assignment {assignment['code']} has no open sign-in",
+                code="not_signed_in",
+            )
+        signed_in = parse_datetime(str(assignment["signed_in_at"]), "signed_in_at")
+        if moment <= signed_in:
+            raise ValidationError("sign-out must be after sign-in", code="bad_sign_out_time")
+        ends = parse_datetime(str(assignment["ends_at"]), "ends_at")
+        if moment > ends + timedelta(hours=2):
+            raise ValidationError(
+                "sign-out more than two hours after the call ends needs a"
+                " corrected record, not a sign-out",
+                code="bad_sign_out_time",
+            )
         conn.execute(
             "UPDATE child_assignments SET status = 'completed'," " signed_out_at = ? WHERE id = ?",
             (format_datetime(moment), assignment["id"]),
@@ -924,17 +925,18 @@ def mark_no_show(conn: sqlite3.Connection, actor: str, code: str, *, at: str) ->
     """Mark a finished, never-signed-in assignment as a no-show."""
     actor = require_actor(actor)
     moment = parse_datetime(at, "at")
-    assignment = _assignment_record(conn, code)
-    if assignment["status"] != "scheduled" or assignment["signed_in_at"]:
-        raise StateError(
-            f"assignment {assignment['code']} is {assignment['status']}" " and cannot be a no-show",
-            code="bad_assignment_transition",
-        )
-    if moment < parse_datetime(str(assignment["ends_at"]), "ends_at"):
-        raise ValidationError(
-            "a no-show is marked once the call has ended", code="bad_no_show_time"
-        )
     with mutate(conn):
+        assignment = _assignment_record(conn, code)
+        if assignment["status"] != "scheduled" or assignment["signed_in_at"]:
+            raise StateError(
+                f"assignment {assignment['code']} is {assignment['status']}"
+                " and cannot be a no-show",
+                code="bad_assignment_transition",
+            )
+        if moment < parse_datetime(str(assignment["ends_at"]), "ends_at"):
+            raise ValidationError(
+                "a no-show is marked once the call has ended", code="bad_no_show_time"
+            )
         conn.execute(
             "UPDATE child_assignments SET status = 'no_show' WHERE id = ?",
             (assignment["id"],),
