@@ -132,11 +132,11 @@ def add_room(
 ) -> dict[str, Any]:
     """Add a rehearsal room to a venue that is not closed."""
     bounded_int(capacity, "capacity", minimum=0, maximum=10_000)
-    venue = venues.get_venue(conn, venue_code)
-    if venue["status"] == "closed":
-        raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
-    room_code = clean_code(code, "room code")
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
+        if venue["status"] == "closed":
+            raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
+        room_code = clean_code(code, "room code")
         existing = conn.execute(
             "SELECT id FROM rehearsal_rooms WHERE venue_id = ? AND code = ?",
             (venue["id"], room_code),
@@ -177,10 +177,10 @@ def set_room_status(
     move those sessions first so nobody is stranded.
     """
     _choice(status, ROOM_STATUSES, "status")
-    room = get_room(conn, venue_code, room_code)
-    if room["status"] == status:
-        raise StateError(f"room {room['code']} is already {status}", code="no_change")
     with mutate(conn):
+        room = get_room(conn, venue_code, room_code)
+        if room["status"] == status:
+            raise StateError(f"room {room['code']} is already {status}", code="no_change")
         if status != "active":
             live = conn.execute(
                 "SELECT COUNT(*) AS n FROM rehearsals WHERE room_id = ?"
@@ -374,49 +374,49 @@ def add_rehearsal(
     start, end = _check_span(starts_at, ends_at)
     if scene_number is not None and act_number is None:
         raise ValidationError("scene_number needs act_number", code="scene_without_act")
-    production = productions.get_production(conn, production_code)
-    if production["status"] in productions.FROZEN:
-        raise StateError(
-            f"production {production['code']} is {production['status']}",
-            code="production_frozen",
-        )
-    if production["status"] == "proposed":
-        raise StateError(
-            f"production {production['code']} is still proposed; approve it first",
-            code="production_not_approved",
-        )
-    if act_number is not None:
-        act = conn.execute(
-            "SELECT id FROM acts WHERE production_id = ? AND act_number = ?",
-            (production["id"], act_number),
-        ).fetchone()
-        if act is None:
-            raise NotFoundError(
-                f"act {act_number} not found in {production['code']}", code="act_not_found"
-            )
-        if scene_number is not None:
-            scene = conn.execute(
-                "SELECT id FROM scenes WHERE act_id = ? AND scene_number = ?",
-                (act["id"], scene_number),
-            ).fetchone()
-            if scene is None:
-                raise NotFoundError(
-                    f"scene {act_number}.{scene_number} not found in {production['code']}",
-                    code="scene_not_found",
-                )
-    stage_id, room_id, space_label = _resolve_space(conn, venue_code, stage_code, room_code)
-    if room_id is not None and kind in ("dance", "music"):
-        room = get_room(conn, str(venue_code), str(room_code))
-        if kind == "dance" and not room["has_mirrors"]:
-            raise StateError(
-                f"room {room['code']} has no mirrors for a dance call",
-                code="room_lacks_mirrors",
-            )
-        if kind == "music" and not room["has_piano"]:
-            raise StateError(
-                f"room {room['code']} has no piano for a music call", code="room_lacks_piano"
-            )
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        if production["status"] in productions.FROZEN:
+            raise StateError(
+                f"production {production['code']} is {production['status']}",
+                code="production_frozen",
+            )
+        if production["status"] == "proposed":
+            raise StateError(
+                f"production {production['code']} is still proposed; approve it first",
+                code="production_not_approved",
+            )
+        if act_number is not None:
+            act = conn.execute(
+                "SELECT id FROM acts WHERE production_id = ? AND act_number = ?",
+                (production["id"], act_number),
+            ).fetchone()
+            if act is None:
+                raise NotFoundError(
+                    f"act {act_number} not found in {production['code']}", code="act_not_found"
+                )
+            if scene_number is not None:
+                scene = conn.execute(
+                    "SELECT id FROM scenes WHERE act_id = ? AND scene_number = ?",
+                    (act["id"], scene_number),
+                ).fetchone()
+                if scene is None:
+                    raise NotFoundError(
+                        f"scene {act_number}.{scene_number} not found in {production['code']}",
+                        code="scene_not_found",
+                    )
+        stage_id, room_id, space_label = _resolve_space(conn, venue_code, stage_code, room_code)
+        if room_id is not None and kind in ("dance", "music"):
+            room = get_room(conn, str(venue_code), str(room_code))
+            if kind == "dance" and not room["has_mirrors"]:
+                raise StateError(
+                    f"room {room['code']} has no mirrors for a dance call",
+                    code="room_lacks_mirrors",
+                )
+            if kind == "music" and not room["has_piano"]:
+                raise StateError(
+                    f"room {room['code']} has no piano for a music call", code="room_lacks_piano"
+                )
         _check_space_free(
             conn,
             stage_id=stage_id,
@@ -472,15 +472,15 @@ def set_rehearsal_status(
     the people.
     """
     _choice(status, REHEARSAL_STATUSES, "status")
-    rehearsal = _rehearsal_view(conn, rehearsal_id)
-    allowed = REHEARSAL_TRANSITIONS[str(rehearsal["status"])]
-    if status not in allowed:
-        raise StateError(
-            f"rehearsal #{rehearsal_id} cannot move from {rehearsal['status']} to {status}"
-            + (f" (allowed: {', '.join(allowed)})" if allowed else " (terminal)"),
-            code="bad_transition",
-        )
     with mutate(conn):
+        rehearsal = _rehearsal_view(conn, rehearsal_id)
+        allowed = REHEARSAL_TRANSITIONS[str(rehearsal["status"])]
+        if status not in allowed:
+            raise StateError(
+                f"rehearsal #{rehearsal_id} cannot move from {rehearsal['status']} to {status}"
+                + (f" (allowed: {', '.join(allowed)})" if allowed else " (terminal)"),
+                code="bad_transition",
+            )
         if status == "completed":
             called = conn.execute(
                 "SELECT COUNT(*) AS n FROM rehearsal_calls WHERE rehearsal_id = ?",
@@ -516,26 +516,26 @@ def reschedule_rehearsal(
     Each call keeps its own offset before the start, so principals
     called an hour early stay an hour early at the new time.
     """
-    rehearsal = _rehearsal_view(conn, rehearsal_id)
-    if rehearsal["status"] not in ("scheduled", "confirmed"):
-        raise StateError(
-            f"rehearsal #{rehearsal_id} is {rehearsal['status']} and cannot move",
-            code="rehearsal_final",
-        )
-    start, end = _check_span(starts_at, ends_at)
-    if (
-        format_datetime(start) == rehearsal["starts_at"]
-        and format_datetime(end) == rehearsal["ends_at"]
-    ):
-        raise StateError(f"rehearsal #{rehearsal_id} already runs then", code="no_change")
-    calls = rows_list(
-        conn.execute(
-            "SELECT c.*, p.code AS person_code FROM rehearsal_calls c"
-            " JOIN people p ON p.id = c.person_id WHERE c.rehearsal_id = ?",
-            (rehearsal_id,),
-        ).fetchall()
-    )
     with mutate(conn):
+        rehearsal = _rehearsal_view(conn, rehearsal_id)
+        if rehearsal["status"] not in ("scheduled", "confirmed"):
+            raise StateError(
+                f"rehearsal #{rehearsal_id} is {rehearsal['status']} and cannot move",
+                code="rehearsal_final",
+            )
+        start, end = _check_span(starts_at, ends_at)
+        if (
+            format_datetime(start) == rehearsal["starts_at"]
+            and format_datetime(end) == rehearsal["ends_at"]
+        ):
+            raise StateError(f"rehearsal #{rehearsal_id} already runs then", code="no_change")
+        calls = rows_list(
+            conn.execute(
+                "SELECT c.*, p.code AS person_code FROM rehearsal_calls c"
+                " JOIN people p ON p.id = c.person_id WHERE c.rehearsal_id = ?",
+                (rehearsal_id,),
+            ).fetchall()
+        )
         _check_space_free(
             conn,
             stage_id=rehearsal["stage_id"],
@@ -728,24 +728,24 @@ def call_person(
     note: str = "",
 ) -> dict[str, Any]:
     """Call one engaged, available, unclashed person to a session."""
-    rehearsal = _rehearsal_view(conn, rehearsal_id)
-    if rehearsal["status"] not in ("scheduled", "confirmed"):
-        raise StateError(
-            f"rehearsal #{rehearsal_id} is {rehearsal['status']}; calls are closed",
-            code="rehearsal_final",
-        )
-    person = people.get_person(conn, person_code)
-    if person["status"] != "active":
-        raise StateError(f"person {person['code']} is inactive", code="person_inactive")
-    offset = (
-        int(rehearsal["call_minutes_before"])
-        if call_minutes_before is None
-        else bounded_int(call_minutes_before, "call_minutes_before", minimum=0, maximum=24 * 60)
-    )
-    start = parse_datetime(str(rehearsal["starts_at"]))
-    end = parse_datetime(str(rehearsal["ends_at"]))
-    production = productions.get_production(conn, str(rehearsal["production_code"]))
     with mutate(conn):
+        rehearsal = _rehearsal_view(conn, rehearsal_id)
+        if rehearsal["status"] not in ("scheduled", "confirmed"):
+            raise StateError(
+                f"rehearsal #{rehearsal_id} is {rehearsal['status']}; calls are closed",
+                code="rehearsal_final",
+            )
+        person = people.get_person(conn, person_code)
+        if person["status"] != "active":
+            raise StateError(f"person {person['code']} is inactive", code="person_inactive")
+        offset = (
+            int(rehearsal["call_minutes_before"])
+            if call_minutes_before is None
+            else bounded_int(call_minutes_before, "call_minutes_before", minimum=0, maximum=24 * 60)
+        )
+        start = parse_datetime(str(rehearsal["starts_at"]))
+        end = parse_datetime(str(rehearsal["ends_at"]))
+        production = productions.get_production(conn, str(rehearsal["production_code"]))
         existing = conn.execute(
             "SELECT id FROM rehearsal_calls WHERE rehearsal_id = ? AND person_id = ?",
             (rehearsal_id, person["id"]),
@@ -862,58 +862,58 @@ def mark_attendance(
     _choice(attendance, ATTENDANCE_STATUSES, "attendance")
     if attendance == "called":
         raise ValidationError("attendance cannot move back to 'called'", code="bad_attendance")
-    rehearsal = _rehearsal_view(conn, rehearsal_id)
-    if rehearsal["status"] == "cancelled":
-        raise StateError(f"rehearsal #{rehearsal_id} is cancelled", code="rehearsal_final")
-    person = people.get_person(conn, person_code)
-    row = conn.execute(
-        "SELECT * FROM rehearsal_calls WHERE rehearsal_id = ? AND person_id = ?",
-        (rehearsal_id, person["id"]),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(
-            f"{person['code']} is not called to rehearsal #{rehearsal_id}",
-            code="call_not_found",
-        )
-    call = row_dict(row)
-    call = require_not_none(call, "call")
-    if call["attendance"] == attendance:
-        raise StateError(f"{person['code']} is already marked {attendance}", code="no_change")
-    if attendance in ("present", "late", "absent") and rehearsal["status"] == "scheduled":
-        raise StateError(
-            "confirm the rehearsal before taking attendance", code="rehearsal_not_confirmed"
-        )
-    if attendance in ("confirmed", "declined") and rehearsal["status"] == "completed":
-        raise StateError(
-            f"rehearsal #{rehearsal_id} is completed; replies are closed",
-            code="rehearsal_final",
-        )
-    start = parse_datetime(str(rehearsal["starts_at"]))
-    arrival: str | None = None
-    if attendance in ("present", "late"):
-        if arrived_at is not None:
-            moment = parse_datetime(arrived_at, "arrived_at")
-        elif attendance == "present":
-            moment = parse_datetime(str(call["call_at"]))
-        else:
-            raise ValidationError(
-                "a late marking needs --arrived-at so lateness is recorded",
-                code="arrival_required",
-            )
-        if attendance == "late" and moment <= start:
-            raise ValidationError(
-                f"arrived_at {format_datetime(moment)} is not after the start"
-                f" {rehearsal['starts_at']}; mark present instead",
-                code="not_late",
-            )
-        if attendance == "present" and moment > start:
-            raise ValidationError(
-                f"arrived_at {format_datetime(moment)} is after the start"
-                f" {rehearsal['starts_at']}; mark late instead",
-                code="arrived_late",
-            )
-        arrival = format_datetime(moment)
     with mutate(conn):
+        rehearsal = _rehearsal_view(conn, rehearsal_id)
+        if rehearsal["status"] == "cancelled":
+            raise StateError(f"rehearsal #{rehearsal_id} is cancelled", code="rehearsal_final")
+        person = people.get_person(conn, person_code)
+        row = conn.execute(
+            "SELECT * FROM rehearsal_calls WHERE rehearsal_id = ? AND person_id = ?",
+            (rehearsal_id, person["id"]),
+        ).fetchone()
+        if row is None:
+            raise NotFoundError(
+                f"{person['code']} is not called to rehearsal #{rehearsal_id}",
+                code="call_not_found",
+            )
+        call = row_dict(row)
+        call = require_not_none(call, "call")
+        if call["attendance"] == attendance:
+            raise StateError(f"{person['code']} is already marked {attendance}", code="no_change")
+        if attendance in ("present", "late", "absent") and rehearsal["status"] == "scheduled":
+            raise StateError(
+                "confirm the rehearsal before taking attendance", code="rehearsal_not_confirmed"
+            )
+        if attendance in ("confirmed", "declined") and rehearsal["status"] == "completed":
+            raise StateError(
+                f"rehearsal #{rehearsal_id} is completed; replies are closed",
+                code="rehearsal_final",
+            )
+        start = parse_datetime(str(rehearsal["starts_at"]))
+        arrival: str | None = None
+        if attendance in ("present", "late"):
+            if arrived_at is not None:
+                moment = parse_datetime(arrived_at, "arrived_at")
+            elif attendance == "present":
+                moment = parse_datetime(str(call["call_at"]))
+            else:
+                raise ValidationError(
+                    "a late marking needs --arrived-at so lateness is recorded",
+                    code="arrival_required",
+                )
+            if attendance == "late" and moment <= start:
+                raise ValidationError(
+                    f"arrived_at {format_datetime(moment)} is not after the start"
+                    f" {rehearsal['starts_at']}; mark present instead",
+                    code="not_late",
+                )
+            if attendance == "present" and moment > start:
+                raise ValidationError(
+                    f"arrived_at {format_datetime(moment)} is after the start"
+                    f" {rehearsal['starts_at']}; mark late instead",
+                    code="arrived_late",
+                )
+            arrival = format_datetime(moment)
         conn.execute(
             "UPDATE rehearsal_calls SET attendance = ?, arrived_at = ? WHERE id = ?",
             (attendance, arrival, call["id"]),

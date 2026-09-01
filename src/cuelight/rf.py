@@ -335,13 +335,14 @@ def set_licence_status(
     """Suspend, reactivate or revoke a licence."""
     actor = require_actor(actor)
     choice(status, LICENCE_STATUSES, "status")
-    licence = _licence_record(conn, code)
-    if status not in LICENCE_TRANSITIONS[str(licence["status"])]:
-        raise StateError(
-            f"RF licence {licence['code']} is {licence['status']}" f" and cannot become {status}",
-            code="bad_rf_licence_transition",
-        )
     with mutate(conn):
+        licence = _licence_record(conn, code)
+        if status not in LICENCE_TRANSITIONS[str(licence["status"])]:
+            raise StateError(
+                f"RF licence {licence['code']} is {licence['status']}"
+                f" and cannot become {status}",
+                code="bad_rf_licence_transition",
+            )
         conn.execute("UPDATE rf_licences SET status = ? WHERE id = ?", (status, licence["id"]))
         audit.record(
             conn,
@@ -372,20 +373,20 @@ def add_channel(
     bounded_int(
         frequency_khz, "frequency_khz", minimum=MIN_FREQUENCY_KHZ, maximum=MAX_FREQUENCY_KHZ
     )
-    licence = _licence_record(conn, licence_code)
-    if licence["status"] == "revoked":
-        raise StateError(
-            f"RF licence {licence['code']} is revoked; no new channels",
-            code="rf_licence_revoked",
-        )
-    if not int(licence["band_low_khz"]) <= frequency_khz <= int(licence["band_high_khz"]):
-        raise ValidationError(
-            f"{format_frequency(frequency_khz)} is outside licence"
-            f" {licence['code']}'s band {format_frequency(int(licence['band_low_khz']))}"
-            f" to {format_frequency(int(licence['band_high_khz']))}",
-            code="frequency_outside_band",
-        )
     with mutate(conn):
+        licence = _licence_record(conn, licence_code)
+        if licence["status"] == "revoked":
+            raise StateError(
+                f"RF licence {licence['code']} is revoked; no new channels",
+                code="rf_licence_revoked",
+            )
+        if not int(licence["band_low_khz"]) <= frequency_khz <= int(licence["band_high_khz"]):
+            raise ValidationError(
+                f"{format_frequency(frequency_khz)} is outside licence"
+                f" {licence['code']}'s band {format_frequency(int(licence['band_low_khz']))}"
+                f" to {format_frequency(int(licence['band_high_khz']))}",
+                code="frequency_outside_band",
+            )
         if conn.execute("SELECT id FROM rf_channels WHERE code = ?", (channel_code,)).fetchone():
             raise ConflictError(
                 f"RF channel {channel_code} already exists", code="rf_channel_exists"
@@ -474,19 +475,20 @@ def set_channel_status(
     """Activate a planned channel or retire one, freeing its spectrum."""
     actor = require_actor(actor)
     choice(status, CHANNEL_STATUSES, "status")
-    channel = _channel_record(conn, code)
-    if status not in CHANNEL_TRANSITIONS[str(channel["status"])]:
-        raise StateError(
-            f"RF channel {channel['code']} is {channel['status']}" f" and cannot become {status}",
-            code="bad_rf_channel_transition",
-        )
-    if status == "active" and channel["licence_status"] != "active":
-        raise StateError(
-            f"licence {channel['licence_code']} is {channel['licence_status']};"
-            " its channels cannot go active",
-            code="rf_licence_not_active",
-        )
     with mutate(conn):
+        channel = _channel_record(conn, code)
+        if status not in CHANNEL_TRANSITIONS[str(channel["status"])]:
+            raise StateError(
+                f"RF channel {channel['code']} is {channel['status']}"
+                f" and cannot become {status}",
+                code="bad_rf_channel_transition",
+            )
+        if status == "active" and channel["licence_status"] != "active":
+            raise StateError(
+                f"licence {channel['licence_code']} is {channel['licence_status']};"
+                " its channels cannot go active",
+                code="rf_licence_not_active",
+            )
         if status == "retired":
             booked = conn.execute(
                 "SELECT code FROM rf_assignments"
@@ -605,13 +607,13 @@ def set_device_status(
     """Move a device through available/in-service/faulty/retired."""
     actor = require_actor(actor)
     choice(status, DEVICE_STATUSES, "status")
-    device = _device_record(conn, code)
-    if status not in DEVICE_TRANSITIONS[str(device["status"])]:
-        raise StateError(
-            f"RF device {device['code']} is {device['status']}" f" and cannot become {status}",
-            code="bad_rf_device_transition",
-        )
     with mutate(conn):
+        device = _device_record(conn, code)
+        if status not in DEVICE_TRANSITIONS[str(device["status"])]:
+            raise StateError(
+                f"RF device {device['code']} is {device['status']}" f" and cannot become {status}",
+                code="bad_rf_device_transition",
+            )
         if status == "retired":
             booked = conn.execute(
                 "SELECT code FROM rf_assignments"
@@ -752,14 +754,14 @@ def add_assignment(
             "an RF assignment spans at most seven days; book each call",
             code="bad_assignment_times",
         )
-    device = _device_record(conn, device_code)
-    channel = _channel_record(conn, channel_code)
-    production = productions.get_production(conn, production_code)
-    if production["status"] == "cancelled":
-        raise StateError(
-            f"production {production['code']} is cancelled", code="production_cancelled"
-        )
     with mutate(conn):
+        device = _device_record(conn, device_code)
+        channel = _channel_record(conn, channel_code)
+        production = productions.get_production(conn, production_code)
+        if production["status"] == "cancelled":
+            raise StateError(
+                f"production {production['code']} is cancelled", code="production_cancelled"
+            )
         if conn.execute(
             "SELECT id FROM rf_assignments WHERE code = ?", (assignment_code,)
         ).fetchone():
@@ -859,14 +861,14 @@ def cancel_assignment(
     """Cancel a scheduled assignment, freeing device, channel and cap."""
     actor = require_actor(actor)
     clean_reason = clean_text(reason, "reason", max_length=500, allow_empty=True)
-    assignment = _assignment_record(conn, code)
-    if assignment["status"] != "scheduled":
-        raise StateError(
-            f"RF assignment {assignment['code']} is {assignment['status']}"
-            " and cannot be cancelled",
-            code="bad_rf_assignment_transition",
-        )
     with mutate(conn):
+        assignment = _assignment_record(conn, code)
+        if assignment["status"] != "scheduled":
+            raise StateError(
+                f"RF assignment {assignment['code']} is {assignment['status']}"
+                " and cannot be cancelled",
+                code="bad_rf_assignment_transition",
+            )
         conn.execute(
             "UPDATE rf_assignments SET status = 'cancelled'," " cancel_reason = ? WHERE id = ?",
             (clean_reason, assignment["id"]),
@@ -888,25 +890,25 @@ def _close_assignment(
     """Complete or no-show a scheduled assignment at a stated moment."""
     actor = require_actor(actor)
     moment = parse_datetime(at, "at")
-    assignment = _assignment_record(conn, code)
-    if assignment["status"] != "scheduled":
-        raise StateError(
-            f"RF assignment {assignment['code']} is {assignment['status']}"
-            f" and cannot become {status}",
-            code="bad_rf_assignment_transition",
-        )
-    starts = parse_datetime(str(assignment["starts_at"]), "starts_at")
-    ends = parse_datetime(str(assignment["ends_at"]), "ends_at")
-    if status == "completed" and moment < starts:
-        raise ValidationError(
-            "an assignment completes once its window has started",
-            code="bad_close_time",
-        )
-    if status == "no_show" and moment < ends:
-        raise ValidationError(
-            "a no-show is marked once the window has ended", code="bad_close_time"
-        )
     with mutate(conn):
+        assignment = _assignment_record(conn, code)
+        if assignment["status"] != "scheduled":
+            raise StateError(
+                f"RF assignment {assignment['code']} is {assignment['status']}"
+                f" and cannot become {status}",
+                code="bad_rf_assignment_transition",
+            )
+        starts = parse_datetime(str(assignment["starts_at"]), "starts_at")
+        ends = parse_datetime(str(assignment["ends_at"]), "ends_at")
+        if status == "completed" and moment < starts:
+            raise ValidationError(
+                "an assignment completes once its window has started",
+                code="bad_close_time",
+            )
+        if status == "no_show" and moment < ends:
+            raise ValidationError(
+                "a no-show is marked once the window has ended", code="bad_close_time"
+            )
         conn.execute(
             "UPDATE rf_assignments SET status = ?, closed_at = ? WHERE id = ?",
             (status, format_datetime(moment), assignment["id"]),
@@ -953,18 +955,18 @@ def add_incident(
     incident_code = clean_code(code, "incident code")
     choice(severity, INCIDENT_SEVERITIES, "severity")
     reported = parse_datetime(reported_at, "reported_at")
-    channel = _channel_record(conn, channel_code)
-    assignment_id: int | None = None
-    if assignment_code is not None:
-        assignment = _assignment_record(conn, assignment_code)
-        if int(assignment["channel_id"]) != int(channel["id"]):
-            raise ConflictError(
-                f"assignment {assignment['code']} runs on channel"
-                f" {assignment['channel_code']}, not {channel['code']}",
-                code="rf_incident_channel_mismatch",
-            )
-        assignment_id = int(assignment["id"])
     with mutate(conn):
+        channel = _channel_record(conn, channel_code)
+        assignment_id: int | None = None
+        if assignment_code is not None:
+            assignment = _assignment_record(conn, assignment_code)
+            if int(assignment["channel_id"]) != int(channel["id"]):
+                raise ConflictError(
+                    f"assignment {assignment['code']} runs on channel"
+                    f" {assignment['channel_code']}, not {channel['code']}",
+                    code="rf_incident_channel_mismatch",
+                )
+            assignment_id = int(assignment["id"])
         if conn.execute("SELECT id FROM rf_incidents WHERE code = ?", (incident_code,)).fetchone():
             raise ConflictError(
                 f"RF incident {incident_code} already exists", code="rf_incident_exists"
@@ -1032,13 +1034,14 @@ def list_incidents(
 def investigate_incident(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Move an open incident into investigation."""
     actor = require_actor(actor)
-    incident = _incident_record(conn, code)
-    if "investigating" not in INCIDENT_TRANSITIONS[str(incident["status"])]:
-        raise StateError(
-            f"RF incident {incident['code']} is {incident['status']}" " and cannot be investigated",
-            code="bad_rf_incident_transition",
-        )
     with mutate(conn):
+        incident = _incident_record(conn, code)
+        if "investigating" not in INCIDENT_TRANSITIONS[str(incident["status"])]:
+            raise StateError(
+                f"RF incident {incident['code']} is {incident['status']}"
+                " and cannot be investigated",
+                code="bad_rf_incident_transition",
+            )
         conn.execute(
             "UPDATE rf_incidents SET status = 'investigating' WHERE id = ?",
             (incident["id"],),
@@ -1061,19 +1064,19 @@ def resolve_incident(
     actor = require_actor(actor)
     clean_resolution = clean_text(resolution, "resolution", max_length=1000)
     moment = parse_datetime(at, "at")
-    incident = _incident_record(conn, code)
-    if "resolved" not in INCIDENT_TRANSITIONS[str(incident["status"])]:
-        raise StateError(
-            f"RF incident {incident['code']} is {incident['status']}"
-            " and cannot be resolved from there",
-            code="bad_rf_incident_transition",
-        )
-    if moment < parse_datetime(str(incident["reported_at"]), "reported_at"):
-        raise ValidationError(
-            "an incident resolves no earlier than it was reported",
-            code="bad_resolution_time",
-        )
     with mutate(conn):
+        incident = _incident_record(conn, code)
+        if "resolved" not in INCIDENT_TRANSITIONS[str(incident["status"])]:
+            raise StateError(
+                f"RF incident {incident['code']} is {incident['status']}"
+                " and cannot be resolved from there",
+                code="bad_rf_incident_transition",
+            )
+        if moment < parse_datetime(str(incident["reported_at"]), "reported_at"):
+            raise ValidationError(
+                "an incident resolves no earlier than it was reported",
+                code="bad_resolution_time",
+            )
         conn.execute(
             "UPDATE rf_incidents SET status = 'resolved', resolution = ?,"
             " resolved_at = ? WHERE id = ?",

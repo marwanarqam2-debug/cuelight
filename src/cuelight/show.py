@@ -222,27 +222,27 @@ def add_report(
     notes: str = "",
 ) -> dict[str, Any]:
     """Open a draft show report for a performed performance."""
-    performance = boxoffice.get_performance(conn, performance_id)
-    if performance["status"] != "performed":
-        raise StateError(
-            f"performance #{performance_id} is {performance['status']};"
-            " a show report records a night that was performed",
-            code="performance_not_performed",
-        )
-    timings = _validate_timings(
-        {
-            "house_open_at": house_open_at,
-            "curtain_up_at": curtain_up_at,
-            "interval_start_at": interval_start_at,
-            "interval_end_at": interval_end_at,
-            "curtain_down_at": curtain_down_at,
-        }
-    )
-    _validate_house(performance, audience_count, latecomers, walkouts)
-    filed_by_id: int | None = None
-    if filed_by_code is not None:
-        filed_by_id = int(people.get_person(conn, filed_by_code)["id"])
     with mutate(conn):
+        performance = boxoffice.get_performance(conn, performance_id)
+        if performance["status"] != "performed":
+            raise StateError(
+                f"performance #{performance_id} is {performance['status']};"
+                " a show report records a night that was performed",
+                code="performance_not_performed",
+            )
+        timings = _validate_timings(
+            {
+                "house_open_at": house_open_at,
+                "curtain_up_at": curtain_up_at,
+                "interval_start_at": interval_start_at,
+                "interval_end_at": interval_end_at,
+                "curtain_down_at": curtain_down_at,
+            }
+        )
+        _validate_house(performance, audience_count, latecomers, walkouts)
+        filed_by_id: int | None = None
+        if filed_by_code is not None:
+            filed_by_id = int(people.get_person(conn, filed_by_code)["id"])
         if conn.execute(
             "SELECT id FROM show_reports WHERE performance_id = ?", (performance_id,)
         ).fetchone():
@@ -299,36 +299,36 @@ def update_report(
     notes: str | None = None,
 ) -> dict[str, Any]:
     """Amend a draft report; a filed report is locked."""
-    report = get_report(conn, performance_id)
-    if report["status"] == "filed":
-        raise StateError(
-            f"show report for performance #{performance_id} is filed and locked",
-            code="report_locked",
-        )
-    performance = boxoffice.get_performance(conn, performance_id)
-    merged: dict[str, str | None] = {
-        "house_open_at": house_open_at or report["house_open_at"],
-        "curtain_up_at": curtain_up_at or report["curtain_up_at"],
-        "interval_start_at": interval_start_at or report["interval_start_at"],
-        "interval_end_at": interval_end_at or report["interval_end_at"],
-        "curtain_down_at": curtain_down_at or report["curtain_down_at"],
-    }
-    timings = _validate_timings(merged)
-    audience = int(report["audience_count"]) if audience_count is None else audience_count
-    late = int(report["latecomers"]) if latecomers is None else latecomers
-    walked = int(report["walkouts"]) if walkouts is None else walkouts
-    _validate_house(performance, audience, late, walked)
-    new_summary = (
-        str(report["summary"])
-        if summary is None
-        else clean_text(summary, "summary", max_length=1000, allow_empty=True)
-    )
-    new_notes = (
-        str(report["notes"])
-        if notes is None
-        else clean_text(notes, "notes", max_length=1000, allow_empty=True)
-    )
     with mutate(conn):
+        report = get_report(conn, performance_id)
+        if report["status"] == "filed":
+            raise StateError(
+                f"show report for performance #{performance_id} is filed and locked",
+                code="report_locked",
+            )
+        performance = boxoffice.get_performance(conn, performance_id)
+        merged: dict[str, str | None] = {
+            "house_open_at": house_open_at or report["house_open_at"],
+            "curtain_up_at": curtain_up_at or report["curtain_up_at"],
+            "interval_start_at": interval_start_at or report["interval_start_at"],
+            "interval_end_at": interval_end_at or report["interval_end_at"],
+            "curtain_down_at": curtain_down_at or report["curtain_down_at"],
+        }
+        timings = _validate_timings(merged)
+        audience = int(report["audience_count"]) if audience_count is None else audience_count
+        late = int(report["latecomers"]) if latecomers is None else latecomers
+        walked = int(report["walkouts"]) if walkouts is None else walkouts
+        _validate_house(performance, audience, late, walked)
+        new_summary = (
+            str(report["summary"])
+            if summary is None
+            else clean_text(summary, "summary", max_length=1000, allow_empty=True)
+        )
+        new_notes = (
+            str(report["notes"])
+            if notes is None
+            else clean_text(notes, "notes", max_length=1000, allow_empty=True)
+        )
         conn.execute(
             "UPDATE show_reports SET house_open_at = ?, curtain_up_at = ?,"
             " interval_start_at = ?, interval_end_at = ?, curtain_down_at = ?,"
@@ -372,25 +372,25 @@ def file_report(
     still be open — a serious unresolved problem keeps the report in
     draft until its follow-up is resolved.
     """
-    report = get_report(conn, performance_id)
-    if report["status"] == "filed":
-        raise StateError(
-            f"show report for performance #{performance_id} is already filed",
-            code="report_locked",
-        )
-    if not report["curtain_up_at"] or not report["curtain_down_at"]:
-        raise StateError(
-            "filing needs both curtain-up and curtain-down times",
-            code="report_incomplete",
-        )
-    if int(report["open_critical_count"]):
-        raise StateError(
-            f"{report['open_critical_count']} critical incident(s) still open;"
-            " resolve the follow-up before filing",
-            code="open_critical_incident",
-        )
-    moment = _moment(filed_at, "filed_at")
     with mutate(conn):
+        report = get_report(conn, performance_id)
+        if report["status"] == "filed":
+            raise StateError(
+                f"show report for performance #{performance_id} is already filed",
+                code="report_locked",
+            )
+        if not report["curtain_up_at"] or not report["curtain_down_at"]:
+            raise StateError(
+                "filing needs both curtain-up and curtain-down times",
+                code="report_incomplete",
+            )
+        if int(report["open_critical_count"]):
+            raise StateError(
+                f"{report['open_critical_count']} critical incident(s) still open;"
+                " resolve the follow-up before filing",
+                code="open_critical_incident",
+            )
+        moment = _moment(filed_at, "filed_at")
         conn.execute(
             "UPDATE show_reports SET status = 'filed', filed_at = ? WHERE id = ?",
             (format_datetime(moment), report["id"]),
@@ -476,14 +476,14 @@ def add_incident(
     _choice(category, INCIDENT_CATEGORIES, "category")
     _choice(severity, INCIDENT_SEVERITIES, "severity")
     occurred = parse_datetime(occurred_at, "occurred_at")
-    report = get_report(conn, performance_id)
-    if report["status"] == "filed":
-        raise StateError(
-            "the show report is filed; incidents can no longer be added",
-            code="report_locked",
-        )
-    follow_up = follow_up_required or severity == "critical"
     with mutate(conn):
+        report = get_report(conn, performance_id)
+        if report["status"] == "filed":
+            raise StateError(
+                "the show report is filed; incidents can no longer be added",
+                code="report_locked",
+            )
+        follow_up = follow_up_required or severity == "critical"
         cursor = conn.execute(
             "INSERT INTO show_incidents (report_id, occurred_at, category,"
             " severity, description, action_taken, follow_up_required)"
@@ -520,17 +520,19 @@ def resolve_incident(
 ) -> dict[str, Any]:
     """Resolve an open incident; allowed even after the report is filed."""
     resolved = parse_datetime(resolved_at, "resolved_at")
-    incident = _incident_view(conn, incident_id)
-    if incident["status"] == "resolved":
-        raise StateError(f"incident {incident_id} is already resolved", code="incident_state")
-    if resolved < parse_datetime(str(incident["occurred_at"])):
-        raise ValidationError("resolved_at must not precede occurred_at", code="bad_timing_order")
-    new_action = (
-        str(incident["action_taken"])
-        if action_taken is None
-        else clean_text(action_taken, "action_taken", max_length=1000, allow_empty=True)
-    )
     with mutate(conn):
+        incident = _incident_view(conn, incident_id)
+        if incident["status"] == "resolved":
+            raise StateError(f"incident {incident_id} is already resolved", code="incident_state")
+        if resolved < parse_datetime(str(incident["occurred_at"])):
+            raise ValidationError(
+                "resolved_at must not precede occurred_at", code="bad_timing_order"
+            )
+        new_action = (
+            str(incident["action_taken"])
+            if action_taken is None
+            else clean_text(action_taken, "action_taken", max_length=1000, allow_empty=True)
+        )
         conn.execute(
             "UPDATE show_incidents SET status = 'resolved', resolved_at = ?,"
             " action_taken = ? WHERE id = ?",
@@ -627,34 +629,34 @@ def generate_calls(
     kind. Existing calls are left untouched, so generation is safe to
     re-run after late casting or contract changes.
     """
-    performance = boxoffice.get_performance(conn, performance_id)
-    _check_callable(performance)
-    merged = dict(DEFAULT_CALL_OFFSETS)
-    for kind, offset in (offsets or {}).items():
-        _choice(kind, CALL_KINDS, "call kind")
-        bounded_int(offset, f"{kind} offset", minimum=0, maximum=24 * 60)
-        merged[kind] = offset
-    curtain = parse_datetime(str(performance["starts_at"]))
-    curtain_date = curtain.date().isoformat()
-    wanted: set[tuple[int, str]] = set()
-    cast_rows = conn.execute(
-        "SELECT ca.person_id FROM casting ca JOIN roles r ON r.id = ca.role_id"
-        " WHERE r.production_id = ? AND ca.status = 'confirmed'",
-        (performance["production_id"],),
-    ).fetchall()
-    for row in cast_rows:
-        wanted.add((int(row["person_id"]), "cast"))
-    contract_rows = conn.execute(
-        "SELECT person_id, engagement FROM contracts"
-        " WHERE production_id = ? AND status IN ('signed', 'active')"
-        " AND starts_on <= ? AND ends_on >= ?",
-        (performance["production_id"], curtain_date, curtain_date),
-    ).fetchall()
-    for row in contract_rows:
-        wanted.add((int(row["person_id"]), _ENGAGEMENT_TO_KIND[str(row["engagement"])]))
-    created = 0
-    existing = 0
     with mutate(conn):
+        performance = boxoffice.get_performance(conn, performance_id)
+        _check_callable(performance)
+        merged = dict(DEFAULT_CALL_OFFSETS)
+        for kind, offset in (offsets or {}).items():
+            _choice(kind, CALL_KINDS, "call kind")
+            bounded_int(offset, f"{kind} offset", minimum=0, maximum=24 * 60)
+            merged[kind] = offset
+        curtain = parse_datetime(str(performance["starts_at"]))
+        curtain_date = curtain.date().isoformat()
+        wanted: set[tuple[int, str]] = set()
+        cast_rows = conn.execute(
+            "SELECT ca.person_id FROM casting ca JOIN roles r ON r.id = ca.role_id"
+            " WHERE r.production_id = ? AND ca.status = 'confirmed'",
+            (performance["production_id"],),
+        ).fetchall()
+        for row in cast_rows:
+            wanted.add((int(row["person_id"]), "cast"))
+        contract_rows = conn.execute(
+            "SELECT person_id, engagement FROM contracts"
+            " WHERE production_id = ? AND status IN ('signed', 'active')"
+            " AND starts_on <= ? AND ends_on >= ?",
+            (performance["production_id"], curtain_date, curtain_date),
+        ).fetchall()
+        for row in contract_rows:
+            wanted.add((int(row["person_id"]), _ENGAGEMENT_TO_KIND[str(row["engagement"])]))
+        created = 0
+        existing = 0
         for person_id, kind in sorted(wanted):
             call_at = curtain - timedelta(minutes=merged[kind])
             cursor = conn.execute(
@@ -696,15 +698,15 @@ def add_call(
 ) -> dict[str, Any]:
     """Add one person to a call sheet by hand (e.g. a dep or a guest)."""
     _choice(call_kind, CALL_KINDS, "call_kind")
-    performance = boxoffice.get_performance(conn, performance_id)
-    _check_callable(performance)
-    person = people.get_person(conn, person_code)
-    if person["status"] != "active":
-        raise StateError(f"person {person['code']} is inactive", code="person_inactive")
-    offset = DEFAULT_CALL_OFFSETS[call_kind] if offset_minutes is None else offset_minutes
-    bounded_int(offset, "offset_minutes", minimum=0, maximum=24 * 60)
-    call_at = parse_datetime(str(performance["starts_at"])) - timedelta(minutes=offset)
     with mutate(conn):
+        performance = boxoffice.get_performance(conn, performance_id)
+        _check_callable(performance)
+        person = people.get_person(conn, person_code)
+        if person["status"] != "active":
+            raise StateError(f"person {person['code']} is inactive", code="person_inactive")
+        offset = DEFAULT_CALL_OFFSETS[call_kind] if offset_minutes is None else offset_minutes
+        bounded_int(offset, "offset_minutes", minimum=0, maximum=24 * 60)
+        call_at = parse_datetime(str(performance["starts_at"])) - timedelta(minutes=offset)
         clash = conn.execute(
             "SELECT id FROM performance_calls WHERE performance_id = ?"
             " AND person_id = ? AND call_kind = ?",
@@ -753,22 +755,22 @@ def list_calls(conn: sqlite3.Connection, performance_id: int) -> list[dict[str, 
 def sign_in(conn: sqlite3.Connection, actor: str, call_id: int, *, at: str) -> dict[str, Any]:
     """Sign a called person in; >15 minutes after the call is ``late``."""
     moment = parse_datetime(at, "at")
-    call = _call_view(conn, call_id)
-    if call["status"] != "expected":
-        raise StateError(
-            f"call {call_id} is {call['status']}; only an expected call signs in",
-            code="call_state",
-        )
-    call_at = parse_datetime(str(call["call_at"]))
-    if moment < call_at - timedelta(minutes=EARLY_SIGN_IN_MINUTES):
-        raise StateError(
-            f"sign-in at {at} is more than {EARLY_SIGN_IN_MINUTES} minutes"
-            f" before the {call['call_at']} call",
-            code="signin_too_early",
-        )
-    late_minutes = int((moment - call_at).total_seconds() // 60)
-    status = "late" if late_minutes > LATE_GRACE_MINUTES else "signed_in"
     with mutate(conn):
+        call = _call_view(conn, call_id)
+        if call["status"] != "expected":
+            raise StateError(
+                f"call {call_id} is {call['status']}; only an expected call signs in",
+                code="call_state",
+            )
+        call_at = parse_datetime(str(call["call_at"]))
+        if moment < call_at - timedelta(minutes=EARLY_SIGN_IN_MINUTES):
+            raise StateError(
+                f"sign-in at {at} is more than {EARLY_SIGN_IN_MINUTES} minutes"
+                f" before the {call['call_at']} call",
+                code="signin_too_early",
+            )
+        late_minutes = int((moment - call_at).total_seconds() // 60)
+        status = "late" if late_minutes > LATE_GRACE_MINUTES else "signed_in"
         conn.execute(
             "UPDATE performance_calls SET status = ?, sign_in_at = ? WHERE id = ?",
             (status, format_datetime(moment), call_id),
@@ -787,17 +789,17 @@ def sign_in(conn: sqlite3.Connection, actor: str, call_id: int, *, at: str) -> d
 def sign_out(conn: sqlite3.Connection, actor: str, call_id: int, *, at: str) -> dict[str, Any]:
     """Sign a person out after the show; the attendance outcome stands."""
     moment = parse_datetime(at, "at")
-    call = _call_view(conn, call_id)
-    if call["status"] not in ("signed_in", "late"):
-        raise StateError(
-            f"call {call_id} is {call['status']}; only a signed-in call signs out",
-            code="call_state",
-        )
-    if call["sign_out_at"]:
-        raise StateError(f"call {call_id} already signed out", code="call_state")
-    if moment <= parse_datetime(str(call["sign_in_at"])):
-        raise ValidationError("sign-out must follow sign-in", code="bad_timing_order")
     with mutate(conn):
+        call = _call_view(conn, call_id)
+        if call["status"] not in ("signed_in", "late"):
+            raise StateError(
+                f"call {call_id} is {call['status']}; only a signed-in call signs out",
+                code="call_state",
+            )
+        if call["sign_out_at"]:
+            raise StateError(f"call {call_id} already signed out", code="call_state")
+        if moment <= parse_datetime(str(call["sign_in_at"])):
+            raise ValidationError("sign-out must follow sign-in", code="bad_timing_order")
         conn.execute(
             "UPDATE performance_calls SET sign_out_at = ? WHERE id = ?",
             (format_datetime(moment), call_id),
@@ -816,18 +818,18 @@ def sign_out(conn: sqlite3.Connection, actor: str, call_id: int, *, at: str) -> 
 def mark_absent(conn: sqlite3.Connection, actor: str, call_id: int, *, now: str) -> dict[str, Any]:
     """Mark an expected call absent; only once curtain time has passed."""
     moment = parse_datetime(now, "now")
-    call = _call_view(conn, call_id)
-    if call["status"] != "expected":
-        raise StateError(
-            f"call {call_id} is {call['status']}; only an expected call can be absent",
-            code="call_state",
-        )
-    if moment < parse_datetime(str(call["curtain"])):
-        raise StateError(
-            f"curtain is {call['curtain']}; absence is marked after curtain",
-            code="absent_too_early",
-        )
     with mutate(conn):
+        call = _call_view(conn, call_id)
+        if call["status"] != "expected":
+            raise StateError(
+                f"call {call_id} is {call['status']}; only an expected call can be absent",
+                code="call_state",
+            )
+        if moment < parse_datetime(str(call["curtain"])):
+            raise StateError(
+                f"curtain is {call['curtain']}; absence is marked after curtain",
+                code="absent_too_early",
+            )
         conn.execute("UPDATE performance_calls SET status = 'absent' WHERE id = ?", (call_id,))
         audit.record(conn, actor, "show.call_absent", "performance_call", call_id, {})
     return _call_view(conn, call_id)
@@ -835,13 +837,13 @@ def mark_absent(conn: sqlite3.Connection, actor: str, call_id: int, *, now: str)
 
 def excuse_call(conn: sqlite3.Connection, actor: str, call_id: int) -> dict[str, Any]:
     """Excuse an expected call in advance (illness, agreed dep, ...)."""
-    call = _call_view(conn, call_id)
-    if call["status"] != "expected":
-        raise StateError(
-            f"call {call_id} is {call['status']}; only an expected call can be excused",
-            code="call_state",
-        )
     with mutate(conn):
+        call = _call_view(conn, call_id)
+        if call["status"] != "expected":
+            raise StateError(
+                f"call {call_id} is {call['status']}; only an expected call can be excused",
+                code="call_state",
+            )
         conn.execute("UPDATE performance_calls SET status = 'excused' WHERE id = ?", (call_id,))
         audit.record(conn, actor, "show.call_excuse", "performance_call", call_id, {})
     return _call_view(conn, call_id)

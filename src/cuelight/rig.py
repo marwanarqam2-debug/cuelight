@@ -88,12 +88,12 @@ def add_position(
     max_load_grams: int = 0,
 ) -> dict[str, Any]:
     """Add a hanging position to a stage (0 capacity/load = unlimited)."""
-    stage = venues.get_stage(conn, venue_code, stage_code)
-    position_code = clean_code(code, "position code")
-    _choice(kind, POSITION_KINDS, "kind")
-    bounded_int(capacity, "capacity", minimum=0, maximum=500)
-    bounded_int(max_load_grams, "max_load_grams", minimum=0, maximum=10_000_000)
     with mutate(conn):
+        stage = venues.get_stage(conn, venue_code, stage_code)
+        position_code = clean_code(code, "position code")
+        _choice(kind, POSITION_KINDS, "kind")
+        bounded_int(capacity, "capacity", minimum=0, maximum=500)
+        bounded_int(max_load_grams, "max_load_grams", minimum=0, maximum=10_000_000)
         if conn.execute(
             "SELECT id FROM rig_positions WHERE stage_id = ? AND code = ?",
             (stage["id"], position_code),
@@ -197,8 +197,8 @@ def set_fixture_status(
 ) -> dict[str, Any]:
     """Mark a fixture available, faulty or retired."""
     _choice(status, FIXTURE_STATUSES, "status")
-    fixture = _fixture_row(conn, code)
     with mutate(conn):
+        fixture = _fixture_row(conn, code)
         conn.execute(
             "UPDATE fixtures SET status = ?, status_note = ? WHERE id = ?",
             (status, clean_text(note, "note", max_length=500, allow_empty=True), fixture["id"]),
@@ -254,11 +254,11 @@ def add_circuit(
     voltage: int = 230,
 ) -> dict[str, Any]:
     """Add a dimmer circuit to a stage."""
-    stage = venues.get_stage(conn, venue_code, stage_code)
-    circuit_code = clean_code(code, "circuit code")
-    bounded_int(amp_rating, "amp_rating", minimum=1, maximum=400)
-    bounded_int(voltage, "voltage", minimum=50, maximum=500)
     with mutate(conn):
+        stage = venues.get_stage(conn, venue_code, stage_code)
+        circuit_code = clean_code(code, "circuit code")
+        bounded_int(amp_rating, "amp_rating", minimum=1, maximum=400)
+        bounded_int(voltage, "voltage", minimum=50, maximum=500)
         if conn.execute(
             "SELECT id FROM dimmer_circuits WHERE stage_id = ? AND code = ?",
             (stage["id"], circuit_code),
@@ -353,28 +353,28 @@ def rig_fixture(
     purpose: str = "",
 ) -> dict[str, Any]:
     """Hang and patch one fixture for a production, enforcing rig rules."""
-    production = productions.get_production(conn, production_code)
-    fixture_row = _fixture_row(conn, fixture)
-    position_row = _position_row(conn, venue_code, stage_code, position)
-    bounded_int(channel, "channel", minimum=1, maximum=10_000)
-    bounded_int(universe, "universe", minimum=1, maximum=64)
-    if fixture_row["status"] != "available":
-        raise StateError(
-            f"fixture {fixture_row['code']} is {fixture_row['status']}",
-            code="fixture_unavailable",
-        )
-    circuit_row: dict[str, Any] | None = None
-    if circuit:
-        circuit_row = _circuit_row(conn, venue_code, stage_code, circuit)
-    footprint = int(fixture_row["dmx_footprint"])
-    if dmx_address is not None:
-        bounded_int(dmx_address, "dmx_address", minimum=1, maximum=DMX_UNIVERSE_SIZE)
-        if dmx_address + footprint - 1 > DMX_UNIVERSE_SIZE:
-            raise ValidationError(
-                f"footprint {footprint} at address {dmx_address} overruns the universe",
-                code="dmx_overrun",
-            )
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        fixture_row = _fixture_row(conn, fixture)
+        position_row = _position_row(conn, venue_code, stage_code, position)
+        bounded_int(channel, "channel", minimum=1, maximum=10_000)
+        bounded_int(universe, "universe", minimum=1, maximum=64)
+        if fixture_row["status"] != "available":
+            raise StateError(
+                f"fixture {fixture_row['code']} is {fixture_row['status']}",
+                code="fixture_unavailable",
+            )
+        circuit_row: dict[str, Any] | None = None
+        if circuit:
+            circuit_row = _circuit_row(conn, venue_code, stage_code, circuit)
+        footprint = int(fixture_row["dmx_footprint"])
+        if dmx_address is not None:
+            bounded_int(dmx_address, "dmx_address", minimum=1, maximum=DMX_UNIVERSE_SIZE)
+            if dmx_address + footprint - 1 > DMX_UNIVERSE_SIZE:
+                raise ValidationError(
+                    f"footprint {footprint} at address {dmx_address} overruns the universe",
+                    code="dmx_overrun",
+                )
         if conn.execute(
             "SELECT id FROM rig_items WHERE production_id = ? AND fixture_id = ?",
             (production["id"], fixture_row["id"]),
@@ -470,8 +470,8 @@ def rig_fixture(
 
 def unrig(conn: sqlite3.Connection, actor: str, production_code: str, channel: int) -> None:
     """Take a channel down (fixture returns to stock for this production)."""
-    item = _item_by_channel(conn, production_code, channel)
     with mutate(conn):
+        item = _item_by_channel(conn, production_code, channel)
         conn.execute("DELETE FROM rig_focus_checks WHERE rig_item_id = ?", (item["id"],))
         conn.execute("DELETE FROM rig_items WHERE id = ?", (item["id"],))
         audit.record(
@@ -521,8 +521,8 @@ def record_focus_check(
     """Record a focus check; a faulty result flags the fixture."""
     _choice(result, ("ok", "adjusted", "faulty"), "result")
     when = parse_date(checked_on, "checked_on")
-    item = _item_by_channel(conn, production_code, channel)
     with mutate(conn):
+        item = _item_by_channel(conn, production_code, channel)
         cursor = conn.execute(
             "INSERT INTO rig_focus_checks (rig_item_id, checked_on, result, note,"
             " checked_by) VALUES (?, ?, ?, ?, ?)",

@@ -312,17 +312,17 @@ def set_staff_status(
     """Suspend, reinstate or mark a worker as left."""
     actor = require_actor(actor)
     choice(status, STAFF_STATUSES, "status")
-    staff = _staff_record(conn, code)
-    if staff["status"] == "left" and status != "left":
-        raise StateError(
-            f"{staff['code']} has left; register them afresh to return",
-            code="staff_left",
-        )
-    if status == staff["status"]:
-        raise StateError(f"{staff['code']} is already {status}", code="no_transition")
-    if status in ("suspended", "left") and not reason.strip():
-        raise ValidationError(f"marking staff {status} needs a reason", code="reason_required")
     with mutate(conn):
+        staff = _staff_record(conn, code)
+        if staff["status"] == "left" and status != "left":
+            raise StateError(
+                f"{staff['code']} has left; register them afresh to return",
+                code="staff_left",
+            )
+        if status == staff["status"]:
+            raise StateError(f"{staff['code']} is already {status}", code="no_transition")
+        if status in ("suspended", "left") and not reason.strip():
+            raise ValidationError(f"marking staff {status} needs a reason", code="reason_required")
         conn.execute("UPDATE security_staff SET status = ? WHERE id = ?", (status, staff["id"]))
         audit.record(
             conn,
@@ -346,15 +346,17 @@ def renew_licence(
     """Renew a licence to a later expiry, optionally renumbering it."""
     actor = require_actor(actor)
     expires = parse_date(licence_expires_on, "licence_expires_on")
-    staff = _staff_record(conn, code)
-    if expires <= parse_date(str(staff["licence_expires_on"]), "licence_expires_on"):
-        raise ValidationError("a renewal must extend the licence expiry", code="bad_renewal_date")
-    number = (
-        clean_text(licence_number, "licence_number", max_length=64)
-        if licence_number is not None
-        else str(staff["licence_number"])
-    )
     with mutate(conn):
+        staff = _staff_record(conn, code)
+        if expires <= parse_date(str(staff["licence_expires_on"]), "licence_expires_on"):
+            raise ValidationError(
+                "a renewal must extend the licence expiry", code="bad_renewal_date"
+            )
+        number = (
+            clean_text(licence_number, "licence_number", max_length=64)
+            if licence_number is not None
+            else str(staff["licence_number"])
+        )
         clash = conn.execute(
             "SELECT code FROM security_staff WHERE licence_number = ? AND id != ?",
             (number, staff["id"]),
@@ -409,18 +411,20 @@ def create_shift(
         raise ValidationError(
             "a door shift needs at least one required post", code="no_requirements"
         )
-    performance = _performance(conn, performance_id)
-    if performance["status"] == "cancelled":
-        raise StateError("performance is cancelled", code="performance_cancelled")
-    curtain = parse_datetime(str(performance["starts_at"]), "starts_at")
-    if starts.date() != curtain.date():
-        raise ValidationError("a door shift falls on the performance date", code="bad_shift_date")
-    if starts > curtain or ends < curtain:
-        raise ValidationError(
-            "a door shift must cover curtain-up" f" ({performance['starts_at']})",
-            code="shift_misses_curtain",
-        )
     with mutate(conn):
+        performance = _performance(conn, performance_id)
+        if performance["status"] == "cancelled":
+            raise StateError("performance is cancelled", code="performance_cancelled")
+        curtain = parse_datetime(str(performance["starts_at"]), "starts_at")
+        if starts.date() != curtain.date():
+            raise ValidationError(
+                "a door shift falls on the performance date", code="bad_shift_date"
+            )
+        if starts > curtain or ends < curtain:
+            raise ValidationError(
+                "a door shift must cover curtain-up" f" ({performance['starts_at']})",
+                code="shift_misses_curtain",
+            )
         if conn.execute("SELECT id FROM door_shifts WHERE code = ?", (shift_code,)).fetchone():
             raise ConflictError(f"door shift {shift_code} already exists", code="shift_exists")
         cursor = conn.execute(
@@ -580,33 +584,33 @@ def assign_staff(
     actor = require_actor(actor)
     if role_kind is not None:
         choice(role_kind, LICENCE_KINDS, "role_kind")
-    shift = _shift_record(conn, shift_code)
-    if shift["status"] not in ("planned", "confirmed"):
-        raise StateError(
-            f"door shift {shift['code']} is {shift['status']} and takes no roster",
-            code="bad_shift_transition",
-        )
-    staff = _staff_record(conn, staff_code)
-    if staff["status"] != "active":
-        raise StateError(
-            f"{staff['code']} is {staff['status']} and cannot be rostered",
-            code="staff_not_active",
-        )
-    role = role_kind or str(staff["licence_kind"])
-    if role not in LICENCE_COVERS[str(staff["licence_kind"])]:
-        raise ConflictError(
-            f"a {staff['licence_kind']} licence does not cover a {role} post",
-            code="licence_kind_mismatch",
-        )
-    starts = parse_datetime(str(shift["starts_at"]), "starts_at")
-    ends = parse_datetime(str(shift["ends_at"]), "ends_at")
-    if not licence_live_on(staff, ends.date()):
-        raise ConflictError(
-            f"{staff['code']}'s licence expires {staff['licence_expires_on']},"
-            f" before the shift ends {shift['ends_at']}",
-            code="licence_expired",
-        )
     with mutate(conn):
+        shift = _shift_record(conn, shift_code)
+        if shift["status"] not in ("planned", "confirmed"):
+            raise StateError(
+                f"door shift {shift['code']} is {shift['status']} and takes no roster",
+                code="bad_shift_transition",
+            )
+        staff = _staff_record(conn, staff_code)
+        if staff["status"] != "active":
+            raise StateError(
+                f"{staff['code']} is {staff['status']} and cannot be rostered",
+                code="staff_not_active",
+            )
+        role = role_kind or str(staff["licence_kind"])
+        if role not in LICENCE_COVERS[str(staff["licence_kind"])]:
+            raise ConflictError(
+                f"a {staff['licence_kind']} licence does not cover a {role} post",
+                code="licence_kind_mismatch",
+            )
+        starts = parse_datetime(str(shift["starts_at"]), "starts_at")
+        ends = parse_datetime(str(shift["ends_at"]), "ends_at")
+        if not licence_live_on(staff, ends.date()):
+            raise ConflictError(
+                f"{staff['code']}'s licence expires {staff['licence_expires_on']},"
+                f" before the shift ends {shift['ends_at']}",
+                code="licence_expired",
+            )
         existing = conn.execute(
             "SELECT status FROM door_shift_assignments" " WHERE shift_id = ? AND staff_id = ?",
             (shift["id"], staff["id"]),
@@ -658,14 +662,14 @@ def unassign_staff(
 ) -> dict[str, Any]:
     """Withdraw one person from a shift, reopening the post."""
     actor = require_actor(actor)
-    shift = _shift_record(conn, shift_code)
-    if shift["status"] not in ("planned", "confirmed"):
-        raise StateError(
-            f"door shift {shift['code']} is {shift['status']}",
-            code="bad_shift_transition",
-        )
-    staff = _staff_record(conn, staff_code)
     with mutate(conn):
+        shift = _shift_record(conn, shift_code)
+        if shift["status"] not in ("planned", "confirmed"):
+            raise StateError(
+                f"door shift {shift['code']} is {shift['status']}",
+                code="bad_shift_transition",
+            )
+        staff = _staff_record(conn, staff_code)
         cursor = conn.execute(
             "UPDATE door_shift_assignments SET status = 'withdrawn'"
             " WHERE shift_id = ? AND staff_id = ? AND status = 'assigned'",
@@ -704,32 +708,33 @@ def set_shift_status(
     """Confirm (fully staffed), complete (after the end) or cancel a shift."""
     actor = require_actor(actor)
     choice(status, ("confirmed", "completed", "cancelled"), "status")
-    view = get_shift(conn, code)
-    if view["status"] in ("completed", "cancelled"):
-        raise StateError(
-            f"door shift {view['code']} is {view['status']}",
-            code="bad_shift_transition",
-        )
-    if status == view["status"]:
-        raise StateError(f"door shift {view['code']} is already {status}", code="no_transition")
-    if status == "confirmed" and not view["fully_staffed"]:
-        raise StateError(
-            f"door shift {view['code']} is {view['shortfall']} post(s) short" " and cannot confirm",
-            code="shift_understaffed",
-        )
-    if status == "completed":
-        if at is None:
-            raise ValidationError("completing a shift needs the time", code="time_required")
-        moment = parse_datetime(at, "at")
-        if moment < parse_datetime(str(view["ends_at"]), "ends_at"):
-            raise StateError(
-                f"door shift {view['code']} runs until {view['ends_at']}",
-                code="shift_not_finished",
-            )
-    clean_reason = clean_text(reason, "reason", max_length=500, allow_empty=True)
-    if status == "cancelled" and not clean_reason:
-        raise ValidationError("cancelling a shift needs a reason", code="reason_required")
     with mutate(conn):
+        view = get_shift(conn, code)
+        if view["status"] in ("completed", "cancelled"):
+            raise StateError(
+                f"door shift {view['code']} is {view['status']}",
+                code="bad_shift_transition",
+            )
+        if status == view["status"]:
+            raise StateError(f"door shift {view['code']} is already {status}", code="no_transition")
+        if status == "confirmed" and not view["fully_staffed"]:
+            raise StateError(
+                f"door shift {view['code']} is {view['shortfall']} post(s) short"
+                " and cannot confirm",
+                code="shift_understaffed",
+            )
+        if status == "completed":
+            if at is None:
+                raise ValidationError("completing a shift needs the time", code="time_required")
+            moment = parse_datetime(at, "at")
+            if moment < parse_datetime(str(view["ends_at"]), "ends_at"):
+                raise StateError(
+                    f"door shift {view['code']} runs until {view['ends_at']}",
+                    code="shift_not_finished",
+                )
+        clean_reason = clean_text(reason, "reason", max_length=500, allow_empty=True)
+        if status == "cancelled" and not clean_reason:
+            raise ValidationError("cancelling a shift needs a reason", code="reason_required")
         conn.execute(
             "UPDATE door_shifts SET status = ?, cancel_reason = ? WHERE id = ?",
             (status, clean_reason if status == "cancelled" else "", view["id"]),
@@ -755,16 +760,16 @@ def mark_attendance(
 ) -> dict[str, Any]:
     """Mark a rostered person attended or no-show on a finished shift."""
     actor = require_actor(actor)
-    shift = _shift_record(conn, shift_code)
-    if shift["status"] != "completed":
-        raise StateError(
-            f"door shift {shift['code']} is {shift['status']};"
-            " attendance lands once it completes",
-            code="bad_shift_transition",
-        )
-    staff = _staff_record(conn, staff_code)
-    outcome = "attended" if attended else "no_show"
     with mutate(conn):
+        shift = _shift_record(conn, shift_code)
+        if shift["status"] != "completed":
+            raise StateError(
+                f"door shift {shift['code']} is {shift['status']};"
+                " attendance lands once it completes",
+                code="bad_shift_transition",
+            )
+        staff = _staff_record(conn, staff_code)
+        outcome = "attended" if attended else "no_show"
         cursor = conn.execute(
             "UPDATE door_shift_assignments SET status = ?"
             " WHERE shift_id = ? AND staff_id = ? AND status = 'assigned'",
@@ -820,24 +825,26 @@ def add_incident(
         )
     if outcome == "ejected" and not patron:
         raise ValidationError("an ejection names the patron", code="patron_required")
-    venue = venues.get_venue(conn, venue_code)
-    if performance_id is not None:
-        performance = _performance(conn, performance_id)
-        if int(performance["venue_id"]) != int(venue["id"]):
-            raise ValidationError(
-                "performance is at a different venue",
-                code="performance_venue_mismatch",
-            )
-        curtain = parse_datetime(str(performance["starts_at"]), "starts_at")
-        if occurred.date() != curtain.date():
-            raise ValidationError(
-                "an incident at a performance falls on its date",
-                code="bad_incident_date",
-            )
-    reporter_id = (
-        int(_staff_record(conn, reported_by_code)["id"]) if reported_by_code is not None else None
-    )
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
+        if performance_id is not None:
+            performance = _performance(conn, performance_id)
+            if int(performance["venue_id"]) != int(venue["id"]):
+                raise ValidationError(
+                    "performance is at a different venue",
+                    code="performance_venue_mismatch",
+                )
+            curtain = parse_datetime(str(performance["starts_at"]), "starts_at")
+            if occurred.date() != curtain.date():
+                raise ValidationError(
+                    "an incident at a performance falls on its date",
+                    code="bad_incident_date",
+                )
+        reporter_id = (
+            int(_staff_record(conn, reported_by_code)["id"])
+            if reported_by_code is not None
+            else None
+        )
         if conn.execute(
             "SELECT id FROM patron_incidents WHERE code = ?", (incident_code,)
         ).fetchone():
@@ -936,19 +943,23 @@ def close_incident(conn: sqlite3.Connection, actor: str, code: str, *, on: str) 
     """Close an incident once every follow-up is settled."""
     actor = require_actor(actor)
     closed = parse_date(on, "on")
-    incident = _incident_record(conn, code)
-    if incident["status"] == "closed":
-        raise StateError(f"incident {incident['code']} is closed", code="bad_incident_transition")
-    if int(incident["open_followups"]) > 0:
-        raise StateError(
-            f"incident {incident['code']} still has"
-            f" {incident['open_followups']} open follow-up(s)",
-            code="followups_open",
-        )
-    occurred = parse_datetime(str(incident["occurred_at"]), "occurred_at").date()
-    if closed < occurred:
-        raise ValidationError("an incident cannot close before it happened", code="bad_close_date")
     with mutate(conn):
+        incident = _incident_record(conn, code)
+        if incident["status"] == "closed":
+            raise StateError(
+                f"incident {incident['code']} is closed", code="bad_incident_transition"
+            )
+        if int(incident["open_followups"]) > 0:
+            raise StateError(
+                f"incident {incident['code']} still has"
+                f" {incident['open_followups']} open follow-up(s)",
+                code="followups_open",
+            )
+        occurred = parse_datetime(str(incident["occurred_at"]), "occurred_at").date()
+        if closed < occurred:
+            raise ValidationError(
+                "an incident cannot close before it happened", code="bad_close_date"
+            )
         conn.execute(
             "UPDATE patron_incidents SET status = 'closed', closed_on = ?" " WHERE id = ?",
             (closed.isoformat(), incident["id"]),
@@ -994,26 +1005,26 @@ def create_ban(
         raise ValidationError("an indefinite ban needs a review date", code="review_date_required")
     if review is not None and review < starts:
         raise ValidationError("review_on must not precede starts_on", code="bad_ban_dates")
-    venue = venues.get_venue(conn, venue_code)
-    incident = _incident_record(conn, incident_code) if incident_code else None
-    if incident is not None:
-        if int(incident["venue_id"]) != int(venue["id"]):
-            raise ValidationError(
-                "the incident was at a different venue",
-                code="incident_venue_mismatch",
-            )
-        if incident["outcome"] != "ejected":
-            raise StateError(
-                f"incident {incident['code']} ended in {incident['outcome']};"
-                " only an ejection founds a ban",
-                code="incident_not_ejection",
-            )
-        if patron_key(str(incident["patron_name"])) != patron_key(patron):
-            raise ValidationError(
-                f"the incident ejected {incident['patron_name']}, not {patron}",
-                code="patron_mismatch",
-            )
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
+        incident = _incident_record(conn, incident_code) if incident_code else None
+        if incident is not None:
+            if int(incident["venue_id"]) != int(venue["id"]):
+                raise ValidationError(
+                    "the incident was at a different venue",
+                    code="incident_venue_mismatch",
+                )
+            if incident["outcome"] != "ejected":
+                raise StateError(
+                    f"incident {incident['code']} ended in {incident['outcome']};"
+                    " only an ejection founds a ban",
+                    code="incident_not_ejection",
+                )
+            if patron_key(str(incident["patron_name"])) != patron_key(patron):
+                raise ValidationError(
+                    f"the incident ejected {incident['patron_name']}, not {patron}",
+                    code="patron_mismatch",
+                )
         if conn.execute("SELECT id FROM patron_bans WHERE code = ?", (ban_code,)).fetchone():
             raise ConflictError(f"ban {ban_code} already exists", code="ban_exists")
         overlapping = conn.execute(
@@ -1129,12 +1140,12 @@ def lift_ban(
     actor = require_actor(actor)
     lifted = parse_date(on, "on")
     clean_reason = clean_text(reason, "reason", max_length=500)
-    ban = _ban_record(conn, code)
-    if ban["status"] != "active":
-        raise StateError(f"ban {ban['code']} is {ban['status']}", code="bad_ban_transition")
-    if lifted < parse_date(str(ban["starts_on"]), "starts_on"):
-        raise ValidationError("a ban cannot lift before it starts", code="bad_lift_date")
     with mutate(conn):
+        ban = _ban_record(conn, code)
+        if ban["status"] != "active":
+            raise StateError(f"ban {ban['code']} is {ban['status']}", code="bad_ban_transition")
+        if lifted < parse_date(str(ban["starts_on"]), "starts_on"):
+            raise ValidationError("a ban cannot lift before it starts", code="bad_lift_date")
         conn.execute(
             "UPDATE patron_bans SET status = 'lifted', lifted_on = ?,"
             " lift_reason = ? WHERE id = ?",
@@ -1200,19 +1211,19 @@ def add_appeal(
     appeal_code = clean_code(code, "appeal code")
     appealed = parse_date(appealed_on, "appealed_on")
     clean_grounds = clean_text(grounds, "grounds", max_length=1000)
-    ban = _ban_record(conn, ban_code)
-    if ban["status"] != "active":
-        raise StateError(f"ban {ban['code']} is {ban['status']}", code="bad_ban_transition")
-    if appealed < parse_date(str(ban["starts_on"]), "starts_on"):
-        raise ValidationError("an appeal cannot predate the ban", code="bad_appeal_date")
-    if ban["expires_on"] is not None and appealed > parse_date(
-        str(ban["expires_on"]), "expires_on"
-    ):
-        raise ConflictError(
-            f"ban {ban['code']} expired {ban['expires_on']}; nothing to appeal",
-            code="ban_expired",
-        )
     with mutate(conn):
+        ban = _ban_record(conn, ban_code)
+        if ban["status"] != "active":
+            raise StateError(f"ban {ban['code']} is {ban['status']}", code="bad_ban_transition")
+        if appealed < parse_date(str(ban["starts_on"]), "starts_on"):
+            raise ValidationError("an appeal cannot predate the ban", code="bad_appeal_date")
+        if ban["expires_on"] is not None and appealed > parse_date(
+            str(ban["expires_on"]), "expires_on"
+        ):
+            raise ConflictError(
+                f"ban {ban['code']} expired {ban['expires_on']}; nothing to appeal",
+                code="ban_expired",
+            )
         if conn.execute("SELECT id FROM ban_appeals WHERE code = ?", (appeal_code,)).fetchone():
             raise ConflictError(f"appeal {appeal_code} already exists", code="appeal_exists")
         if int(ban["pending_appeals"]) > 0:
@@ -1280,39 +1291,41 @@ def decide_appeal(
     choice(outcome, APPEAL_DECISIONS, "outcome")
     decided = parse_date(on, "on")
     clean_reason = clean_text(reason, "reason", max_length=1000)
-    appeal = _appeal_record(conn, code)
-    if appeal["status"] != "pending":
-        raise StateError(
-            f"appeal {appeal['code']} is {appeal['status']}; no appeal is open",
-            code="bad_appeal_transition",
-        )
-    if actor.casefold() == str(appeal["banned_by"]).casefold():
-        raise ConflictError(
-            f"{appeal['banned_by']} imposed ban {appeal['ban_code']}"
-            " and cannot decide its appeal",
-            code="decider_is_banner",
-        )
-    if decided < parse_date(str(appeal["appealed_on"]), "appealed_on"):
-        raise ValidationError(
-            "an appeal cannot be decided before it was made", code="bad_appeal_date"
-        )
-    new_expires = parse_date(new_expires_on, "new_expires_on") if new_expires_on else None
-    if outcome == "reduced":
-        if new_expires is None:
-            raise ValidationError("a reduced ban needs its new expiry", code="new_expiry_required")
-        if new_expires < decided:
-            raise ValidationError(
-                "the new expiry cannot precede the decision", code="bad_ban_dates"
-            )
-        current = appeal["ban_expires_on"]
-        if current is not None and new_expires >= parse_date(str(current), "expires_on"):
-            raise ValidationError(
-                f"a reduction must end before the current expiry {current}",
-                code="not_a_reduction",
-            )
-    elif new_expires is not None:
-        raise ValidationError("only a reduced ban takes a new expiry", code="bad_ban_dates")
     with mutate(conn):
+        appeal = _appeal_record(conn, code)
+        if appeal["status"] != "pending":
+            raise StateError(
+                f"appeal {appeal['code']} is {appeal['status']}; no appeal is open",
+                code="bad_appeal_transition",
+            )
+        if actor.casefold() == str(appeal["banned_by"]).casefold():
+            raise ConflictError(
+                f"{appeal['banned_by']} imposed ban {appeal['ban_code']}"
+                " and cannot decide its appeal",
+                code="decider_is_banner",
+            )
+        if decided < parse_date(str(appeal["appealed_on"]), "appealed_on"):
+            raise ValidationError(
+                "an appeal cannot be decided before it was made", code="bad_appeal_date"
+            )
+        new_expires = parse_date(new_expires_on, "new_expires_on") if new_expires_on else None
+        if outcome == "reduced":
+            if new_expires is None:
+                raise ValidationError(
+                    "a reduced ban needs its new expiry", code="new_expiry_required"
+                )
+            if new_expires < decided:
+                raise ValidationError(
+                    "the new expiry cannot precede the decision", code="bad_ban_dates"
+                )
+            current = appeal["ban_expires_on"]
+            if current is not None and new_expires >= parse_date(str(current), "expires_on"):
+                raise ValidationError(
+                    f"a reduction must end before the current expiry {current}",
+                    code="not_a_reduction",
+                )
+        elif new_expires is not None:
+            raise ValidationError("only a reduced ban takes a new expiry", code="bad_ban_dates")
         conn.execute(
             "UPDATE ban_appeals SET status = ?, decided_on = ?, decided_by = ?,"
             " decision_reason = ?, new_expires_on = ? WHERE id = ?",
@@ -1364,15 +1377,17 @@ def add_followup(
     actor = require_actor(actor)
     followup_code = clean_code(code, "follow-up code")
     due = parse_date(due_on, "due_on")
-    incident = _incident_record(conn, incident_code)
-    if incident["status"] == "closed":
-        raise StateError(f"incident {incident['code']} is closed", code="bad_incident_transition")
-    occurred = parse_datetime(str(incident["occurred_at"]), "occurred_at").date()
-    if due < occurred:
-        raise ValidationError(
-            "a follow-up cannot fall due before the incident", code="bad_due_date"
-        )
     with mutate(conn):
+        incident = _incident_record(conn, incident_code)
+        if incident["status"] == "closed":
+            raise StateError(
+                f"incident {incident['code']} is closed", code="bad_incident_transition"
+            )
+        occurred = parse_datetime(str(incident["occurred_at"]), "occurred_at").date()
+        if due < occurred:
+            raise ValidationError(
+                "a follow-up cannot fall due before the incident", code="bad_due_date"
+            )
         if conn.execute(
             "SELECT id FROM incident_followups WHERE code = ?", (followup_code,)
         ).fetchone():
@@ -1452,13 +1467,13 @@ def settle_followup(
     choice(outcome, ("done", "cancelled"), "outcome")
     settled = parse_date(on, "on")
     clean_note = clean_text(note, "note", max_length=1000)
-    followup = _followup_record(conn, code)
-    if followup["status"] != "open":
-        raise StateError(
-            f"follow-up {followup['code']} is {followup['status']}",
-            code="bad_followup_transition",
-        )
     with mutate(conn):
+        followup = _followup_record(conn, code)
+        if followup["status"] != "open":
+            raise StateError(
+                f"follow-up {followup['code']} is {followup['status']}",
+                code="bad_followup_transition",
+            )
         conn.execute(
             "UPDATE incident_followups SET status = ?, completed_on = ?,"
             " completion_note = ? WHERE id = ?",

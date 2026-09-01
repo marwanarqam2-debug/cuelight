@@ -141,24 +141,28 @@ def add_pack(
     hire_cents_per_week: int = 0,
 ) -> dict[str, Any]:
     """Register a wireless pack in a venue's stock."""
-    venue = venues.get_venue(conn, venue_code)
-    code = clean_code(code, "pack code")
-    band = _choice(band, PACK_BANDS, "band")
-    freq_min_khz = bounded_int(freq_min_khz, "freq_min_khz", minimum=10_000, maximum=6_000_000)
-    freq_max_khz = bounded_int(freq_max_khz, "freq_max_khz", minimum=10_000, maximum=6_000_000)
-    if freq_max_khz <= freq_min_khz:
-        raise ValidationError("freq_max_khz must exceed freq_min_khz", code="bad_freq_range")
-    hire_cents_per_week = bounded_int(
-        hire_cents_per_week, "hire_cents_per_week", minimum=0, maximum=10_000_000
-    )
-    serial = clean_text(serial, "serial", max_length=60)
-    if conn.execute("SELECT 1 FROM sound_packs WHERE serial = ?", (serial,)).fetchone():
-        raise ConflictError(f"pack serial {serial} is already recorded", code="duplicate_serial")
-    if conn.execute(
-        "SELECT 1 FROM sound_packs WHERE venue_id = ? AND code = ?", (venue["id"], code)
-    ).fetchone():
-        raise ConflictError(f"pack {code} already exists at {venue['code']}", code="duplicate_pack")
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
+        code = clean_code(code, "pack code")
+        band = _choice(band, PACK_BANDS, "band")
+        freq_min_khz = bounded_int(freq_min_khz, "freq_min_khz", minimum=10_000, maximum=6_000_000)
+        freq_max_khz = bounded_int(freq_max_khz, "freq_max_khz", minimum=10_000, maximum=6_000_000)
+        if freq_max_khz <= freq_min_khz:
+            raise ValidationError("freq_max_khz must exceed freq_min_khz", code="bad_freq_range")
+        hire_cents_per_week = bounded_int(
+            hire_cents_per_week, "hire_cents_per_week", minimum=0, maximum=10_000_000
+        )
+        serial = clean_text(serial, "serial", max_length=60)
+        if conn.execute("SELECT 1 FROM sound_packs WHERE serial = ?", (serial,)).fetchone():
+            raise ConflictError(
+                f"pack serial {serial} is already recorded", code="duplicate_serial"
+            )
+        if conn.execute(
+            "SELECT 1 FROM sound_packs WHERE venue_id = ? AND code = ?", (venue["id"], code)
+        ).fetchone():
+            raise ConflictError(
+                f"pack {code} already exists at {venue['code']}", code="duplicate_pack"
+            )
         cursor = conn.execute(
             "INSERT INTO sound_packs (venue_id, code, serial, band, freq_min_khz,"
             " freq_max_khz, hire_cents_per_week) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -174,18 +178,18 @@ def set_pack_status(
 ) -> dict[str, Any]:
     """Send a pack to maintenance or retire it; assigned packs stay put."""
     status = _choice(status, PACK_STATUSES, "status")
-    pack = get_pack(conn, venue_code, pack_code)
-    if pack["status"] == status:
-        raise StateError(f"pack {pack['code']} is already {status}", code="bad_transition")
-    if pack["status"] == "retired":
-        raise StateError(f"pack {pack['code']} is retired", code="bad_transition")
-    if status != "available" and pack["assigned_channel"] is not None:
-        raise StateError(
-            f"pack {pack['code']} is assigned to channel {pack['assigned_channel']}"
-            f" on {pack['assigned_production']}; retire that channel first",
-            code="pack_assigned",
-        )
     with mutate(conn):
+        pack = get_pack(conn, venue_code, pack_code)
+        if pack["status"] == status:
+            raise StateError(f"pack {pack['code']} is already {status}", code="bad_transition")
+        if pack["status"] == "retired":
+            raise StateError(f"pack {pack['code']} is retired", code="bad_transition")
+        if status != "available" and pack["assigned_channel"] is not None:
+            raise StateError(
+                f"pack {pack['code']} is assigned to channel {pack['assigned_channel']}"
+                f" on {pack['assigned_production']}; retire that channel first",
+                code="pack_assigned",
+            )
         conn.execute("UPDATE sound_packs SET status = ? WHERE id = ?", (status, pack["id"]))
         audit.record(
             conn, actor, "sound.pack_status", "sound_pack", int(pack["id"]), {"status": status}
@@ -370,84 +374,84 @@ def add_channel(
     wired kinds take neither. A performer wears one primary
     wireless channel per production, and a role is miked once.
     """
-    production = productions.get_production(conn, production_code)
-    if production["status"] in productions.FROZEN:
-        raise StateError(
-            f"production {production['code']} is {production['status']}",
-            code="production_frozen",
-        )
-    code = clean_code(code, "channel code")
-    kind = _choice(kind, CHANNEL_KINDS, "kind")
-    channel_number = bounded_int(channel_number, "channel_number", minimum=1, maximum=512)
-    person_id = role_id = pack_id = None
-    if person_code is not None:
-        person = people.get_person(conn, person_code)
-        if person["status"] != "active":
-            raise StateError(f"{person['code']} is inactive", code="person_inactive")
-        person_id = int(person["id"])
-    if role_code is not None:
-        role = productions.get_role(conn, production_code, role_code)
-        if role["status"] != "active":
-            raise StateError(f"role {role['code']} is cut", code="role_cut")
-        role_id = int(role["id"])
-    if kind == "wireless_mic":
-        if venue_code is None or pack_code is None or frequency_khz is None:
-            raise ValidationError(
-                "a wireless channel needs a venue, a pack and a frequency",
-                code="pack_required",
-            )
-        frequency_khz = bounded_int(
-            frequency_khz, "frequency_khz", minimum=10_000, maximum=6_000_000
-        )
-        pack = get_pack(conn, venue_code, pack_code)
-        _validate_pack_assignment(conn, pack, frequency_khz)
-        check_frequency(conn, int(production["id"]), frequency_khz)
-        pack_id = int(pack["id"])
-        if (
-            person_id is not None
-            and conn.execute(
-                "SELECT 1 FROM sound_channels WHERE production_id = ? AND person_id = ?"
-                " AND kind = 'wireless_mic' AND status != 'retired'",
-                (production["id"], person_id),
-            ).fetchone()
-        ):
-            raise ConflictError(
-                f"{person_code} already wears a wireless channel on {production['code']}",
-                code="person_already_miked",
-            )
-        if (
-            role_id is not None
-            and conn.execute(
-                "SELECT 1 FROM sound_channels WHERE production_id = ? AND role_id = ?"
-                " AND kind = 'wireless_mic' AND status != 'retired'",
-                (production["id"], role_id),
-            ).fetchone()
-        ):
-            raise ConflictError(
-                f"role {role_code} is already miked on {production['code']}",
-                code="role_already_miked",
-            )
-    elif pack_code is not None or frequency_khz is not None:
-        raise ValidationError(
-            f"a {kind} channel takes no pack or frequency", code="pack_not_allowed"
-        )
-    if conn.execute(
-        "SELECT 1 FROM sound_channels WHERE production_id = ? AND code = ?",
-        (production["id"], code),
-    ).fetchone():
-        raise ConflictError(
-            f"channel {code} already exists on {production['code']}", code="duplicate_channel"
-        )
-    if conn.execute(
-        "SELECT 1 FROM sound_channels WHERE production_id = ? AND channel_number = ?"
-        " AND status != 'retired'",
-        (production["id"], channel_number),
-    ).fetchone():
-        raise ConflictError(
-            f"desk channel {channel_number} is already plotted on {production['code']}",
-            code="duplicate_channel_number",
-        )
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        if production["status"] in productions.FROZEN:
+            raise StateError(
+                f"production {production['code']} is {production['status']}",
+                code="production_frozen",
+            )
+        code = clean_code(code, "channel code")
+        kind = _choice(kind, CHANNEL_KINDS, "kind")
+        channel_number = bounded_int(channel_number, "channel_number", minimum=1, maximum=512)
+        person_id = role_id = pack_id = None
+        if person_code is not None:
+            person = people.get_person(conn, person_code)
+            if person["status"] != "active":
+                raise StateError(f"{person['code']} is inactive", code="person_inactive")
+            person_id = int(person["id"])
+        if role_code is not None:
+            role = productions.get_role(conn, production_code, role_code)
+            if role["status"] != "active":
+                raise StateError(f"role {role['code']} is cut", code="role_cut")
+            role_id = int(role["id"])
+        if kind == "wireless_mic":
+            if venue_code is None or pack_code is None or frequency_khz is None:
+                raise ValidationError(
+                    "a wireless channel needs a venue, a pack and a frequency",
+                    code="pack_required",
+                )
+            frequency_khz = bounded_int(
+                frequency_khz, "frequency_khz", minimum=10_000, maximum=6_000_000
+            )
+            pack = get_pack(conn, venue_code, pack_code)
+            _validate_pack_assignment(conn, pack, frequency_khz)
+            check_frequency(conn, int(production["id"]), frequency_khz)
+            pack_id = int(pack["id"])
+            if (
+                person_id is not None
+                and conn.execute(
+                    "SELECT 1 FROM sound_channels WHERE production_id = ? AND person_id = ?"
+                    " AND kind = 'wireless_mic' AND status != 'retired'",
+                    (production["id"], person_id),
+                ).fetchone()
+            ):
+                raise ConflictError(
+                    f"{person_code} already wears a wireless channel on {production['code']}",
+                    code="person_already_miked",
+                )
+            if (
+                role_id is not None
+                and conn.execute(
+                    "SELECT 1 FROM sound_channels WHERE production_id = ? AND role_id = ?"
+                    " AND kind = 'wireless_mic' AND status != 'retired'",
+                    (production["id"], role_id),
+                ).fetchone()
+            ):
+                raise ConflictError(
+                    f"role {role_code} is already miked on {production['code']}",
+                    code="role_already_miked",
+                )
+        elif pack_code is not None or frequency_khz is not None:
+            raise ValidationError(
+                f"a {kind} channel takes no pack or frequency", code="pack_not_allowed"
+            )
+        if conn.execute(
+            "SELECT 1 FROM sound_channels WHERE production_id = ? AND code = ?",
+            (production["id"], code),
+        ).fetchone():
+            raise ConflictError(
+                f"channel {code} already exists on {production['code']}", code="duplicate_channel"
+            )
+        if conn.execute(
+            "SELECT 1 FROM sound_channels WHERE production_id = ? AND channel_number = ?"
+            " AND status != 'retired'",
+            (production["id"], channel_number),
+        ).fetchone():
+            raise ConflictError(
+                f"desk channel {channel_number} is already plotted on {production['code']}",
+                code="duplicate_channel_number",
+            )
         cursor = conn.execute(
             "INSERT INTO sound_channels (production_id, code, channel_number, label,"
             " kind, person_id, role_id, pack_id, frequency_khz, notes)"
@@ -486,27 +490,27 @@ def set_channel_status(
     directly, and an open fault keeps a channel off the air.
     """
     status = _choice(status, CHANNEL_STATUSES, "status")
-    channel = get_channel(conn, production_code, channel_code)
-    if status == "soundchecked":
-        raise StateError(
-            "soundchecked is earned by a passing check; record one instead",
-            code="bad_transition",
-        )
-    if status not in CHANNEL_TRANSITIONS[str(channel["status"])]:
-        raise StateError(
-            f"channel {channel['code']} is {channel['status']}; it cannot become {status}",
-            code="bad_transition",
-        )
-    if status == "live" and int(channel["open_faults"]) > 0:
-        raise StateError(
-            f"channel {channel['code']} has {channel['open_faults']} open fault(s)",
-            code="fault_open",
-        )
-    if status == "retired" and int(channel["planned_handoffs"]) > 0:
-        raise StateError(
-            f"channel {channel['code']} still has planned handoffs", code="handoff_planned"
-        )
     with mutate(conn):
+        channel = get_channel(conn, production_code, channel_code)
+        if status == "soundchecked":
+            raise StateError(
+                "soundchecked is earned by a passing check; record one instead",
+                code="bad_transition",
+            )
+        if status not in CHANNEL_TRANSITIONS[str(channel["status"])]:
+            raise StateError(
+                f"channel {channel['code']} is {channel['status']}; it cannot become {status}",
+                code="bad_transition",
+            )
+        if status == "live" and int(channel["open_faults"]) > 0:
+            raise StateError(
+                f"channel {channel['code']} has {channel['open_faults']} open fault(s)",
+                code="fault_open",
+            )
+        if status == "retired" and int(channel["planned_handoffs"]) > 0:
+            raise StateError(
+                f"channel {channel['code']} still has planned handoffs", code="handoff_planned"
+            )
         conn.execute("UPDATE sound_channels SET status = ? WHERE id = ?", (status, channel["id"]))
         audit.record(
             conn,
@@ -528,25 +532,30 @@ def retune_channel(
     frequency_khz: int,
 ) -> dict[str, Any]:
     """Move a wireless carrier, re-running coordination."""
-    channel = get_channel(conn, production_code, channel_code)
-    if channel["kind"] != "wireless_mic":
-        raise StateError(f"channel {channel['code']} is not wireless", code="not_wireless")
-    if channel["status"] in ("live", "retired"):
-        raise StateError(
-            f"channel {channel['code']} is {channel['status']}; retune before it goes live",
-            code="bad_transition",
-        )
-    frequency_khz = bounded_int(frequency_khz, "frequency_khz", minimum=10_000, maximum=6_000_000)
-    pack = _pack_view(conn, int(channel["pack_id"]))
-    if not int(pack["freq_min_khz"]) <= frequency_khz <= int(pack["freq_max_khz"]):
-        raise ValidationError(
-            f"{frequency_khz} kHz is outside pack {pack['code']}'s range",
-            code="frequency_out_of_range",
-        )
-    check_frequency(
-        conn, int(channel["production_id"]), frequency_khz, exclude_channel_id=int(channel["id"])
-    )
     with mutate(conn):
+        channel = get_channel(conn, production_code, channel_code)
+        if channel["kind"] != "wireless_mic":
+            raise StateError(f"channel {channel['code']} is not wireless", code="not_wireless")
+        if channel["status"] in ("live", "retired"):
+            raise StateError(
+                f"channel {channel['code']} is {channel['status']}; retune before it goes live",
+                code="bad_transition",
+            )
+        frequency_khz = bounded_int(
+            frequency_khz, "frequency_khz", minimum=10_000, maximum=6_000_000
+        )
+        pack = _pack_view(conn, int(channel["pack_id"]))
+        if not int(pack["freq_min_khz"]) <= frequency_khz <= int(pack["freq_max_khz"]):
+            raise ValidationError(
+                f"{frequency_khz} kHz is outside pack {pack['code']}'s range",
+                code="frequency_out_of_range",
+            )
+        check_frequency(
+            conn,
+            int(channel["production_id"]),
+            frequency_khz,
+            exclude_channel_id=int(channel["id"]),
+        )
         conn.execute(
             "UPDATE sound_channels SET frequency_khz = ? WHERE id = ?",
             (frequency_khz, channel["id"]),
@@ -572,16 +581,18 @@ def swap_pack(
     pack_code: str,
 ) -> dict[str, Any]:
     """Put a spare pack on a channel (the old one goes back to stock)."""
-    channel = get_channel(conn, production_code, channel_code)
-    if channel["kind"] != "wireless_mic":
-        raise StateError(f"channel {channel['code']} is not wireless", code="not_wireless")
-    if channel["status"] == "retired":
-        raise StateError(f"channel {channel['code']} is retired", code="bad_transition")
-    pack = get_pack(conn, venue_code, pack_code)
-    if int(pack["id"]) == int(channel["pack_id"]):
-        raise StateError(f"pack {pack['code']} is already on this channel", code="bad_transition")
-    _validate_pack_assignment(conn, pack, int(channel["frequency_khz"]))
     with mutate(conn):
+        channel = get_channel(conn, production_code, channel_code)
+        if channel["kind"] != "wireless_mic":
+            raise StateError(f"channel {channel['code']} is not wireless", code="not_wireless")
+        if channel["status"] == "retired":
+            raise StateError(f"channel {channel['code']} is retired", code="bad_transition")
+        pack = get_pack(conn, venue_code, pack_code)
+        if int(pack["id"]) == int(channel["pack_id"]):
+            raise StateError(
+                f"pack {pack['code']} is already on this channel", code="bad_transition"
+            )
+        _validate_pack_assignment(conn, pack, int(channel["frequency_khz"]))
         conn.execute(
             "UPDATE sound_channels SET pack_id = ? WHERE id = ?", (pack["id"], channel["id"])
         )
@@ -670,54 +681,56 @@ def record_check(
     gates, and no open fault; a pass earns ``soundchecked``, a fail
     knocks the channel to ``failed``.
     """
-    channel = get_channel(conn, production_code, channel_code)
-    if channel["status"] in ("planned", "retired"):
-        raise StateError(
-            f"channel {channel['code']} is {channel['status']}; patch it before checking",
-            code="bad_transition",
-        )
-    result = _choice(result, CHECK_RESULTS, "result")
-    performance = _performance(conn, performance_id)
-    if int(performance["production_id"]) != int(channel["production_id"]):
-        raise ValidationError(
-            "the performance belongs to a different production", code="performance_mismatch"
-        )
-    if performance["status"] in ("cancelled", "postponed"):
-        raise StateError(
-            f"performance #{performance_id} is {performance['status']}",
-            code="performance_final",
-        )
-    checker = people.get_person(conn, checked_by_code)
-    if checker["status"] != "active":
-        raise StateError(f"{checker['code']} is inactive", code="person_inactive")
-    if battery_percent is not None:
-        battery_percent = bounded_int(battery_percent, "battery_percent", minimum=0, maximum=100)
-    if rf_dbm is not None:
-        rf_dbm = bounded_int(rf_dbm, "rf_dbm", minimum=-140, maximum=0)
-    if channel["kind"] == "wireless_mic" and result == "pass":
-        if battery_percent is None or rf_dbm is None:
-            raise ValidationError(
-                "a wireless pass needs battery_percent and rf_dbm readings",
-                code="reading_required",
-            )
-        if battery_percent < MIN_BATTERY_PERCENT:
-            raise StateError(
-                f"battery at {battery_percent}% is below the {MIN_BATTERY_PERCENT}%"
-                " gate; swap it and check again",
-                code="battery_low",
-            )
-        if rf_dbm < MIN_RF_DBM:
-            raise StateError(
-                f"RF level {rf_dbm} dBm is below the {MIN_RF_DBM} dBm gate",
-                code="rf_weak",
-            )
-        if int(channel["open_faults"]) > 0:
-            raise StateError(
-                f"channel {channel['code']} has open faults; resolve them first",
-                code="fault_open",
-            )
-    moment = parse_datetime(checked_at, "checked_at")
     with mutate(conn):
+        channel = get_channel(conn, production_code, channel_code)
+        if channel["status"] in ("planned", "retired"):
+            raise StateError(
+                f"channel {channel['code']} is {channel['status']}; patch it before checking",
+                code="bad_transition",
+            )
+        result = _choice(result, CHECK_RESULTS, "result")
+        performance = _performance(conn, performance_id)
+        if int(performance["production_id"]) != int(channel["production_id"]):
+            raise ValidationError(
+                "the performance belongs to a different production", code="performance_mismatch"
+            )
+        if performance["status"] in ("cancelled", "postponed"):
+            raise StateError(
+                f"performance #{performance_id} is {performance['status']}",
+                code="performance_final",
+            )
+        checker = people.get_person(conn, checked_by_code)
+        if checker["status"] != "active":
+            raise StateError(f"{checker['code']} is inactive", code="person_inactive")
+        if battery_percent is not None:
+            battery_percent = bounded_int(
+                battery_percent, "battery_percent", minimum=0, maximum=100
+            )
+        if rf_dbm is not None:
+            rf_dbm = bounded_int(rf_dbm, "rf_dbm", minimum=-140, maximum=0)
+        if channel["kind"] == "wireless_mic" and result == "pass":
+            if battery_percent is None or rf_dbm is None:
+                raise ValidationError(
+                    "a wireless pass needs battery_percent and rf_dbm readings",
+                    code="reading_required",
+                )
+            if battery_percent < MIN_BATTERY_PERCENT:
+                raise StateError(
+                    f"battery at {battery_percent}% is below the {MIN_BATTERY_PERCENT}%"
+                    " gate; swap it and check again",
+                    code="battery_low",
+                )
+            if rf_dbm < MIN_RF_DBM:
+                raise StateError(
+                    f"RF level {rf_dbm} dBm is below the {MIN_RF_DBM} dBm gate",
+                    code="rf_weak",
+                )
+            if int(channel["open_faults"]) > 0:
+                raise StateError(
+                    f"channel {channel['code']} has open faults; resolve them first",
+                    code="fault_open",
+                )
+        moment = parse_datetime(checked_at, "checked_at")
         cursor = conn.execute(
             "INSERT INTO sound_checks (channel_id, performance_id,"
             " checked_by_person_id, checked_at, result, battery_percent, rf_dbm, notes)"
@@ -822,52 +835,52 @@ def add_handoff(
     wears the pack now, and each later giver is the previous
     receiver. A break in that chain is a pack nobody is holding.
     """
-    channel = get_channel(conn, production_code, channel_code)
-    if channel["kind"] != "wireless_mic":
-        raise StateError(f"channel {channel['code']} is not wireless", code="not_wireless")
-    if channel["status"] == "retired":
-        raise StateError(f"channel {channel['code']} is retired", code="bad_transition")
-    giver = people.get_person(conn, from_person_code)
-    receiver = people.get_person(conn, to_person_code)
-    for person in (giver, receiver):
-        if person["status"] != "active":
-            raise StateError(f"{person['code']} is inactive", code="person_inactive")
-    if giver["id"] == receiver["id"]:
-        raise ValidationError("a handoff needs two different people", code="same_person")
-    show_minute = bounded_int(show_minute, "show_minute", minimum=0, maximum=10_000)
-    quick_change_seconds = bounded_int(
-        quick_change_seconds, "quick_change_seconds", minimum=0, maximum=3600
-    )
-    chain = rows_list(
-        conn.execute(
-            "SELECT * FROM sound_handoffs WHERE channel_id = ? AND status != 'cancelled'"
-            " ORDER BY show_minute, id",
-            (channel["id"],),
-        ).fetchall()
-    )
-    if any(int(h["show_minute"]) == show_minute for h in chain):
-        raise ConflictError(
-            f"channel {channel['code']} already hands off at minute {show_minute}",
-            code="handoff_clash",
-        )
-    before = [h for h in chain if int(h["show_minute"]) < show_minute]
-    after = [h for h in chain if int(h["show_minute"]) > show_minute]
-    expected_giver = int(before[-1]["to_person_id"]) if before else channel["person_id"]
-    if expected_giver is None:
-        raise StateError(
-            f"channel {channel['code']} has no wearer to hand off from", code="no_wearer"
-        )
-    if int(giver["id"]) != int(expected_giver):
-        raise ConflictError(
-            "the handoff chain is broken: at that point the pack is with someone else",
-            code="handoff_chain",
-        )
-    if after and int(after[0]["from_person_id"]) != int(receiver["id"]):
-        raise ConflictError(
-            "the handoff chain is broken: the next handoff starts with someone else",
-            code="handoff_chain",
-        )
     with mutate(conn):
+        channel = get_channel(conn, production_code, channel_code)
+        if channel["kind"] != "wireless_mic":
+            raise StateError(f"channel {channel['code']} is not wireless", code="not_wireless")
+        if channel["status"] == "retired":
+            raise StateError(f"channel {channel['code']} is retired", code="bad_transition")
+        giver = people.get_person(conn, from_person_code)
+        receiver = people.get_person(conn, to_person_code)
+        for person in (giver, receiver):
+            if person["status"] != "active":
+                raise StateError(f"{person['code']} is inactive", code="person_inactive")
+        if giver["id"] == receiver["id"]:
+            raise ValidationError("a handoff needs two different people", code="same_person")
+        show_minute = bounded_int(show_minute, "show_minute", minimum=0, maximum=10_000)
+        quick_change_seconds = bounded_int(
+            quick_change_seconds, "quick_change_seconds", minimum=0, maximum=3600
+        )
+        chain = rows_list(
+            conn.execute(
+                "SELECT * FROM sound_handoffs WHERE channel_id = ? AND status != 'cancelled'"
+                " ORDER BY show_minute, id",
+                (channel["id"],),
+            ).fetchall()
+        )
+        if any(int(h["show_minute"]) == show_minute for h in chain):
+            raise ConflictError(
+                f"channel {channel['code']} already hands off at minute {show_minute}",
+                code="handoff_clash",
+            )
+        before = [h for h in chain if int(h["show_minute"]) < show_minute]
+        after = [h for h in chain if int(h["show_minute"]) > show_minute]
+        expected_giver = int(before[-1]["to_person_id"]) if before else channel["person_id"]
+        if expected_giver is None:
+            raise StateError(
+                f"channel {channel['code']} has no wearer to hand off from", code="no_wearer"
+            )
+        if int(giver["id"]) != int(expected_giver):
+            raise ConflictError(
+                "the handoff chain is broken: at that point the pack is with someone else",
+                code="handoff_chain",
+            )
+        if after and int(after[0]["from_person_id"]) != int(receiver["id"]):
+            raise ConflictError(
+                "the handoff chain is broken: the next handoff starts with someone else",
+                code="handoff_chain",
+            )
         cursor = conn.execute(
             "INSERT INTO sound_handoffs (channel_id, from_person_id, to_person_id,"
             " show_minute, cue_reference, quick_change_seconds) VALUES (?, ?, ?, ?, ?, ?)",
@@ -901,36 +914,36 @@ def set_handoff_status(
     at the end of the chain, where nothing depends on it.
     """
     status = _choice(status, HANDOFF_STATUSES, "status")
-    handoff = _handoff_view(conn, handoff_id)
-    if handoff["status"] != "planned" or status == "planned":
-        raise StateError(
-            f"handoff #{handoff_id} is {handoff['status']}; it cannot become {status}",
-            code="bad_transition",
-        )
-    chain = rows_list(
-        conn.execute(
-            "SELECT * FROM sound_handoffs WHERE channel_id = ? AND status != 'cancelled'"
-            " ORDER BY show_minute, id",
-            (handoff["channel_id"],),
-        ).fetchall()
-    )
-    earlier_planned = [
-        h
-        for h in chain
-        if int(h["show_minute"]) < int(handoff["show_minute"]) and h["status"] == "planned"
-    ]
-    later = [h for h in chain if int(h["show_minute"]) > int(handoff["show_minute"])]
-    if status == "done" and earlier_planned:
-        raise StateError(
-            "an earlier handoff on this channel is still planned; complete them in order",
-            code="handoff_order",
-        )
-    if status == "cancelled" and later:
-        raise StateError(
-            "later handoffs depend on this one; cancel from the end of the chain",
-            code="handoff_chain",
-        )
     with mutate(conn):
+        handoff = _handoff_view(conn, handoff_id)
+        if handoff["status"] != "planned" or status == "planned":
+            raise StateError(
+                f"handoff #{handoff_id} is {handoff['status']}; it cannot become {status}",
+                code="bad_transition",
+            )
+        chain = rows_list(
+            conn.execute(
+                "SELECT * FROM sound_handoffs WHERE channel_id = ? AND status != 'cancelled'"
+                " ORDER BY show_minute, id",
+                (handoff["channel_id"],),
+            ).fetchall()
+        )
+        earlier_planned = [
+            h
+            for h in chain
+            if int(h["show_minute"]) < int(handoff["show_minute"]) and h["status"] == "planned"
+        ]
+        later = [h for h in chain if int(h["show_minute"]) > int(handoff["show_minute"])]
+        if status == "done" and earlier_planned:
+            raise StateError(
+                "an earlier handoff on this channel is still planned; complete them in order",
+                code="handoff_order",
+            )
+        if status == "cancelled" and later:
+            raise StateError(
+                "later handoffs depend on this one; cancel from the end of the chain",
+                code="handoff_chain",
+            )
         conn.execute("UPDATE sound_handoffs SET status = ? WHERE id = ?", (status, handoff_id))
         if status == "done":
             conn.execute(
@@ -1004,19 +1017,19 @@ def report_fault(
     performance_id: int | None = None,
 ) -> dict[str, Any]:
     """Open a fault; high and critical faults fail the channel."""
-    channel = get_channel(conn, production_code, channel_code)
-    if channel["status"] == "retired":
-        raise StateError(f"channel {channel['code']} is retired", code="bad_transition")
-    severity = _choice(severity, FAULT_SEVERITIES, "severity")
-    if performance_id is not None:
-        performance = _performance(conn, performance_id)
-        if int(performance["production_id"]) != int(channel["production_id"]):
-            raise ValidationError(
-                "the performance belongs to a different production",
-                code="performance_mismatch",
-            )
-    moment = parse_datetime(reported_at, "reported_at")
     with mutate(conn):
+        channel = get_channel(conn, production_code, channel_code)
+        if channel["status"] == "retired":
+            raise StateError(f"channel {channel['code']} is retired", code="bad_transition")
+        severity = _choice(severity, FAULT_SEVERITIES, "severity")
+        if performance_id is not None:
+            performance = _performance(conn, performance_id)
+            if int(performance["production_id"]) != int(channel["production_id"]):
+                raise ValidationError(
+                    "the performance belongs to a different production",
+                    code="performance_mismatch",
+                )
+        moment = parse_datetime(reported_at, "reported_at")
         cursor = conn.execute(
             "INSERT INTO sound_faults (channel_id, performance_id, severity,"
             " description, reported_at) VALUES (?, ?, ?, ?, ?)",
@@ -1052,13 +1065,13 @@ def resolve_fault(
     conn: sqlite3.Connection, actor: str, fault_id: int, *, resolved_at: str, resolution: str
 ) -> dict[str, Any]:
     """Resolve a fault in writing, unblocking the channel."""
-    fault = _fault_view(conn, fault_id)
-    if fault["resolved_at"] is not None:
-        raise StateError(f"fault #{fault_id} is already resolved", code="bad_transition")
-    moment = parse_datetime(resolved_at, "resolved_at")
-    if format_datetime(moment) < str(fault["reported_at"]):
-        raise ValidationError("resolution cannot predate the report", code="bad_time")
     with mutate(conn):
+        fault = _fault_view(conn, fault_id)
+        if fault["resolved_at"] is not None:
+            raise StateError(f"fault #{fault_id} is already resolved", code="bad_transition")
+        moment = parse_datetime(resolved_at, "resolved_at")
+        if format_datetime(moment) < str(fault["reported_at"]):
+            raise ValidationError("resolution cannot predate the report", code="bad_time")
         conn.execute(
             "UPDATE sound_faults SET resolved_at = ?, resolution = ? WHERE id = ?",
             (

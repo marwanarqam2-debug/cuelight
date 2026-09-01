@@ -242,12 +242,12 @@ def add_agreement(
     if end < start:
         raise ValidationError("run_to_on must not precede run_from_on", code="bad_run_dates")
     email = clean_email(contact_email, "contact_email") if contact_email.strip() else ""
-    production = productions.get_production(conn, production_code)
-    if production["status"] == "cancelled":
-        raise StateError(
-            f"production {production['code']} is cancelled", code="production_cancelled"
-        )
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        if production["status"] == "cancelled":
+            raise StateError(
+                f"production {production['code']} is cancelled", code="production_cancelled"
+            )
         if conn.execute(
             "SELECT id FROM settlement_agreements WHERE code = ?", (agreement_code,)
         ).fetchone():
@@ -344,26 +344,30 @@ def update_agreement_terms(
 ) -> dict[str, Any]:
     """Adjust terms while no statement has left draft; drafts recompute."""
     actor = require_actor(actor)
-    agreement = _agreement_record(conn, code)
-    if agreement["status"] != "active":
-        raise StateError(f"agreement {agreement['code']} is closed", code="agreement_closed")
-    terms = {
-        "guarantee_cents": (
-            guarantee_cents if guarantee_cents is not None else int(agreement["guarantee_cents"])
-        ),
-        "company_bp": company_bp if company_bp is not None else int(agreement["company_bp"]),
-        "vat_bp": vat_bp if vat_bp is not None else int(agreement["vat_bp"]),
-        "card_fee_bp": (card_fee_bp if card_fee_bp is not None else int(agreement["card_fee_bp"])),
-        "levy_bp": levy_bp if levy_bp is not None else int(agreement["levy_bp"]),
-    }
-    _check_terms(
-        terms["guarantee_cents"],
-        terms["company_bp"],
-        terms["vat_bp"],
-        terms["card_fee_bp"],
-        terms["levy_bp"],
-    )
     with mutate(conn):
+        agreement = _agreement_record(conn, code)
+        if agreement["status"] != "active":
+            raise StateError(f"agreement {agreement['code']} is closed", code="agreement_closed")
+        terms = {
+            "guarantee_cents": (
+                guarantee_cents
+                if guarantee_cents is not None
+                else int(agreement["guarantee_cents"])
+            ),
+            "company_bp": company_bp if company_bp is not None else int(agreement["company_bp"]),
+            "vat_bp": vat_bp if vat_bp is not None else int(agreement["vat_bp"]),
+            "card_fee_bp": (
+                card_fee_bp if card_fee_bp is not None else int(agreement["card_fee_bp"])
+            ),
+            "levy_bp": levy_bp if levy_bp is not None else int(agreement["levy_bp"]),
+        }
+        _check_terms(
+            terms["guarantee_cents"],
+            terms["company_bp"],
+            terms["vat_bp"],
+            terms["card_fee_bp"],
+            terms["levy_bp"],
+        )
         live = conn.execute(
             "SELECT code, status FROM settlement_statements"
             " WHERE agreement_id = ?"
@@ -410,21 +414,21 @@ def update_agreement_terms(
 def close_agreement(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Close an agreement once no statement is in flight."""
     actor = require_actor(actor)
-    agreement = _agreement_record(conn, code)
-    if agreement["status"] == "closed":
-        raise StateError(f"agreement {agreement['code']} is closed", code="agreement_closed")
-    row = conn.execute(
-        "SELECT COUNT(*) AS n FROM settlement_statements"
-        " WHERE agreement_id = ?"
-        " AND status IN ('draft', 'issued', 'agreed', 'disputed')",
-        (agreement["id"],),
-    ).fetchone()
-    if int(row["n"]) > 0:
-        raise StateError(
-            f"{agreement['code']} has a statement in flight; settle it first",
-            code="statement_in_flight",
-        )
     with mutate(conn):
+        agreement = _agreement_record(conn, code)
+        if agreement["status"] == "closed":
+            raise StateError(f"agreement {agreement['code']} is closed", code="agreement_closed")
+        row = conn.execute(
+            "SELECT COUNT(*) AS n FROM settlement_statements"
+            " WHERE agreement_id = ?"
+            " AND status IN ('draft', 'issued', 'agreed', 'disputed')",
+            (agreement["id"],),
+        ).fetchone()
+        if int(row["n"]) > 0:
+            raise StateError(
+                f"{agreement['code']} has a statement in flight; settle it first",
+                code="statement_in_flight",
+            )
         conn.execute(
             "UPDATE settlement_agreements SET status = 'closed' WHERE id = ?",
             (agreement["id"],),
@@ -466,27 +470,27 @@ def add_statement(
         raise ValidationError(
             "period_to_on must not precede period_from_on", code="bad_period_dates"
         )
-    agreement = _agreement_record(conn, agreement_code)
-    if agreement["status"] != "active":
-        raise StateError(f"agreement {agreement['code']} is closed", code="agreement_closed")
-    if start < parse_date(str(agreement["run_from_on"]), "run_from_on") or end > parse_date(
-        str(agreement["run_to_on"]), "run_to_on"
-    ):
-        raise ValidationError(
-            f"period {period_from_on} to {period_to_on} lies outside the run"
-            f" {agreement['run_from_on']} to {agreement['run_to_on']}",
-            code="period_outside_run",
-        )
-    figures = compute_settlement(
-        gross_cents,
-        guarantee_cents=int(agreement["guarantee_cents"]),
-        company_bp=int(agreement["company_bp"]),
-        vat_bp=int(agreement["vat_bp"]),
-        card_fee_bp=int(agreement["card_fee_bp"]),
-        levy_bp=int(agreement["levy_bp"]),
-        contra_cents=0,
-    )
     with mutate(conn):
+        agreement = _agreement_record(conn, agreement_code)
+        if agreement["status"] != "active":
+            raise StateError(f"agreement {agreement['code']} is closed", code="agreement_closed")
+        if start < parse_date(str(agreement["run_from_on"]), "run_from_on") or end > parse_date(
+            str(agreement["run_to_on"]), "run_to_on"
+        ):
+            raise ValidationError(
+                f"period {period_from_on} to {period_to_on} lies outside the run"
+                f" {agreement['run_from_on']} to {agreement['run_to_on']}",
+                code="period_outside_run",
+            )
+        figures = compute_settlement(
+            gross_cents,
+            guarantee_cents=int(agreement["guarantee_cents"]),
+            company_bp=int(agreement["company_bp"]),
+            vat_bp=int(agreement["vat_bp"]),
+            card_fee_bp=int(agreement["card_fee_bp"]),
+            levy_bp=int(agreement["levy_bp"]),
+            contra_cents=0,
+        )
         if conn.execute(
             "SELECT id FROM settlement_statements WHERE code = ?", (statement_code,)
         ).fetchone():
@@ -608,10 +612,10 @@ def update_statement_gross(
     bounded_cents(gross_cents, "gross_cents", minimum=0, maximum=MAX_GROSS_CENTS)
     if performances is not None:
         bounded_int(performances, "performances", minimum=1, maximum=1000)
-    statement = _statement_record(conn, code)
-    _require_draft(statement, "the gross figure")
-    agreement = _agreement_record(conn, str(statement["agreement_code"]))
     with mutate(conn):
+        statement = _statement_record(conn, code)
+        _require_draft(statement, "the gross figure")
+        agreement = _agreement_record(conn, str(statement["agreement_code"]))
         figures = compute_settlement(
             gross_cents,
             guarantee_cents=int(agreement["guarantee_cents"]),
@@ -677,10 +681,10 @@ def add_contra(
     contra_code = clean_code(code, "contra code")
     choice(kind, CONTRA_KINDS, "kind")
     bounded_cents(amount_cents, "amount_cents", minimum=1, maximum=10_000_000_000)
-    statement = _statement_record(conn, statement_code)
-    _require_draft(statement, "contra lines")
-    agreement = _agreement_record(conn, str(statement["agreement_code"]))
     with mutate(conn):
+        statement = _statement_record(conn, statement_code)
+        _require_draft(statement, "contra lines")
+        agreement = _agreement_record(conn, str(statement["agreement_code"]))
         if conn.execute(
             "SELECT id FROM settlement_contra_lines WHERE code = ?", (contra_code,)
         ).fetchone():
@@ -755,13 +759,13 @@ def void_contra(conn: sqlite3.Connection, actor: str, code: str, *, reason: str)
     """Void a contra line on a draft statement."""
     actor = require_actor(actor)
     clean_reason = clean_text(reason, "reason", max_length=500)
-    line = _contra_record(conn, code)
-    if line["status"] != "active":
-        raise StateError(f"contra line {line['code']} is void", code="bad_contra_transition")
-    statement = _statement_record(conn, str(line["statement_code"]))
-    _require_draft(statement, "contra lines")
-    agreement = _agreement_record(conn, str(statement["agreement_code"]))
     with mutate(conn):
+        line = _contra_record(conn, code)
+        if line["status"] != "active":
+            raise StateError(f"contra line {line['code']} is void", code="bad_contra_transition")
+        statement = _statement_record(conn, str(line["statement_code"]))
+        _require_draft(statement, "contra lines")
+        agreement = _agreement_record(conn, str(statement["agreement_code"]))
         conn.execute(
             "UPDATE settlement_contra_lines SET status = 'void'," " void_reason = ? WHERE id = ?",
             (clean_reason, line["id"]),
@@ -789,29 +793,29 @@ def issue_statement(conn: sqlite3.Connection, actor: str, code: str, *, on: str)
     """Issue a draft statement; the issuer is never its drafter."""
     actor = require_actor(actor)
     issued = parse_date(on, "on")
-    statement = _statement_record(conn, code)
-    if statement["status"] != "draft":
-        raise StateError(
-            f"statement {statement['code']} is {statement['status']}",
-            code="bad_statement_transition",
-        )
-    if actor.casefold() == str(statement["created_by"]).casefold():
-        raise ConflictError(
-            f"{statement['created_by']} drafted statement {statement['code']}"
-            " and cannot issue it",
-            code="issuer_is_creator",
-        )
-    if issued < parse_date(str(statement["period_to_on"]), "period_to_on"):
-        raise ValidationError(
-            "a statement issues on or after its period end", code="bad_issue_date"
-        )
-    if int(statement["payable_cents"]) < 0:
-        raise StateError(
-            f"contra charges exceed the company share on {statement['code']}"
-            f" by {-int(statement['payable_cents'])} cent(s)",
-            code="contra_exceeds_share",
-        )
     with mutate(conn):
+        statement = _statement_record(conn, code)
+        if statement["status"] != "draft":
+            raise StateError(
+                f"statement {statement['code']} is {statement['status']}",
+                code="bad_statement_transition",
+            )
+        if actor.casefold() == str(statement["created_by"]).casefold():
+            raise ConflictError(
+                f"{statement['created_by']} drafted statement {statement['code']}"
+                " and cannot issue it",
+                code="issuer_is_creator",
+            )
+        if issued < parse_date(str(statement["period_to_on"]), "period_to_on"):
+            raise ValidationError(
+                "a statement issues on or after its period end", code="bad_issue_date"
+            )
+        if int(statement["payable_cents"]) < 0:
+            raise StateError(
+                f"contra charges exceed the company share on {statement['code']}"
+                f" by {-int(statement['payable_cents'])} cent(s)",
+                code="contra_exceeds_share",
+            )
         conn.execute(
             "UPDATE settlement_statements SET status = 'issued',"
             " issued_by = ?, issued_on = ?, decided_by = '',"
@@ -845,24 +849,24 @@ def decide_statement(
     clean_reason = clean_text(reason, "reason", max_length=1000, allow_empty=True)
     if outcome == "disputed" and not clean_reason:
         raise ValidationError("disputing a statement needs a reason", code="reason_required")
-    statement = _statement_record(conn, code)
-    if statement["status"] != "issued":
-        raise StateError(
-            f"statement {statement['code']} is {statement['status']};"
-            " no statement is awaiting a decision",
-            code="bad_statement_transition",
-        )
-    if actor.casefold() == str(statement["issued_by"]).casefold():
-        raise ConflictError(
-            f"{statement['issued_by']} issued statement {statement['code']}"
-            " and cannot record its decision",
-            code="decider_is_issuer",
-        )
-    if decided < parse_date(str(statement["issued_on"]), "issued_on"):
-        raise ValidationError(
-            "a statement cannot be decided before it was issued", code="bad_decision_date"
-        )
     with mutate(conn):
+        statement = _statement_record(conn, code)
+        if statement["status"] != "issued":
+            raise StateError(
+                f"statement {statement['code']} is {statement['status']};"
+                " no statement is awaiting a decision",
+                code="bad_statement_transition",
+            )
+        if actor.casefold() == str(statement["issued_by"]).casefold():
+            raise ConflictError(
+                f"{statement['issued_by']} issued statement {statement['code']}"
+                " and cannot record its decision",
+                code="decider_is_issuer",
+            )
+        if decided < parse_date(str(statement["issued_on"]), "issued_on"):
+            raise ValidationError(
+                "a statement cannot be decided before it was issued", code="bad_decision_date"
+            )
         conn.execute(
             "UPDATE settlement_statements SET status = ?, decided_by = ?,"
             " decided_on = ?, dispute_reason = ? WHERE id = ?",
@@ -888,14 +892,14 @@ def decide_statement(
 def reopen_statement(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Return a disputed statement to draft so it can be corrected."""
     actor = require_actor(actor)
-    statement = _statement_record(conn, code)
-    if statement["status"] != "disputed":
-        raise StateError(
-            f"statement {statement['code']} is {statement['status']};"
-            " only a disputed statement reopens",
-            code="bad_statement_transition",
-        )
     with mutate(conn):
+        statement = _statement_record(conn, code)
+        if statement["status"] != "disputed":
+            raise StateError(
+                f"statement {statement['code']} is {statement['status']};"
+                " only a disputed statement reopens",
+                code="bad_statement_transition",
+            )
         conn.execute(
             "UPDATE settlement_statements SET status = 'draft',"
             " issued_by = '', issued_on = NULL, decided_by = '',"
@@ -916,13 +920,13 @@ def reopen_statement(conn: sqlite3.Connection, actor: str, code: str) -> dict[st
 def withdraw_statement(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Withdraw a draft statement that will not be issued."""
     actor = require_actor(actor)
-    statement = _statement_record(conn, code)
-    if statement["status"] != "draft":
-        raise StateError(
-            f"statement {statement['code']} is {statement['status']}; drafts only",
-            code="bad_statement_transition",
-        )
     with mutate(conn):
+        statement = _statement_record(conn, code)
+        if statement["status"] != "draft":
+            raise StateError(
+                f"statement {statement['code']} is {statement['status']}; drafts only",
+                code="bad_statement_transition",
+            )
         conn.execute(
             "UPDATE settlement_statements SET status = 'withdrawn' WHERE id = ?",
             (statement["id"],),
@@ -952,24 +956,24 @@ def pay_statement(
     paid = parse_date(on, "on")
     bounded_cents(amount_cents, "amount_cents", minimum=0, maximum=MAX_GROSS_CENTS)
     clean_reference = clean_text(reference, "reference", max_length=128)
-    statement = _statement_record(conn, code)
-    if statement["status"] != "agreed":
-        raise StateError(
-            f"statement {statement['code']} is {statement['status']};"
-            " only an agreed statement is paid",
-            code="bad_statement_transition",
-        )
-    if amount_cents != int(statement["payable_cents"]):
-        raise ConflictError(
-            f"statement {statement['code']} payable is"
-            f" {statement['payable_cents']} cent(s), not {amount_cents}",
-            code="payment_mismatch",
-        )
-    if paid < parse_date(str(statement["decided_on"]), "decided_on"):
-        raise ValidationError(
-            "a statement cannot be paid before it was agreed", code="bad_payment_date"
-        )
     with mutate(conn):
+        statement = _statement_record(conn, code)
+        if statement["status"] != "agreed":
+            raise StateError(
+                f"statement {statement['code']} is {statement['status']};"
+                " only an agreed statement is paid",
+                code="bad_statement_transition",
+            )
+        if amount_cents != int(statement["payable_cents"]):
+            raise ConflictError(
+                f"statement {statement['code']} payable is"
+                f" {statement['payable_cents']} cent(s), not {amount_cents}",
+                code="payment_mismatch",
+            )
+        if paid < parse_date(str(statement["decided_on"]), "decided_on"):
+            raise ValidationError(
+                "a statement cannot be paid before it was agreed", code="bad_payment_date"
+            )
         conn.execute(
             "UPDATE settlement_statements SET status = 'paid', paid_on = ?,"
             " paid_cents = ?, payment_reference = ? WHERE id = ?",

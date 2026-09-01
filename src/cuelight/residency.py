@@ -279,10 +279,10 @@ def create_programme(
             "application_deadline_on must fall on or before starts_on",
             code="deadline_after_start",
         )
-    venue = venues.get_venue(conn, venue_code)
-    if venue["status"] == "closed":
-        raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
+        if venue["status"] == "closed":
+            raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
         if conn.execute(
             "SELECT id FROM residency_programmes WHERE code = ?", (programme_code,)
         ).fetchone():
@@ -376,73 +376,79 @@ def transition_programme(
     """
     actor = require_actor(actor)
     choice(status, PROGRAMME_STATUSES, "status")
-    programme = _programme_record(conn, code)
-    current = str(programme["status"])
-    if status not in PROGRAMME_TRANSITIONS[current]:
-        raise StateError(
-            f"programme {programme['code']} is {current}; it cannot move to {status}",
-            code="bad_programme_transition",
-        )
-    when = parse_date(on, "on")
-    updates: dict[str, Any] = {"status": status}
-    if status == "open":
-        if when > parse_date(str(programme["application_deadline_on"]), "application_deadline_on"):
-            raise ValidationError(
-                "a programme cannot open after its application deadline",
-                code="open_after_deadline",
-            )
-        updates["opened_on"] = when.isoformat()
-    elif status == "selecting":
-        deadline = parse_date(str(programme["application_deadline_on"]), "application_deadline_on")
-        if when < deadline and not reason.strip():
-            raise ValidationError(
-                "closing applications before the deadline needs a reason",
-                code="reason_required",
-            )
-        updates["selecting_on"] = when.isoformat()
-    elif status == "running":
-        accepted = conn.execute(
-            "SELECT COUNT(*) AS n FROM residencies WHERE programme_id = ?"
-            " AND state IN ('accepted', 'in_residence')",
-            (programme["id"],),
-        ).fetchone()
-        if int(accepted["n"]) == 0:
-            raise StateError(
-                "a programme cannot run with no accepted residencies",
-                code="no_accepted_residencies",
-            )
-        if when > parse_date(str(programme["ends_on"]), "ends_on"):
-            raise ValidationError(
-                "a programme cannot start running after it ends", code="running_after_end"
-            )
-        updates["running_on"] = when.isoformat()
-    elif status == "completed":
-        live = conn.execute(
-            "SELECT COUNT(*) AS n FROM residencies WHERE programme_id = ?"
-            " AND state = 'in_residence'",
-            (programme["id"],),
-        ).fetchone()
-        if int(live["n"]) > 0:
-            raise StateError(
-                f"{live['n']} residency(ies) still in residence", code="residents_present"
-            )
-        updates["completed_on"] = when.isoformat()
-    elif status == "cancelled":
-        if not reason.strip():
-            raise ValidationError("cancelling a programme needs a reason", code="reason_required")
-        live = conn.execute(
-            "SELECT COUNT(*) AS n FROM residencies WHERE programme_id = ?"
-            " AND state = 'in_residence'",
-            (programme["id"],),
-        ).fetchone()
-        if int(live["n"]) > 0:
-            raise StateError(
-                "a programme with residents in residence cannot cancel",
-                code="residents_present",
-            )
-        updates["cancelled_on"] = when.isoformat()
-        updates["cancel_reason"] = clean_text(reason, "reason", max_length=500)
     with mutate(conn):
+        programme = _programme_record(conn, code)
+        current = str(programme["status"])
+        if status not in PROGRAMME_TRANSITIONS[current]:
+            raise StateError(
+                f"programme {programme['code']} is {current}; it cannot move to {status}",
+                code="bad_programme_transition",
+            )
+        when = parse_date(on, "on")
+        updates: dict[str, Any] = {"status": status}
+        if status == "open":
+            if when > parse_date(
+                str(programme["application_deadline_on"]), "application_deadline_on"
+            ):
+                raise ValidationError(
+                    "a programme cannot open after its application deadline",
+                    code="open_after_deadline",
+                )
+            updates["opened_on"] = when.isoformat()
+        elif status == "selecting":
+            deadline = parse_date(
+                str(programme["application_deadline_on"]), "application_deadline_on"
+            )
+            if when < deadline and not reason.strip():
+                raise ValidationError(
+                    "closing applications before the deadline needs a reason",
+                    code="reason_required",
+                )
+            updates["selecting_on"] = when.isoformat()
+        elif status == "running":
+            accepted = conn.execute(
+                "SELECT COUNT(*) AS n FROM residencies WHERE programme_id = ?"
+                " AND state IN ('accepted', 'in_residence')",
+                (programme["id"],),
+            ).fetchone()
+            if int(accepted["n"]) == 0:
+                raise StateError(
+                    "a programme cannot run with no accepted residencies",
+                    code="no_accepted_residencies",
+                )
+            if when > parse_date(str(programme["ends_on"]), "ends_on"):
+                raise ValidationError(
+                    "a programme cannot start running after it ends", code="running_after_end"
+                )
+            updates["running_on"] = when.isoformat()
+        elif status == "completed":
+            live = conn.execute(
+                "SELECT COUNT(*) AS n FROM residencies WHERE programme_id = ?"
+                " AND state = 'in_residence'",
+                (programme["id"],),
+            ).fetchone()
+            if int(live["n"]) > 0:
+                raise StateError(
+                    f"{live['n']} residency(ies) still in residence", code="residents_present"
+                )
+            updates["completed_on"] = when.isoformat()
+        elif status == "cancelled":
+            if not reason.strip():
+                raise ValidationError(
+                    "cancelling a programme needs a reason", code="reason_required"
+                )
+            live = conn.execute(
+                "SELECT COUNT(*) AS n FROM residencies WHERE programme_id = ?"
+                " AND state = 'in_residence'",
+                (programme["id"],),
+            ).fetchone()
+            if int(live["n"]) > 0:
+                raise StateError(
+                    "a programme with residents in residence cannot cancel",
+                    code="residents_present",
+                )
+            updates["cancelled_on"] = when.isoformat()
+            updates["cancel_reason"] = clean_text(reason, "reason", max_length=500)
         assignments = records.assignments_sql(
             updates,
             frozenset(
@@ -499,10 +505,10 @@ def create_space(
     space_code = clean_code(code, "space code")
     choice(kind, SPACE_KINDS, "kind")
     bounded_int(capacity_people, "capacity_people", minimum=1, maximum=10_000)
-    venue = venues.get_venue(conn, venue_code)
-    if venue["status"] == "closed":
-        raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
+        if venue["status"] == "closed":
+            raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
         if conn.execute("SELECT id FROM residency_spaces WHERE code = ?", (space_code,)).fetchone():
             raise ConflictError(f"space {space_code} already exists", code="space_exists")
         cursor = conn.execute(
@@ -564,16 +570,16 @@ def set_space_status(
     """
     actor = require_actor(actor)
     choice(status, SPACE_STATUSES, "status")
-    space = _space_record(conn, code)
-    if status == space["status"]:
-        raise StateError(f"space {space['code']} is already {status}", code="no_transition")
-    if status != "active" and int(space["live_residencies"]) > 0:
-        raise StateError(
-            f"space {space['code']} hosts {space['live_residencies']}"
-            " live residency(ies); finish or move them first",
-            code="space_has_live_residencies",
-        )
     with mutate(conn):
+        space = _space_record(conn, code)
+        if status == space["status"]:
+            raise StateError(f"space {space['code']} is already {status}", code="no_transition")
+        if status != "active" and int(space["live_residencies"]) > 0:
+            raise StateError(
+                f"space {space['code']} hosts {space['live_residencies']}"
+                " live residency(ies); finish or move them first",
+                code="space_has_live_residencies",
+            )
         conn.execute("UPDATE residency_spaces SET status = ? WHERE id = ?", (status, space["id"]))
         audit.record(
             conn,
@@ -621,38 +627,41 @@ def apply_residency(
     ends = parse_date(ends_on, "ends_on")
     if ends < starts:
         raise ValidationError("ends_on must not be before starts_on", code="bad_residency_dates")
-    programme = _programme_record(conn, programme_code)
-    if programme["status"] != "open":
-        raise StateError(
-            f"programme {programme['code']} is {programme['status']};" " applications are not open",
-            code="programme_not_open",
-        )
-    if applied > parse_date(str(programme["application_deadline_on"]), "application_deadline_on"):
-        raise ConflictError(
-            f"applications closed on {programme['application_deadline_on']}",
-            code="application_after_deadline",
-        )
-    if starts < parse_date(str(programme["starts_on"]), "starts_on") or ends > parse_date(
-        str(programme["ends_on"]), "ends_on"
-    ):
-        raise ValidationError(
-            "the residency stay must sit inside the programme window"
-            f" {programme['starts_on']} to {programme['ends_on']}",
-            code="stay_outside_programme",
-        )
-    stipend = (
-        int(programme["default_stipend_cents"])
-        if stipend_cents is None
-        else bounded_cents(stipend_cents, "stipend_cents", maximum=MAX_BUDGET_CENTS)
-    )
-    materials = (
-        int(programme["default_materials_cents"])
-        if materials_cents is None
-        else bounded_cents(materials_cents, "materials_cents", maximum=MAX_BUDGET_CENTS)
-    )
-    email = clean_email(contact_email, "contact_email")
-    title = clean_text(project_title, "project_title")
     with mutate(conn):
+        programme = _programme_record(conn, programme_code)
+        if programme["status"] != "open":
+            raise StateError(
+                f"programme {programme['code']} is {programme['status']};"
+                " applications are not open",
+                code="programme_not_open",
+            )
+        if applied > parse_date(
+            str(programme["application_deadline_on"]), "application_deadline_on"
+        ):
+            raise ConflictError(
+                f"applications closed on {programme['application_deadline_on']}",
+                code="application_after_deadline",
+            )
+        if starts < parse_date(str(programme["starts_on"]), "starts_on") or ends > parse_date(
+            str(programme["ends_on"]), "ends_on"
+        ):
+            raise ValidationError(
+                "the residency stay must sit inside the programme window"
+                f" {programme['starts_on']} to {programme['ends_on']}",
+                code="stay_outside_programme",
+            )
+        stipend = (
+            int(programme["default_stipend_cents"])
+            if stipend_cents is None
+            else bounded_cents(stipend_cents, "stipend_cents", maximum=MAX_BUDGET_CENTS)
+        )
+        materials = (
+            int(programme["default_materials_cents"])
+            if materials_cents is None
+            else bounded_cents(materials_cents, "materials_cents", maximum=MAX_BUDGET_CENTS)
+        )
+        email = clean_email(contact_email, "contact_email")
+        title = clean_text(project_title, "project_title")
         if conn.execute("SELECT id FROM residencies WHERE code = ?", (residency_code,)).fetchone():
             raise ConflictError(
                 f"residency {residency_code} already exists", code="residency_exists"
@@ -771,23 +780,23 @@ def allocate_space(
     Moving an accepted residency re-validates the same rules.
     """
     actor = require_actor(actor)
-    residency = _residency_record(conn, code)
-    if residency["state"] not in ("offered", "accepted"):
-        raise StateError(
-            f"residency {residency['code']} is {residency['state']};"
-            " spaces allocate at offer or acceptance",
-            code="residency_not_allocatable",
-        )
-    space = _space_record(conn, space_code)
-    if int(space["venue_id"]) != int(residency["venue_id"]):
-        raise ConflictError(
-            f"space {space['code']} is at {space['venue_code']}, not the"
-            f" programme venue {residency['venue_code']}",
-            code="space_wrong_venue",
-        )
-    if space["status"] != "active":
-        raise StateError(f"space {space['code']} is {space['status']}", code="space_not_active")
     with mutate(conn):
+        residency = _residency_record(conn, code)
+        if residency["state"] not in ("offered", "accepted"):
+            raise StateError(
+                f"residency {residency['code']} is {residency['state']};"
+                " spaces allocate at offer or acceptance",
+                code="residency_not_allocatable",
+            )
+        space = _space_record(conn, space_code)
+        if int(space["venue_id"]) != int(residency["venue_id"]):
+            raise ConflictError(
+                f"space {space['code']} is at {space['venue_code']}, not the"
+                f" programme venue {residency['venue_code']}",
+                code="space_wrong_venue",
+            )
+        if space["status"] != "active":
+            raise StateError(f"space {space['code']} is {space['status']}", code="space_not_active")
         _check_allocation(
             conn,
             residency,
@@ -823,20 +832,20 @@ def assign_mentor(
     clears the assignment (offered and accepted residencies only).
     """
     actor = require_actor(actor)
-    residency = _residency_record(conn, code)
-    if residency["state"] not in ("offered", "accepted"):
-        raise StateError(
-            f"residency {residency['code']} is {residency['state']};"
-            " mentors assign at offer or acceptance",
-            code="residency_not_mentorable",
-        )
-    mentor_id: int | None = None
-    if mentor_code is not None:
-        mentor = people.get_person(conn, mentor_code)
-        if mentor["status"] != "active":
-            raise StateError(f"person {mentor['code']} is not active", code="person_not_active")
-        mentor_id = int(mentor["id"])
     with mutate(conn):
+        residency = _residency_record(conn, code)
+        if residency["state"] not in ("offered", "accepted"):
+            raise StateError(
+                f"residency {residency['code']} is {residency['state']};"
+                " mentors assign at offer or acceptance",
+                code="residency_not_mentorable",
+            )
+        mentor_id: int | None = None
+        if mentor_code is not None:
+            mentor = people.get_person(conn, mentor_code)
+            if mentor["status"] != "active":
+                raise StateError(f"person {mentor['code']} is not active", code="person_not_active")
+            mentor_id = int(mentor["id"])
         if mentor_id is not None:
             _check_allocation(
                 conn,
@@ -876,33 +885,33 @@ def update_budget(
     category; budgets freeze once the residency is in residence.
     """
     actor = require_actor(actor)
-    residency = _residency_record(conn, code)
-    if residency["state"] not in ("applied", "shortlisted", "offered", "accepted"):
-        raise StateError(
-            f"residency {residency['code']} is {residency['state']}; budgets are frozen",
-            code="budget_frozen",
-        )
-    spent = _spend_totals(conn, int(residency["id"]))
-    updates: dict[str, int] = {}
-    if stipend_cents is not None:
-        bounded_cents(stipend_cents, "stipend_cents", maximum=MAX_BUDGET_CENTS)
-        if stipend_cents < spent["stipend_spent_cents"]:
-            raise ConflictError(
-                "stipend budget cannot drop below stipend already spent",
-                code="budget_below_spent",
-            )
-        updates["stipend_cents"] = stipend_cents
-    if materials_cents is not None:
-        bounded_cents(materials_cents, "materials_cents", maximum=MAX_BUDGET_CENTS)
-        if materials_cents < spent["materials_spent_cents"]:
-            raise ConflictError(
-                "materials budget cannot drop below materials already spent",
-                code="budget_below_spent",
-            )
-        updates["materials_cents"] = materials_cents
-    if not updates:
-        raise ValidationError("nothing to change", code="no_change_requested")
     with mutate(conn):
+        residency = _residency_record(conn, code)
+        if residency["state"] not in ("applied", "shortlisted", "offered", "accepted"):
+            raise StateError(
+                f"residency {residency['code']} is {residency['state']}; budgets are frozen",
+                code="budget_frozen",
+            )
+        spent = _spend_totals(conn, int(residency["id"]))
+        updates: dict[str, int] = {}
+        if stipend_cents is not None:
+            bounded_cents(stipend_cents, "stipend_cents", maximum=MAX_BUDGET_CENTS)
+            if stipend_cents < spent["stipend_spent_cents"]:
+                raise ConflictError(
+                    "stipend budget cannot drop below stipend already spent",
+                    code="budget_below_spent",
+                )
+            updates["stipend_cents"] = stipend_cents
+        if materials_cents is not None:
+            bounded_cents(materials_cents, "materials_cents", maximum=MAX_BUDGET_CENTS)
+            if materials_cents < spent["materials_spent_cents"]:
+                raise ConflictError(
+                    "materials budget cannot drop below materials already spent",
+                    code="budget_below_spent",
+                )
+            updates["materials_cents"] = materials_cents
+        if not updates:
+            raise ValidationError("nothing to change", code="no_change_requested")
         assignments = records.assignments_sql(
             updates, frozenset({"materials_cents", "stipend_cents"})
         )
@@ -944,61 +953,61 @@ def transition_residency(
     """
     actor = require_actor(actor)
     choice(state, RESIDENCY_STATES, "state")
-    residency = _residency_record(conn, code)
-    current = str(residency["state"])
-    if state not in RESIDENCY_TRANSITIONS[current]:
-        raise StateError(
-            f"residency {residency['code']} is {current}; it cannot move to {state}",
-            code="bad_residency_transition",
-        )
-    when = parse_date(on, "on")
-    updates: dict[str, Any] = {"state": state, "decided_on": when.isoformat()}
-    if state == "offered":
-        if residency["programme_status"] not in ("selecting", "running"):
-            raise StateError(
-                f"programme {residency['programme_code']} is"
-                f" {residency['programme_status']}; offers need selection",
-                code="programme_not_selecting",
-            )
-    elif state == "accepted":
-        if residency["space_id"] is None:
-            raise StateError(
-                "allocate a space before accepting a residency",
-                code="space_required",
-            )
-    elif state == "in_residence":
-        if residency["programme_status"] != "running":
-            raise StateError(
-                f"programme {residency['programme_code']} is"
-                f" {residency['programme_status']}; arrivals need it running",
-                code="programme_not_running",
-            )
-        starts = parse_date(str(residency["starts_on"]), "starts_on")
-        ends = parse_date(str(residency["ends_on"]), "ends_on")
-        if not starts <= when <= ends:
-            raise ValidationError(
-                f"arrival {when.isoformat()} falls outside the stay"
-                f" {starts.isoformat()} to {ends.isoformat()}",
-                code="arrival_outside_stay",
-            )
-        updates["arrived_on"] = when.isoformat()
-    elif state == "completed":
-        completed_events = get_residency(conn, code)["completed_events"]
-        if int(completed_events) == 0:
-            raise StateError(
-                "a residency needs a completed outcome event before completing",
-                code="no_outcome_event",
-            )
-        if when < parse_date(str(residency["arrived_on"]), "arrived_on"):
-            raise ValidationError(
-                "completion cannot precede arrival", code="completion_before_arrival"
-            )
-        updates["completed_on"] = when.isoformat()
-    elif state in ("rejected", "declined", "withdrawn"):
-        if not reason.strip():
-            raise ValidationError(f"a {state} residency needs a reason", code="reason_required")
-        updates["decision_reason"] = clean_text(reason, "reason", max_length=500)
     with mutate(conn):
+        residency = _residency_record(conn, code)
+        current = str(residency["state"])
+        if state not in RESIDENCY_TRANSITIONS[current]:
+            raise StateError(
+                f"residency {residency['code']} is {current}; it cannot move to {state}",
+                code="bad_residency_transition",
+            )
+        when = parse_date(on, "on")
+        updates: dict[str, Any] = {"state": state, "decided_on": when.isoformat()}
+        if state == "offered":
+            if residency["programme_status"] not in ("selecting", "running"):
+                raise StateError(
+                    f"programme {residency['programme_code']} is"
+                    f" {residency['programme_status']}; offers need selection",
+                    code="programme_not_selecting",
+                )
+        elif state == "accepted":
+            if residency["space_id"] is None:
+                raise StateError(
+                    "allocate a space before accepting a residency",
+                    code="space_required",
+                )
+        elif state == "in_residence":
+            if residency["programme_status"] != "running":
+                raise StateError(
+                    f"programme {residency['programme_code']} is"
+                    f" {residency['programme_status']}; arrivals need it running",
+                    code="programme_not_running",
+                )
+            starts = parse_date(str(residency["starts_on"]), "starts_on")
+            ends = parse_date(str(residency["ends_on"]), "ends_on")
+            if not starts <= when <= ends:
+                raise ValidationError(
+                    f"arrival {when.isoformat()} falls outside the stay"
+                    f" {starts.isoformat()} to {ends.isoformat()}",
+                    code="arrival_outside_stay",
+                )
+            updates["arrived_on"] = when.isoformat()
+        elif state == "completed":
+            completed_events = get_residency(conn, code)["completed_events"]
+            if int(completed_events) == 0:
+                raise StateError(
+                    "a residency needs a completed outcome event before completing",
+                    code="no_outcome_event",
+                )
+            if when < parse_date(str(residency["arrived_on"]), "arrived_on"):
+                raise ValidationError(
+                    "completion cannot precede arrival", code="completion_before_arrival"
+                )
+            updates["completed_on"] = when.isoformat()
+        elif state in ("rejected", "declined", "withdrawn"):
+            if not reason.strip():
+                raise ValidationError(f"a {state} residency needs a reason", code="reason_required")
+            updates["decision_reason"] = clean_text(reason, "reason", max_length=500)
         if state == "accepted":
             _check_allocation(
                 conn,
@@ -1063,30 +1072,30 @@ def record_spend(
     bounded_cents(amount_cents, "amount_cents", minimum=1, maximum=MAX_BUDGET_CENTS)
     spent = parse_date(spent_on, "spent_on")
     spend_reference = clean_text(reference, "reference", max_length=100)
-    residency = _residency_record(conn, residency_code)
-    if residency["state"] not in OCCUPYING_STATES:
-        raise StateError(
-            f"residency {residency['code']} is {residency['state']};"
-            " spend needs an accepted residency",
-            code="residency_not_spendable",
-        )
-    starts = parse_date(str(residency["starts_on"]), "starts_on")
-    ends = parse_date(str(residency["ends_on"]), "ends_on")
-    if not starts - timedelta(days=30) <= spent <= ends + timedelta(days=30):
-        raise ValidationError(
-            "spend must fall within thirty days of the stay",
-            code="spend_outside_stay",
-        )
-    totals = _spend_totals(conn, int(residency["id"]))
-    budget = int(residency[f"{category}_cents"])
-    already = totals[f"{category}_spent_cents"]
-    if already + amount_cents > budget:
-        raise ConflictError(
-            f"{category} spend of {already + amount_cents} would exceed"
-            f" the {budget} cent budget",
-            code="budget_overspend",
-        )
     with mutate(conn):
+        residency = _residency_record(conn, residency_code)
+        if residency["state"] not in OCCUPYING_STATES:
+            raise StateError(
+                f"residency {residency['code']} is {residency['state']};"
+                " spend needs an accepted residency",
+                code="residency_not_spendable",
+            )
+        starts = parse_date(str(residency["starts_on"]), "starts_on")
+        ends = parse_date(str(residency["ends_on"]), "ends_on")
+        if not starts - timedelta(days=30) <= spent <= ends + timedelta(days=30):
+            raise ValidationError(
+                "spend must fall within thirty days of the stay",
+                code="spend_outside_stay",
+            )
+        totals = _spend_totals(conn, int(residency["id"]))
+        budget = int(residency[f"{category}_cents"])
+        already = totals[f"{category}_spent_cents"]
+        if already + amount_cents > budget:
+            raise ConflictError(
+                f"{category} spend of {already + amount_cents} would exceed"
+                f" the {budget} cent budget",
+                code="budget_overspend",
+            )
         if conn.execute(
             "SELECT id FROM residency_spend WHERE residency_id = ? AND reference = ?",
             (residency["id"], spend_reference),
@@ -1198,33 +1207,37 @@ def add_event(
     bounded_int(duration_minutes, "duration_minutes", minimum=15, maximum=720)
     bounded_int(audience_capacity, "audience_capacity", minimum=0, maximum=100_000)
     starts = parse_datetime(scheduled_at, "scheduled_at")
-    residency = _residency_record(conn, residency_code)
-    if residency["state"] not in ("accepted", "in_residence"):
-        raise StateError(
-            f"residency {residency['code']} is {residency['state']};"
-            " outcome events need an accepted residency",
-            code="residency_not_eventable",
-        )
-    stay_start = parse_date(str(residency["starts_on"]), "starts_on")
-    stay_end = parse_date(str(residency["ends_on"]), "ends_on")
-    if not stay_start <= starts.date() <= stay_end + timedelta(days=14):
-        raise ValidationError(
-            "an outcome event must fall inside the stay or the" " fortnight after it",
-            code="event_outside_stay",
-        )
-    space_id: int | None = int(residency["space_id"]) if residency["space_id"] is not None else None
-    if space_code is not None:
-        space = _space_record(conn, space_code)
-        if int(space["venue_id"]) != int(residency["venue_id"]):
-            raise ConflictError(
-                f"space {space['code']} is at {space['venue_code']}, not the"
-                f" programme venue {residency['venue_code']}",
-                code="space_wrong_venue",
-            )
-        if space["status"] != "active":
-            raise StateError(f"space {space['code']} is {space['status']}", code="space_not_active")
-        space_id = int(space["id"])
     with mutate(conn):
+        residency = _residency_record(conn, residency_code)
+        if residency["state"] not in ("accepted", "in_residence"):
+            raise StateError(
+                f"residency {residency['code']} is {residency['state']};"
+                " outcome events need an accepted residency",
+                code="residency_not_eventable",
+            )
+        stay_start = parse_date(str(residency["starts_on"]), "starts_on")
+        stay_end = parse_date(str(residency["ends_on"]), "ends_on")
+        if not stay_start <= starts.date() <= stay_end + timedelta(days=14):
+            raise ValidationError(
+                "an outcome event must fall inside the stay or the" " fortnight after it",
+                code="event_outside_stay",
+            )
+        space_id: int | None = (
+            int(residency["space_id"]) if residency["space_id"] is not None else None
+        )
+        if space_code is not None:
+            space = _space_record(conn, space_code)
+            if int(space["venue_id"]) != int(residency["venue_id"]):
+                raise ConflictError(
+                    f"space {space['code']} is at {space['venue_code']}, not the"
+                    f" programme venue {residency['venue_code']}",
+                    code="space_wrong_venue",
+                )
+            if space["status"] != "active":
+                raise StateError(
+                    f"space {space['code']} is {space['status']}", code="space_not_active"
+                )
+            space_id = int(space["id"])
         if conn.execute("SELECT id FROM residency_events WHERE code = ?", (event_code,)).fetchone():
             raise ConflictError(f"event {event_code} already exists", code="event_exists")
         _check_event_conflicts(
@@ -1297,19 +1310,19 @@ def complete_event(
     """Complete an outcome event with audience and outcome note."""
     actor = require_actor(actor)
     bounded_int(audience_count, "audience_count", minimum=0, maximum=100_000)
-    event = _event_record(conn, code)
-    if event["status"] != "scheduled":
-        raise StateError(
-            f"event {event['code']} is {event['status']}; only scheduled" " events complete",
-            code="event_not_scheduled",
-        )
-    capacity = int(event["audience_capacity"])
-    if capacity > 0 and audience_count > capacity:
-        raise ConflictError(
-            f"audience {audience_count} exceeds the event capacity {capacity}",
-            code="audience_over_capacity",
-        )
     with mutate(conn):
+        event = _event_record(conn, code)
+        if event["status"] != "scheduled":
+            raise StateError(
+                f"event {event['code']} is {event['status']}; only scheduled" " events complete",
+                code="event_not_scheduled",
+            )
+        capacity = int(event["audience_capacity"])
+        if capacity > 0 and audience_count > capacity:
+            raise ConflictError(
+                f"audience {audience_count} exceeds the event capacity {capacity}",
+                code="audience_over_capacity",
+            )
         conn.execute(
             "UPDATE residency_events SET status = 'completed',"
             " audience_count = ?, outcome = ? WHERE id = ?",
@@ -1329,13 +1342,13 @@ def complete_event(
 def cancel_event(conn: sqlite3.Connection, actor: str, code: str, *, reason: str) -> dict[str, Any]:
     """Cancel a scheduled outcome event, freeing its space window."""
     actor = require_actor(actor)
-    event = _event_record(conn, code)
-    if event["status"] != "scheduled":
-        raise StateError(
-            f"event {event['code']} is {event['status']}; only scheduled" " events cancel",
-            code="event_not_scheduled",
-        )
     with mutate(conn):
+        event = _event_record(conn, code)
+        if event["status"] != "scheduled":
+            raise StateError(
+                f"event {event['code']} is {event['status']}; only scheduled" " events cancel",
+                code="event_not_scheduled",
+            )
         conn.execute(
             "UPDATE residency_events SET status = 'cancelled'," " cancel_reason = ? WHERE id = ?",
             (clean_text(reason, "reason", max_length=500), event["id"]),

@@ -180,14 +180,14 @@ def add_assessment(
             "an assessment must be scoped to a production, a venue, or both",
             code="assessment_unscoped",
         )
-    production_id = (
-        int(productions.get_production(conn, production_code)["id"])
-        if production_code is not None
-        else None
-    )
-    venue_id = int(venues.get_venue(conn, venue_code)["id"]) if venue_code is not None else None
-    due = parse_date(review_due_on, "review_due_on").isoformat() if review_due_on else None
     with mutate(conn):
+        production_id = (
+            int(productions.get_production(conn, production_code)["id"])
+            if production_code is not None
+            else None
+        )
+        venue_id = int(venues.get_venue(conn, venue_code)["id"]) if venue_code is not None else None
+        due = parse_date(review_due_on, "review_due_on").isoformat() if review_due_on else None
         clash = conn.execute(
             "SELECT id FROM risk_assessments WHERE code = ?", (assessment_code,)
         ).fetchone()
@@ -278,32 +278,34 @@ def set_assessment_status(
 ) -> dict[str, Any]:
     """Move an assessment through its lifecycle, enforcing the gates."""
     _choice(status, ASSESSMENT_STATUSES, "status")
-    assessment = _assessment_view(conn, assessment_id)
-    current = str(assessment["status"])
-    if status not in ASSESSMENT_TRANSITIONS[current]:
-        raise StateError(
-            f"assessment {assessment['code']} is {current}; it cannot become {status}",
-            code="assessment_state",
-        )
-    decision_note = clean_text(note, "note", max_length=500, allow_empty=True)
-    if status == "rejected" and not decision_note:
-        raise ValidationError("rejecting an assessment requires a note", code="note_required")
-    if status == "approved":
-        blockers = _approval_blockers(conn, assessment_id)
-        if blockers:
-            raise ConflictError("approval blocked: " + "; ".join(blockers), code="approval_blocked")
-    decided_on = parse_date(on, "on").isoformat() if on else date.today().isoformat()
-    if (
-        status == "expired"
-        and assessment["review_due_on"]
-        and decided_on < str(assessment["review_due_on"])
-    ):
-        raise StateError(
-            f"assessment {assessment['code']} is not due for review until"
-            f" {assessment['review_due_on']}; supersede it instead of expiring",
-            code="assessment_not_due",
-        )
     with mutate(conn):
+        assessment = _assessment_view(conn, assessment_id)
+        current = str(assessment["status"])
+        if status not in ASSESSMENT_TRANSITIONS[current]:
+            raise StateError(
+                f"assessment {assessment['code']} is {current}; it cannot become {status}",
+                code="assessment_state",
+            )
+        decision_note = clean_text(note, "note", max_length=500, allow_empty=True)
+        if status == "rejected" and not decision_note:
+            raise ValidationError("rejecting an assessment requires a note", code="note_required")
+        if status == "approved":
+            blockers = _approval_blockers(conn, assessment_id)
+            if blockers:
+                raise ConflictError(
+                    "approval blocked: " + "; ".join(blockers), code="approval_blocked"
+                )
+        decided_on = parse_date(on, "on").isoformat() if on else date.today().isoformat()
+        if (
+            status == "expired"
+            and assessment["review_due_on"]
+            and decided_on < str(assessment["review_due_on"])
+        ):
+            raise StateError(
+                f"assessment {assessment['code']} is not due for review until"
+                f" {assessment['review_due_on']}; supersede it instead of expiring",
+                code="assessment_not_due",
+            )
         if status == "approved":
             conn.execute(
                 "UPDATE risk_assessments SET status = ?, approved_on = ?,"
@@ -389,15 +391,15 @@ def add_hazard(
     _choice(category, HAZARD_CATEGORIES, "category")
     _scores(likelihood, severity)
     _residual_check(likelihood, severity, residual_likelihood, residual_severity)
-    assessment = _assessment_view(conn, assessment_id)
-    if assessment["status"] not in ("draft", "in_review"):
-        raise StateError(
-            f"assessment {assessment['code']} is {assessment['status']};"
-            " hazards can only be added while draft or in review",
-            code="assessment_state",
-        )
-    owner_id = int(people.get_person(conn, owner_code)["id"]) if owner_code else None
     with mutate(conn):
+        assessment = _assessment_view(conn, assessment_id)
+        if assessment["status"] not in ("draft", "in_review"):
+            raise StateError(
+                f"assessment {assessment['code']} is {assessment['status']};"
+                " hazards can only be added while draft or in review",
+                code="assessment_state",
+            )
+        owner_id = int(people.get_person(conn, owner_code)["id"]) if owner_code else None
         cursor = conn.execute(
             "INSERT INTO hazards (assessment_id, category, description, who_at_risk,"
             " likelihood, severity, controls, residual_likelihood,"
@@ -477,27 +479,27 @@ def reassess_hazard(
     controls: str | None = None,
 ) -> dict[str, Any]:
     """Record residual scores (and optionally new controls) for a hazard."""
-    hazard = _hazard_view(conn, hazard_id)
-    if hazard["assessment_status"] not in ("draft", "in_review"):
-        raise StateError(
-            f"assessment {hazard['assessment_code']} is {hazard['assessment_status']};"
-            " residual scores are frozen outside draft/in review",
-            code="assessment_state",
-        )
-    if hazard["status"] == "closed":
-        raise StateError(f"hazard #{hazard_id} is closed", code="hazard_state")
-    _residual_check(
-        int(hazard["likelihood"]),
-        int(hazard["severity"]),
-        residual_likelihood,
-        residual_severity,
-    )
-    new_controls = (
-        clean_text(controls, "controls", max_length=1000, allow_empty=True)
-        if controls is not None
-        else str(hazard["controls"])
-    )
     with mutate(conn):
+        hazard = _hazard_view(conn, hazard_id)
+        if hazard["assessment_status"] not in ("draft", "in_review"):
+            raise StateError(
+                f"assessment {hazard['assessment_code']} is {hazard['assessment_status']};"
+                " residual scores are frozen outside draft/in review",
+                code="assessment_state",
+            )
+        if hazard["status"] == "closed":
+            raise StateError(f"hazard #{hazard_id} is closed", code="hazard_state")
+        _residual_check(
+            int(hazard["likelihood"]),
+            int(hazard["severity"]),
+            residual_likelihood,
+            residual_severity,
+        )
+        new_controls = (
+            clean_text(controls, "controls", max_length=1000, allow_empty=True)
+            if controls is not None
+            else str(hazard["controls"])
+        )
         conn.execute(
             "UPDATE hazards SET residual_likelihood = ?, residual_severity = ?,"
             " controls = ? WHERE id = ?",
@@ -532,46 +534,46 @@ def set_hazard_status(
 ) -> dict[str, Any]:
     """Move a hazard: mitigate, accept (with a note), close or reopen."""
     _choice(status, HAZARD_STATUSES, "status")
-    hazard = _hazard_view(conn, hazard_id)
-    current = str(hazard["status"])
-    if status not in HAZARD_TRANSITIONS[current]:
-        raise StateError(
-            f"hazard #{hazard_id} is {current}; it cannot become {status}",
-            code="hazard_state",
-        )
-    clean_note = clean_text(note, "note", max_length=500, allow_empty=True)
-    if status == "mitigated":
-        if not hazard["residual_assessed"]:
-            raise StateError(
-                f"hazard #{hazard_id} has no residual scores; reassess it"
-                " before calling it mitigated",
-                code="hazard_unassessed",
-            )
-        if not str(hazard["controls"]).strip():
-            raise StateError(
-                f"hazard #{hazard_id} has no controls recorded",
-                code="hazard_no_controls",
-            )
-    if status == "accepted" and not clean_note:
-        raise ValidationError(
-            "accepting a hazard requires a note saying who accepts the risk",
-            code="note_required",
-        )
-    if (
-        status == "closed"
-        and current == "open"
-        and hazard["residual_band"]
-        in (
-            "high",
-            "extreme",
-        )
-    ):
-        raise StateError(
-            f"hazard #{hazard_id} is open with {hazard['residual_band']} residual"
-            " risk; mitigate or accept it before closing",
-            code="hazard_state",
-        )
     with mutate(conn):
+        hazard = _hazard_view(conn, hazard_id)
+        current = str(hazard["status"])
+        if status not in HAZARD_TRANSITIONS[current]:
+            raise StateError(
+                f"hazard #{hazard_id} is {current}; it cannot become {status}",
+                code="hazard_state",
+            )
+        clean_note = clean_text(note, "note", max_length=500, allow_empty=True)
+        if status == "mitigated":
+            if not hazard["residual_assessed"]:
+                raise StateError(
+                    f"hazard #{hazard_id} has no residual scores; reassess it"
+                    " before calling it mitigated",
+                    code="hazard_unassessed",
+                )
+            if not str(hazard["controls"]).strip():
+                raise StateError(
+                    f"hazard #{hazard_id} has no controls recorded",
+                    code="hazard_no_controls",
+                )
+        if status == "accepted" and not clean_note:
+            raise ValidationError(
+                "accepting a hazard requires a note saying who accepts the risk",
+                code="note_required",
+            )
+        if (
+            status == "closed"
+            and current == "open"
+            and hazard["residual_band"]
+            in (
+                "high",
+                "extreme",
+            )
+        ):
+            raise StateError(
+                f"hazard #{hazard_id} is open with {hazard['residual_band']} residual"
+                " risk; mitigate or accept it before closing",
+                code="hazard_state",
+            )
         conn.execute(
             "UPDATE hazards SET status = ?, acceptance_note = ? WHERE id = ?",
             (
@@ -646,15 +648,15 @@ def add_action(
 ) -> dict[str, Any]:
     """Raise a corrective action against a hazard that is not closed."""
     _choice(priority, ACTION_PRIORITIES, "priority")
-    hazard = _hazard_view(conn, hazard_id)
-    if hazard["status"] == "closed":
-        raise StateError(
-            f"hazard #{hazard_id} is closed; reopen it before adding actions",
-            code="hazard_state",
-        )
-    due = parse_date(due_on, "due_on").isoformat()
-    assignee_id = int(people.get_person(conn, assignee_code)["id"]) if assignee_code else None
     with mutate(conn):
+        hazard = _hazard_view(conn, hazard_id)
+        if hazard["status"] == "closed":
+            raise StateError(
+                f"hazard #{hazard_id} is closed; reopen it before adding actions",
+                code="hazard_state",
+            )
+        due = parse_date(due_on, "due_on").isoformat()
+        assignee_id = int(people.get_person(conn, assignee_code)["id"]) if assignee_code else None
         cursor = conn.execute(
             "INSERT INTO corrective_actions (hazard_id, description,"
             " assignee_person_id, priority, due_on) VALUES (?, ?, ?, ?, ?)",
@@ -725,24 +727,31 @@ def _action_transition(
     updates: dict[str, Any],
     detail: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    action = _action_view(conn, action_id)
-    if action["status"] not in allowed_from:
-        raise StateError(
-            f"corrective action #{action_id} is {action['status']};" f" it cannot become {target}",
-            code="action_state",
-        )
-    assignments = (
-        ", "
-        + records.assignments_sql(
-            updates,
-            frozenset(
-                {"completed_by", "completed_on", "completion_note", "verified_by", "verified_on"}
-            ),
-        )
-        if updates
-        else ""
-    )
     with mutate(conn):
+        action = _action_view(conn, action_id)
+        if action["status"] not in allowed_from:
+            raise StateError(
+                f"corrective action #{action_id} is {action['status']};"
+                f" it cannot become {target}",
+                code="action_state",
+            )
+        assignments = (
+            ", "
+            + records.assignments_sql(
+                updates,
+                frozenset(
+                    {
+                        "completed_by",
+                        "completed_on",
+                        "completion_note",
+                        "verified_by",
+                        "verified_on",
+                    }
+                ),
+            )
+            if updates
+            else ""
+        )
         conn.execute(
             f"UPDATE corrective_actions SET status = ?{assignments} WHERE id = ?",
             (target, *updates.values(), action_id),
@@ -900,9 +909,9 @@ def add_inspection(
             "a failed inspection requires a note saying what failed",
             code="note_required",
         )
-    venue = venues.get_venue(conn, venue_code)
-    stage_id = int(venues.get_stage(conn, venue_code, stage_code)["id"]) if stage_code else None
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
+        stage_id = int(venues.get_stage(conn, venue_code, stage_code)["id"]) if stage_code else None
         cursor = conn.execute(
             "INSERT INTO safety_inspections (venue_id, stage_id, kind,"
             " performed_on, next_due_on, result, inspector_name, note)"

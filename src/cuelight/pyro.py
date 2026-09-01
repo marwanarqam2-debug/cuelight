@@ -285,20 +285,20 @@ def set_technician_status(
     """Suspend, reinstate or mark a pyrotechnician as left."""
     actor = require_actor(actor)
     choice(status, TECHNICIAN_STATUSES, "status")
-    technician = _technician_record(conn, code)
-    if technician["status"] == "left" and status != "left":
-        raise StateError(
-            f"{technician['code']} has left; register them afresh to return",
-            code="technician_left",
-        )
-    if status == technician["status"]:
-        raise StateError(f"{technician['code']} is already {status}", code="no_transition")
-    clean_reason = clean_text(reason, "reason", max_length=500, allow_empty=True)
-    if status in ("suspended", "left") and not clean_reason:
-        raise ValidationError(
-            f"marking a pyrotechnician {status} needs a reason", code="reason_required"
-        )
     with mutate(conn):
+        technician = _technician_record(conn, code)
+        if technician["status"] == "left" and status != "left":
+            raise StateError(
+                f"{technician['code']} has left; register them afresh to return",
+                code="technician_left",
+            )
+        if status == technician["status"]:
+            raise StateError(f"{technician['code']} is already {status}", code="no_transition")
+        clean_reason = clean_text(reason, "reason", max_length=500, allow_empty=True)
+        if status in ("suspended", "left") and not clean_reason:
+            raise ValidationError(
+                f"marking a pyrotechnician {status} needs a reason", code="reason_required"
+            )
         conn.execute(
             "UPDATE pyrotechnicians SET status = ?, status_reason = ? WHERE id = ?",
             (status, clean_reason if status != "active" else "", technician["id"]),
@@ -328,18 +328,20 @@ def renew_licence(
     expires = parse_date(licence_expires_on, "licence_expires_on")
     if licence_kind is not None:
         choice(licence_kind, LICENCE_KINDS, "licence_kind")
-    technician = _technician_record(conn, code)
-    if technician["status"] == "left":
-        raise StateError(f"{technician['code']} has left", code="technician_left")
-    if expires <= parse_date(str(technician["licence_expires_on"]), "licence_expires_on"):
-        raise ValidationError("a renewal must extend the licence expiry", code="bad_renewal_date")
-    number = (
-        clean_text(licence_number, "licence_number", max_length=64)
-        if licence_number is not None
-        else str(technician["licence_number"])
-    )
-    kind = licence_kind or str(technician["licence_kind"])
     with mutate(conn):
+        technician = _technician_record(conn, code)
+        if technician["status"] == "left":
+            raise StateError(f"{technician['code']} has left", code="technician_left")
+        if expires <= parse_date(str(technician["licence_expires_on"]), "licence_expires_on"):
+            raise ValidationError(
+                "a renewal must extend the licence expiry", code="bad_renewal_date"
+            )
+        number = (
+            clean_text(licence_number, "licence_number", max_length=64)
+            if licence_number is not None
+            else str(technician["licence_number"])
+        )
+        kind = licence_kind or str(technician["licence_kind"])
         clash = conn.execute(
             "SELECT code FROM pyrotechnicians WHERE licence_number = ? AND id != ?",
             (number, technician["id"]),
@@ -469,10 +471,10 @@ def set_effect_status(
     """Retire an effect type, or return it to the catalogue."""
     actor = require_actor(actor)
     choice(status, EFFECT_STATUSES, "status")
-    effect = _effect_record(conn, code)
-    if status == effect["status"]:
-        raise StateError(f"effect {effect['code']} is already {status}", code="no_transition")
     with mutate(conn):
+        effect = _effect_record(conn, code)
+        if status == effect["status"]:
+            raise StateError(f"effect {effect['code']} is already {status}", code="no_transition")
         if status == "retired":
             planned = conn.execute(
                 "SELECT COUNT(*) AS n FROM pyro_firing_cues c"
@@ -519,8 +521,8 @@ def add_magazine(
     for hazard, capacity in capacities.items():
         choice(hazard, HAZARD_CLASSES, "hazard_class")
         bounded_int(capacity, f"{hazard} capacity", minimum=1, maximum=1_000_000)
-    venue = venues.get_venue(conn, venue_code)
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
         if conn.execute(
             "SELECT id FROM pyro_magazines WHERE code = ?", (magazine_code,)
         ).fetchone():
@@ -627,14 +629,14 @@ def set_magazine_capacity(
     actor = require_actor(actor)
     choice(hazard_class, HAZARD_CLASSES, "hazard_class")
     bounded_int(capacity_units, "capacity_units", minimum=1, maximum=1_000_000)
-    magazine = _magazine_record(conn, code)
-    held = _magazine_load(conn, int(magazine["id"])).get(hazard_class, {}).get("held", 0)
-    if capacity_units < held:
-        raise ConflictError(
-            f"magazine {magazine['code']} already holds {held} {hazard_class} unit(s)",
-            code="capacity_below_held",
-        )
     with mutate(conn):
+        magazine = _magazine_record(conn, code)
+        held = _magazine_load(conn, int(magazine["id"])).get(hazard_class, {}).get("held", 0)
+        if capacity_units < held:
+            raise ConflictError(
+                f"magazine {magazine['code']} already holds {held} {hazard_class} unit(s)",
+                code="capacity_below_held",
+            )
         conn.execute(
             "INSERT INTO pyro_magazine_capacities"
             " (magazine_id, hazard_class, capacity_units) VALUES (?, ?, ?)"
@@ -656,16 +658,18 @@ def set_magazine_capacity(
 def close_magazine(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Close an empty magazine; stock must leave first."""
     actor = require_actor(actor)
-    magazine = _magazine_record(conn, code)
-    if magazine["status"] == "closed":
-        raise StateError(f"magazine {magazine['code']} is closed", code="bad_magazine_transition")
-    held = sum(bucket["held"] for bucket in _magazine_load(conn, int(magazine["id"])).values())
-    if held > 0:
-        raise StateError(
-            f"magazine {magazine['code']} still holds {held} unit(s)",
-            code="magazine_not_empty",
-        )
     with mutate(conn):
+        magazine = _magazine_record(conn, code)
+        if magazine["status"] == "closed":
+            raise StateError(
+                f"magazine {magazine['code']} is closed", code="bad_magazine_transition"
+            )
+        held = sum(bucket["held"] for bucket in _magazine_load(conn, int(magazine["id"])).values())
+        if held > 0:
+            raise StateError(
+                f"magazine {magazine['code']} still holds {held} unit(s)",
+                code="magazine_not_empty",
+            )
         conn.execute("UPDATE pyro_magazines SET status = 'closed' WHERE id = ?", (magazine["id"],))
         audit.record(
             conn,
@@ -702,18 +706,20 @@ def receive_lot(
     expires = parse_date(expires_on, "expires_on")
     if expires <= received:
         raise ValidationError("a lot must expire after it is received", code="bad_lot_dates")
-    magazine = _magazine_record(conn, magazine_code)
-    if magazine["status"] != "active":
-        raise StateError(f"magazine {magazine['code']} is closed", code="bad_magazine_transition")
-    effect = _effect_record(conn, effect_code)
-    if effect["status"] != "active":
-        raise StateError(f"effect {effect['code']} is retired", code="effect_retired")
-    cost = (
-        int(effect["unit_cost_cents"])
-        if unit_cost_cents is None
-        else bounded_cents(unit_cost_cents, "unit_cost_cents")
-    )
     with mutate(conn):
+        magazine = _magazine_record(conn, magazine_code)
+        if magazine["status"] != "active":
+            raise StateError(
+                f"magazine {magazine['code']} is closed", code="bad_magazine_transition"
+            )
+        effect = _effect_record(conn, effect_code)
+        if effect["status"] != "active":
+            raise StateError(f"effect {effect['code']} is retired", code="effect_retired")
+        cost = (
+            int(effect["unit_cost_cents"])
+            if unit_cost_cents is None
+            else bounded_cents(unit_cost_cents, "unit_cost_cents")
+        )
         if conn.execute("SELECT id FROM pyro_stock_lots WHERE code = ?", (lot_code,)).fetchone():
             raise ConflictError(f"stock lot {lot_code} already exists", code="lot_exists")
         bucket = _magazine_load(conn, int(magazine["id"])).get(str(effect["hazard_class"]))
@@ -826,20 +832,20 @@ def quarantine_lot(
     actor = require_actor(actor)
     day = parse_date(on, "on")
     clean_reason = clean_text(reason, "reason", max_length=500)
-    lot = _lot_record(conn, code)
-    if lot["status"] != "active" or int(lot["quantity_on_hand"]) == 0:
-        raise StateError(
-            f"lot {lot['code']} is {lot['status']} with"
-            f" {lot['quantity_on_hand']} on hand; nothing to quarantine",
-            code="bad_lot_transition",
-        )
-    if _reserved(conn, int(lot["id"])) > 0:
-        raise StateError(
-            f"lot {lot['code']} is promised to a live firing plan",
-            code="lot_reserved",
-        )
-    moved = int(lot["quantity_on_hand"])
     with mutate(conn):
+        lot = _lot_record(conn, code)
+        if lot["status"] != "active" or int(lot["quantity_on_hand"]) == 0:
+            raise StateError(
+                f"lot {lot['code']} is {lot['status']} with"
+                f" {lot['quantity_on_hand']} on hand; nothing to quarantine",
+                code="bad_lot_transition",
+            )
+        if _reserved(conn, int(lot["id"])) > 0:
+            raise StateError(
+                f"lot {lot['code']} is promised to a live firing plan",
+                code="lot_reserved",
+            )
+        moved = int(lot["quantity_on_hand"])
         conn.execute(
             "UPDATE pyro_stock_lots SET quantity_on_hand = 0,"
             " quantity_quarantined = quantity_quarantined + ?,"
@@ -867,18 +873,18 @@ def release_lot(
     actor = require_actor(actor)
     day = parse_date(on, "on")
     clean_note = clean_text(note, "note", max_length=500)
-    lot = _lot_record(conn, code)
-    if lot["status"] != "quarantined":
-        raise StateError(
-            f"lot {lot['code']} is {lot['status']}, not quarantined", code="bad_lot_transition"
-        )
-    if parse_date(str(lot["expires_on"]), "expires_on") < day:
-        raise ConflictError(
-            f"lot {lot['code']} expired {lot['expires_on']}; dispose of it instead",
-            code="lot_expired",
-        )
-    moved = int(lot["quantity_quarantined"])
     with mutate(conn):
+        lot = _lot_record(conn, code)
+        if lot["status"] != "quarantined":
+            raise StateError(
+                f"lot {lot['code']} is {lot['status']}, not quarantined", code="bad_lot_transition"
+            )
+        if parse_date(str(lot["expires_on"]), "expires_on") < day:
+            raise ConflictError(
+                f"lot {lot['code']} expired {lot['expires_on']}; dispose of it instead",
+                code="lot_expired",
+            )
+        moved = int(lot["quantity_quarantined"])
         conn.execute(
             "UPDATE pyro_stock_lots SET quantity_on_hand = quantity_on_hand + ?,"
             " quantity_quarantined = 0, status = 'active',"
@@ -910,35 +916,35 @@ def dispose_lot(
     actor = require_actor(actor)
     day = parse_date(on, "on")
     clean_reason = clean_text(reason, "reason", max_length=500)
-    lot = _lot_record(conn, code)
-    expired = parse_date(str(lot["expires_on"]), "expires_on") < day
-    pool = int(lot["quantity_quarantined"])
-    if expired:
-        pool += int(lot["quantity_on_hand"])
-    if pool == 0:
-        raise StateError(
-            f"lot {lot['code']} has nothing quarantined"
-            + ("" if expired else " and is not expired"),
-            code="nothing_to_dispose",
-        )
-    amount = (
-        pool
-        if quantity is None
-        else bounded_int(quantity, "quantity", minimum=1, maximum=1_000_000)
-    )
-    if amount > pool:
-        raise ConflictError(
-            f"lot {lot['code']} has {pool} disposable unit(s), not {amount}",
-            code="dispose_too_many",
-        )
-    if _reserved(conn, int(lot["id"])) > 0 and expired and quantity is None:
-        raise StateError(
-            f"lot {lot['code']} is promised to a live firing plan",
-            code="lot_reserved",
-        )
-    from_quarantine = min(amount, int(lot["quantity_quarantined"]))
-    from_hand = amount - from_quarantine
     with mutate(conn):
+        lot = _lot_record(conn, code)
+        expired = parse_date(str(lot["expires_on"]), "expires_on") < day
+        pool = int(lot["quantity_quarantined"])
+        if expired:
+            pool += int(lot["quantity_on_hand"])
+        if pool == 0:
+            raise StateError(
+                f"lot {lot['code']} has nothing quarantined"
+                + ("" if expired else " and is not expired"),
+                code="nothing_to_dispose",
+            )
+        amount = (
+            pool
+            if quantity is None
+            else bounded_int(quantity, "quantity", minimum=1, maximum=1_000_000)
+        )
+        if amount > pool:
+            raise ConflictError(
+                f"lot {lot['code']} has {pool} disposable unit(s), not {amount}",
+                code="dispose_too_many",
+            )
+        if _reserved(conn, int(lot["id"])) > 0 and expired and quantity is None:
+            raise StateError(
+                f"lot {lot['code']} is promised to a live firing plan",
+                code="lot_reserved",
+            )
+        from_quarantine = min(amount, int(lot["quantity_quarantined"]))
+        from_hand = amount - from_quarantine
         conn.execute(
             "UPDATE pyro_stock_lots SET quantity_quarantined ="
             " quantity_quarantined - ?, quantity_on_hand = quantity_on_hand - ?"
@@ -1003,18 +1009,18 @@ def create_plan(
     """Draft a firing plan for one performance under one pyrotechnician."""
     actor = require_actor(actor)
     plan_code = clean_code(code, "firing plan code")
-    performance = _performance(conn, performance_id)
-    if performance["status"] == "cancelled":
-        raise StateError("performance is cancelled", code="performance_cancelled")
-    technician = _technician_record(conn, technician_code)
-    night = parse_datetime(str(performance["starts_at"]), "starts_at").date()
-    _check_technician_for(
-        str(technician["status"]),
-        str(technician["licence_expires_on"]),
-        str(technician["code"]),
-        night,
-    )
     with mutate(conn):
+        performance = _performance(conn, performance_id)
+        if performance["status"] == "cancelled":
+            raise StateError("performance is cancelled", code="performance_cancelled")
+        technician = _technician_record(conn, technician_code)
+        night = parse_datetime(str(performance["starts_at"]), "starts_at").date()
+        _check_technician_for(
+            str(technician["status"]),
+            str(technician["licence_expires_on"]),
+            str(technician["code"]),
+            night,
+        )
         if conn.execute("SELECT id FROM pyro_firing_plans WHERE code = ?", (plan_code,)).fetchone():
             raise ConflictError(f"firing plan {plan_code} already exists", code="plan_exists")
         live = conn.execute(
@@ -1175,23 +1181,23 @@ def add_cue(
     label = clean_text(cue_label, "cue_label", max_length=32)
     bounded_int(quantity, "quantity", minimum=1, maximum=100_000)
     bounded_int(distance_cm, "distance_cm", minimum=1, maximum=100_000)
-    plan = _plan_record(conn, plan_code)
-    if plan["status"] != "draft":
-        raise StateError(
-            f"plan {plan['code']} is {plan['status']} and takes no new cues",
-            code="bad_plan_transition",
-        )
-    effect = _effect_record(conn, effect_code)
-    if effect["status"] != "active":
-        raise StateError(f"effect {effect['code']} is retired", code="effect_retired")
-    lot = _lot_record(conn, lot_code)
-    own = sum(
-        int(cue["quantity"])
-        for cue in _plan_cues(conn, int(plan["id"]))
-        if int(cue["lot_id"]) == int(lot["id"])
-    )
-    _validate_cue(conn, plan, effect, lot, quantity, distance_cm, own_plan_reserved=own)
     with mutate(conn):
+        plan = _plan_record(conn, plan_code)
+        if plan["status"] != "draft":
+            raise StateError(
+                f"plan {plan['code']} is {plan['status']} and takes no new cues",
+                code="bad_plan_transition",
+            )
+        effect = _effect_record(conn, effect_code)
+        if effect["status"] != "active":
+            raise StateError(f"effect {effect['code']} is retired", code="effect_retired")
+        lot = _lot_record(conn, lot_code)
+        own = sum(
+            int(cue["quantity"])
+            for cue in _plan_cues(conn, int(plan["id"]))
+            if int(cue["lot_id"]) == int(lot["id"])
+        )
+        _validate_cue(conn, plan, effect, lot, quantity, distance_cm, own_plan_reserved=own)
         clash = conn.execute(
             "SELECT id FROM pyro_firing_cues WHERE plan_id = ? AND cue_label = ?",
             (plan["id"], label),
@@ -1235,13 +1241,13 @@ def remove_cue(
 ) -> dict[str, Any]:
     """Remove one cue from a draft plan, freeing its reservation."""
     actor = require_actor(actor)
-    plan = _plan_record(conn, plan_code)
-    if plan["status"] != "draft":
-        raise StateError(
-            f"plan {plan['code']} is {plan['status']}; cues are locked",
-            code="bad_plan_transition",
-        )
     with mutate(conn):
+        plan = _plan_record(conn, plan_code)
+        if plan["status"] != "draft":
+            raise StateError(
+                f"plan {plan['code']} is {plan['status']}; cues are locked",
+                code="bad_plan_transition",
+            )
         cursor = conn.execute(
             "DELETE FROM pyro_firing_cues WHERE plan_id = ? AND cue_label = ?",
             (plan["id"], clean_text(cue_label, "cue_label", max_length=32)),
@@ -1267,44 +1273,44 @@ def approve_plan(conn: sqlite3.Connection, actor: str, code: str, *, on: str) ->
     """
     actor = require_actor(actor)
     approved = parse_date(on, "on")
-    plan = _plan_record(conn, code)
-    if plan["status"] != "draft":
-        raise StateError(f"plan {plan['code']} is {plan['status']}", code="bad_plan_transition")
-    if actor.casefold() == str(plan["created_by"]).casefold():
-        raise ConflictError(
-            f"{plan['created_by']} drafted plan {plan['code']} and cannot approve it",
-            code="approver_is_creator",
-        )
-    night = parse_datetime(str(plan["performance_starts_at"]), "starts_at").date()
-    if approved > night:
-        raise ValidationError(
-            "a plan is approved by the performance date", code="bad_approval_date"
-        )
-    _check_technician_for(
-        str(plan["technician_status"]),
-        str(plan["licence_expires_on"]),
-        str(plan["technician_code"]),
-        night,
-    )
-    cues = _plan_cues(conn, int(plan["id"]))
-    if not cues:
-        raise StateError(f"plan {plan['code']} has no cues to approve", code="plan_empty")
-    per_lot: dict[int, int] = {}
-    for cue in cues:
-        effect = _effect_record(conn, str(cue["effect_code"]))
-        lot = _lot_record(conn, str(cue["lot_code"]))
-        own = per_lot.get(int(lot["id"]), 0)
-        _validate_cue(
-            conn,
-            plan,
-            effect,
-            lot,
-            int(cue["quantity"]),
-            int(cue["distance_cm"]),
-            own_plan_reserved=own,
-        )
-        per_lot[int(lot["id"])] = own + int(cue["quantity"])
     with mutate(conn):
+        plan = _plan_record(conn, code)
+        if plan["status"] != "draft":
+            raise StateError(f"plan {plan['code']} is {plan['status']}", code="bad_plan_transition")
+        if actor.casefold() == str(plan["created_by"]).casefold():
+            raise ConflictError(
+                f"{plan['created_by']} drafted plan {plan['code']} and cannot approve it",
+                code="approver_is_creator",
+            )
+        night = parse_datetime(str(plan["performance_starts_at"]), "starts_at").date()
+        if approved > night:
+            raise ValidationError(
+                "a plan is approved by the performance date", code="bad_approval_date"
+            )
+        _check_technician_for(
+            str(plan["technician_status"]),
+            str(plan["licence_expires_on"]),
+            str(plan["technician_code"]),
+            night,
+        )
+        cues = _plan_cues(conn, int(plan["id"]))
+        if not cues:
+            raise StateError(f"plan {plan['code']} has no cues to approve", code="plan_empty")
+        per_lot: dict[int, int] = {}
+        for cue in cues:
+            effect = _effect_record(conn, str(cue["effect_code"]))
+            lot = _lot_record(conn, str(cue["lot_code"]))
+            own = per_lot.get(int(lot["id"]), 0)
+            _validate_cue(
+                conn,
+                plan,
+                effect,
+                lot,
+                int(cue["quantity"]),
+                int(cue["distance_cm"]),
+                own_plan_reserved=own,
+            )
+            per_lot[int(lot["id"])] = own + int(cue["quantity"])
         conn.execute(
             "UPDATE pyro_firing_plans SET status = 'approved', approved_by = ?,"
             " approved_on = ? WHERE id = ?",
@@ -1325,10 +1331,10 @@ def cancel_plan(conn: sqlite3.Connection, actor: str, code: str, *, reason: str)
     """Cancel a draft or approved plan, freeing its reservations."""
     actor = require_actor(actor)
     clean_reason = clean_text(reason, "reason", max_length=500)
-    plan = _plan_record(conn, code)
-    if plan["status"] not in ("draft", "approved"):
-        raise StateError(f"plan {plan['code']} is {plan['status']}", code="bad_plan_transition")
     with mutate(conn):
+        plan = _plan_record(conn, code)
+        if plan["status"] not in ("draft", "approved"):
+            raise StateError(f"plan {plan['code']} is {plan['status']}", code="bad_plan_transition")
         conn.execute(
             "UPDATE pyro_firing_plans SET status = 'cancelled'," " cancel_reason = ? WHERE id = ?",
             (clean_reason, plan["id"]),
@@ -1361,59 +1367,59 @@ def fire_plan(
     """
     actor = require_actor(actor)
     moment = parse_datetime(at, "at")
-    plan = _plan_record(conn, code)
-    if plan["status"] != "approved":
-        raise StateError(
-            f"plan {plan['code']} is {plan['status']}; only an approved plan fires",
-            code="bad_plan_transition",
-        )
-    night = parse_datetime(str(plan["performance_starts_at"]), "starts_at")
-    if moment.date() != night.date():
-        raise ValidationError(
-            f"plan {plan['code']} fires on the performance date" f" {night.date().isoformat()}",
-            code="bad_firing_date",
-        )
-    _check_technician_for(
-        str(plan["technician_status"]),
-        str(plan["licence_expires_on"]),
-        str(plan["technician_code"]),
-        night.date(),
-    )
-    cues = _plan_cues(conn, int(plan["id"]))
-    given = actuals or {}
-    unknown = sorted(set(given) - {str(cue["cue_label"]) for cue in cues})
-    if unknown:
-        raise ValidationError(
-            f"plan {plan['code']} has no cue(s): {', '.join(unknown)}",
-            code="cue_not_found",
-        )
-    outcomes: list[tuple[dict[str, Any], int, int, str]] = []
-    per_lot_spent: dict[int, int] = {}
-    per_lot_misfire: dict[int, int] = {}
-    for cue in cues:
-        planned = int(cue["quantity"])
-        fired, misfired = given.get(str(cue["cue_label"]), (planned, 0))
-        bounded_int(fired, "fired_quantity", minimum=0, maximum=100_000)
-        bounded_int(misfired, "misfire_quantity", minimum=0, maximum=100_000)
-        if fired + misfired > planned:
-            raise ValidationError(
-                f"cue {cue['cue_label']} planned {planned} unit(s);"
-                f" {fired} fired + {misfired} misfired exceeds it",
-                code="actuals_exceed_plan",
-            )
-        if misfired and fired:
-            status = "partial"
-        elif misfired:
-            status = "misfired"
-        elif fired:
-            status = "fired"
-        else:
-            status = "skipped"
-        outcomes.append((cue, fired, misfired, status))
-        lot_id = int(cue["lot_id"])
-        per_lot_spent[lot_id] = per_lot_spent.get(lot_id, 0) + fired + misfired
-        per_lot_misfire[lot_id] = per_lot_misfire.get(lot_id, 0) + misfired
     with mutate(conn):
+        plan = _plan_record(conn, code)
+        if plan["status"] != "approved":
+            raise StateError(
+                f"plan {plan['code']} is {plan['status']}; only an approved plan fires",
+                code="bad_plan_transition",
+            )
+        night = parse_datetime(str(plan["performance_starts_at"]), "starts_at")
+        if moment.date() != night.date():
+            raise ValidationError(
+                f"plan {plan['code']} fires on the performance date" f" {night.date().isoformat()}",
+                code="bad_firing_date",
+            )
+        _check_technician_for(
+            str(plan["technician_status"]),
+            str(plan["licence_expires_on"]),
+            str(plan["technician_code"]),
+            night.date(),
+        )
+        cues = _plan_cues(conn, int(plan["id"]))
+        given = actuals or {}
+        unknown = sorted(set(given) - {str(cue["cue_label"]) for cue in cues})
+        if unknown:
+            raise ValidationError(
+                f"plan {plan['code']} has no cue(s): {', '.join(unknown)}",
+                code="cue_not_found",
+            )
+        outcomes: list[tuple[dict[str, Any], int, int, str]] = []
+        per_lot_spent: dict[int, int] = {}
+        per_lot_misfire: dict[int, int] = {}
+        for cue in cues:
+            planned = int(cue["quantity"])
+            fired, misfired = given.get(str(cue["cue_label"]), (planned, 0))
+            bounded_int(fired, "fired_quantity", minimum=0, maximum=100_000)
+            bounded_int(misfired, "misfire_quantity", minimum=0, maximum=100_000)
+            if fired + misfired > planned:
+                raise ValidationError(
+                    f"cue {cue['cue_label']} planned {planned} unit(s);"
+                    f" {fired} fired + {misfired} misfired exceeds it",
+                    code="actuals_exceed_plan",
+                )
+            if misfired and fired:
+                status = "partial"
+            elif misfired:
+                status = "misfired"
+            elif fired:
+                status = "fired"
+            else:
+                status = "skipped"
+            outcomes.append((cue, fired, misfired, status))
+            lot_id = int(cue["lot_id"])
+            per_lot_spent[lot_id] = per_lot_spent.get(lot_id, 0) + fired + misfired
+            per_lot_misfire[lot_id] = per_lot_misfire.get(lot_id, 0) + misfired
         for lot_id, spent in per_lot_spent.items():
             row = conn.execute(
                 "SELECT code, quantity_on_hand FROM pyro_stock_lots WHERE id = ?",

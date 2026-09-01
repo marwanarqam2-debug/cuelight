@@ -269,11 +269,11 @@ def add_licence(
             "a licence needs a royalty rate or a per-performance minimum",
             code="licence_no_terms",
         )
-    production = productions.get_production(conn, production_code)
-    licensor = get_licensor(conn, licensor_code)
-    if licensor["status"] != "active":
-        raise StateError(f"licensor {licensor['code']} is inactive", code="licensor_inactive")
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        licensor = get_licensor(conn, licensor_code)
+        if licensor["status"] != "active":
+            raise StateError(f"licensor {licensor['code']} is inactive", code="licensor_inactive")
         cursor = conn.execute(
             "INSERT INTO licences (production_id, licensor_id, kind, territory,"
             " starts_on, ends_on, royalty_bp, minimum_per_performance_cents,"
@@ -321,15 +321,16 @@ def set_licence_status(
     issued-but-unpaid statements is refused: the money is still owed.
     """
     _choice(status, LICENCE_STATUSES, "status")
-    licence = _licence_view(conn, licence_id)
-    current = str(licence["status"])
-    if status not in LICENCE_TRANSITIONS[current]:
-        allowed = ", ".join(LICENCE_TRANSITIONS[current]) or "none (terminal)"
-        raise StateError(
-            f"licence {licence_id} cannot move from {current} to {status}" f" (allowed: {allowed})",
-            code="licence_transition",
-        )
     with mutate(conn):
+        licence = _licence_view(conn, licence_id)
+        current = str(licence["status"])
+        if status not in LICENCE_TRANSITIONS[current]:
+            allowed = ", ".join(LICENCE_TRANSITIONS[current]) or "none (terminal)"
+            raise StateError(
+                f"licence {licence_id} cannot move from {current} to {status}"
+                f" (allowed: {allowed})",
+                code="licence_transition",
+            )
         if status == "active" and int(licence["exclusive"]):
             _check_exclusive_overlap(
                 conn,
@@ -461,14 +462,14 @@ def generate_statement(
     end = parse_date(period_end, "period_end")
     if end < start:
         raise ValidationError("period_end must not precede period_start", code="bad_date_range")
-    licence = _licence_view(conn, licence_id)
-    if licence["status"] not in ("active", "expired"):
-        raise StateError(
-            f"licence {licence_id} is {licence['status']};"
-            " statements need an active or expired licence",
-            code="licence_not_active",
-        )
     with mutate(conn):
+        licence = _licence_view(conn, licence_id)
+        if licence["status"] not in ("active", "expired"):
+            raise StateError(
+                f"licence {licence_id} is {licence['status']};"
+                " statements need an active or expired licence",
+                code="licence_not_active",
+            )
         clash = conn.execute(
             "SELECT id, period_start, period_end FROM royalty_statements"
             " WHERE licence_id = ? AND status != 'void'",
@@ -562,14 +563,14 @@ def issue_statement(
     """Issue a draft statement, fixing its due date."""
     issued = parse_date(issued_on, "issued_on")
     bounded_int(due_days, "due_days", minimum=0, maximum=365)
-    statement = _statement_view(conn, statement_id)
-    if statement["status"] != "draft":
-        raise StateError(
-            f"statement {statement_id} is {statement['status']}, not draft",
-            code="statement_state",
-        )
-    due = issued + timedelta(days=due_days)
     with mutate(conn):
+        statement = _statement_view(conn, statement_id)
+        if statement["status"] != "draft":
+            raise StateError(
+                f"statement {statement_id} is {statement['status']}, not draft",
+                code="statement_state",
+            )
+        due = issued + timedelta(days=due_days)
         conn.execute(
             "UPDATE royalty_statements SET status = 'issued', issued_on = ?,"
             " due_on = ? WHERE id = ?",
@@ -593,18 +594,18 @@ def void_statement(conn: sqlite3.Connection, actor: str, statement_id: int) -> d
     period for a corrected statement. A statement with payments, or a
     paid one, cannot be voided.
     """
-    statement = _statement_view(conn, statement_id)
-    if statement["status"] in ("paid", "void"):
-        raise StateError(
-            f"statement {statement_id} is {statement['status']} and cannot be voided",
-            code="statement_state",
-        )
-    if int(statement["paid_cents"]) > 0:
-        raise StateError(
-            f"statement {statement_id} has payments and cannot be voided",
-            code="statement_has_payments",
-        )
     with mutate(conn):
+        statement = _statement_view(conn, statement_id)
+        if statement["status"] in ("paid", "void"):
+            raise StateError(
+                f"statement {statement_id} is {statement['status']} and cannot be voided",
+                code="statement_state",
+            )
+        if int(statement["paid_cents"]) > 0:
+            raise StateError(
+                f"statement {statement_id} has payments and cannot be voided",
+                code="statement_has_payments",
+            )
         conn.execute("UPDATE royalty_statements SET status = 'void' WHERE id = ?", (statement_id,))
         audit.record(
             conn,
@@ -631,19 +632,20 @@ def record_payment(
     _choice(method, PAYMENT_METHODS, "method")
     bounded_int(amount_cents, "amount", minimum=1, maximum=1_000_000_000)
     paid_date: date = parse_date(paid_on, "paid_on")
-    statement = _statement_view(conn, statement_id)
-    if statement["status"] != "issued":
-        raise StateError(
-            f"statement {statement_id} is {statement['status']};"
-            " only issued statements take payments",
-            code="statement_state",
-        )
-    if amount_cents > int(statement["balance_cents"]):
-        raise ConflictError(
-            f"payment exceeds the outstanding balance of" f" {statement['balance_cents']} cents",
-            code="royalty_overpayment",
-        )
     with mutate(conn):
+        statement = _statement_view(conn, statement_id)
+        if statement["status"] != "issued":
+            raise StateError(
+                f"statement {statement_id} is {statement['status']};"
+                " only issued statements take payments",
+                code="statement_state",
+            )
+        if amount_cents > int(statement["balance_cents"]):
+            raise ConflictError(
+                f"payment exceeds the outstanding balance of"
+                f" {statement['balance_cents']} cents",
+                code="royalty_overpayment",
+            )
         cursor = conn.execute(
             "INSERT INTO royalty_payments (statement_id, amount_cents, paid_on,"
             " method, reference) VALUES (?, ?, ?, ?, ?)",

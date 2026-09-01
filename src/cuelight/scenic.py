@@ -166,17 +166,17 @@ def add_workshop(
     bench_capacity: int,
 ) -> dict[str, Any]:
     """Register a workshop with its concurrent-build capacity."""
-    venue = venues.get_venue(conn, venue_code)
-    code = clean_code(code, "workshop code")
-    kind = _choice(kind, WORKSHOP_KINDS, "kind")
-    bench_capacity = bounded_int(bench_capacity, "bench_capacity", minimum=1, maximum=100)
-    if conn.execute(
-        "SELECT 1 FROM scenic_workshops WHERE venue_id = ? AND code = ?", (venue["id"], code)
-    ).fetchone():
-        raise ConflictError(
-            f"workshop {code} already exists at {venue['code']}", code="duplicate_workshop"
-        )
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
+        code = clean_code(code, "workshop code")
+        kind = _choice(kind, WORKSHOP_KINDS, "kind")
+        bench_capacity = bounded_int(bench_capacity, "bench_capacity", minimum=1, maximum=100)
+        if conn.execute(
+            "SELECT 1 FROM scenic_workshops WHERE venue_id = ? AND code = ?", (venue["id"], code)
+        ).fetchone():
+            raise ConflictError(
+                f"workshop {code} already exists at {venue['code']}", code="duplicate_workshop"
+            )
         cursor = conn.execute(
             "INSERT INTO scenic_workshops (venue_id, code, name, kind, bench_capacity)"
             " VALUES (?, ?, ?, ?, ?)",
@@ -194,15 +194,18 @@ def set_workshop_status(
 ) -> dict[str, Any]:
     """Close a workshop only once nothing is on its benches."""
     status = _choice(status, WORKSHOP_STATUSES, "status")
-    workshop = get_workshop(conn, venue_code, workshop_code)
-    if workshop["status"] == status:
-        raise StateError(f"workshop {workshop['code']} is already {status}", code="bad_transition")
-    if status == "closed" and int(workshop["in_shop"]) > 0:
-        raise StateError(
-            f"workshop {workshop['code']} still holds {workshop['in_shop']} element(s) in build",
-            code="workshop_busy",
-        )
     with mutate(conn):
+        workshop = get_workshop(conn, venue_code, workshop_code)
+        if workshop["status"] == status:
+            raise StateError(
+                f"workshop {workshop['code']} is already {status}", code="bad_transition"
+            )
+        if status == "closed" and int(workshop["in_shop"]) > 0:
+            raise StateError(
+                f"workshop {workshop['code']} still holds"
+                f" {workshop['in_shop']} element(s) in build",
+                code="workshop_busy",
+            )
         conn.execute(
             "UPDATE scenic_workshops SET status = ? WHERE id = ?", (status, workshop["id"])
         )
@@ -302,37 +305,38 @@ def add_element(
     notes: str = "",
 ) -> dict[str, Any]:
     """Register a designed set element for a production."""
-    production = productions.get_production(conn, production_code)
-    if production["status"] in productions.FROZEN:
-        raise StateError(
-            f"production {production['code']} is {production['status']}",
-            code="production_frozen",
-        )
-    code = clean_code(code, "element code")
-    kind = _choice(kind, ELEMENT_KINDS, "kind")
-    fire_rating = _choice(fire_rating, FIRE_RATINGS, "fire_rating")
-    estimated_cents = bounded_int(
-        estimated_cents, "estimated_cents", minimum=0, maximum=100_000_000
-    )
-    for field, value in (
-        ("width_mm", width_mm),
-        ("depth_mm", depth_mm),
-        ("height_mm", height_mm),
-    ):
-        bounded_int(value, field, minimum=0, maximum=100_000)
-    weight_grams = bounded_int(weight_grams, "weight_grams", minimum=0, maximum=10_000_000)
-    if kind in FLOWN and weight_grams == 0:
-        raise ValidationError(
-            "a flown piece needs a recorded weight before anyone rigs it", code="weight_required"
-        )
-    if conn.execute(
-        "SELECT 1 FROM scenic_elements WHERE production_id = ? AND code = ?",
-        (production["id"], code),
-    ).fetchone():
-        raise ConflictError(
-            f"element {code} already exists on {production['code']}", code="duplicate_element"
-        )
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        if production["status"] in productions.FROZEN:
+            raise StateError(
+                f"production {production['code']} is {production['status']}",
+                code="production_frozen",
+            )
+        code = clean_code(code, "element code")
+        kind = _choice(kind, ELEMENT_KINDS, "kind")
+        fire_rating = _choice(fire_rating, FIRE_RATINGS, "fire_rating")
+        estimated_cents = bounded_int(
+            estimated_cents, "estimated_cents", minimum=0, maximum=100_000_000
+        )
+        for field, value in (
+            ("width_mm", width_mm),
+            ("depth_mm", depth_mm),
+            ("height_mm", height_mm),
+        ):
+            bounded_int(value, field, minimum=0, maximum=100_000)
+        weight_grams = bounded_int(weight_grams, "weight_grams", minimum=0, maximum=10_000_000)
+        if kind in FLOWN and weight_grams == 0:
+            raise ValidationError(
+                "a flown piece needs a recorded weight before anyone rigs it",
+                code="weight_required",
+            )
+        if conn.execute(
+            "SELECT 1 FROM scenic_elements WHERE production_id = ? AND code = ?",
+            (production["id"], code),
+        ).fetchone():
+            raise ConflictError(
+                f"element {code} already exists on {production['code']}", code="duplicate_element"
+            )
         cursor = conn.execute(
             "INSERT INTO scenic_elements (production_id, code, name, kind,"
             " estimated_cents, width_mm, depth_mm, height_mm, weight_grams,"
@@ -390,17 +394,19 @@ def assign_workshop(
     workshop_code: str,
 ) -> dict[str, Any]:
     """Send an element to a workshop (capacity bites when building)."""
-    element = get_element(conn, production_code, element_code)
-    if element["status"] not in ("designed", "in_build", "painting", "ready"):
-        raise StateError(f"element {element['code']} is {element['status']}", code="element_closed")
-    workshop = get_workshop(conn, venue_code, workshop_code)
-    if workshop["status"] == "closed":
-        raise StateError(f"workshop {workshop['code']} is closed", code="workshop_not_active")
-    if element["status"] in IN_SHOP and element["workshop_id"] != workshop["id"]:
-        probe = dict(element)
-        probe["workshop_id"] = workshop["id"]
-        _check_workshop_capacity(conn, probe)
     with mutate(conn):
+        element = get_element(conn, production_code, element_code)
+        if element["status"] not in ("designed", "in_build", "painting", "ready"):
+            raise StateError(
+                f"element {element['code']} is {element['status']}", code="element_closed"
+            )
+        workshop = get_workshop(conn, venue_code, workshop_code)
+        if workshop["status"] == "closed":
+            raise StateError(f"workshop {workshop['code']} is closed", code="workshop_not_active")
+        if element["status"] in IN_SHOP and element["workshop_id"] != workshop["id"]:
+            probe = dict(element)
+            probe["workshop_id"] = workshop["id"]
+            _check_workshop_capacity(conn, probe)
         conn.execute(
             "UPDATE scenic_elements SET workshop_id = ? WHERE id = ?",
             (workshop["id"], element["id"]),
@@ -425,43 +431,44 @@ def set_element_status(
     entering the shop respects the workshop's bench capacity.
     """
     status = _choice(status, ELEMENT_STATUSES, "status")
-    element = get_element(conn, production_code, element_code)
-    allowed = ELEMENT_TRANSITIONS[str(element["status"])]
-    if status not in allowed:
-        raise StateError(
-            f"element {element['code']} is {element['status']};"
-            f" it cannot become {status} directly"
-            + (
-                " (installed/struck/stored happen through moves)"
-                if status in ("installed", "struck", "stored")
-                else ""
-            ),
-            code="bad_transition",
-        )
-    if status == "ready":
-        if int(element["tasks"]) == 0:
-            raise StateError(
-                f"element {element['code']} has no build tasks; nothing was built",
-                code="no_tasks",
-            )
-        if int(element["tasks_done"]) < int(element["tasks"]):
-            remaining = int(element["tasks"]) - int(element["tasks_done"])
-            raise StateError(
-                f"element {element['code']} has {remaining} unfinished task(s)",
-                code="tasks_unfinished",
-            )
-    if status in IN_SHOP and element["status"] not in IN_SHOP:
-        _check_workshop_capacity(conn, element)
-    if status == "cancelled":
-        open_moves = conn.execute(
-            "SELECT COUNT(*) AS n FROM scenic_moves WHERE element_id = ? AND status = 'planned'",
-            (element["id"],),
-        ).fetchone()
-        if open_moves is not None and int(open_moves["n"]) > 0:
-            raise StateError(
-                f"element {element['code']} still has planned moves", code="moves_planned"
-            )
     with mutate(conn):
+        element = get_element(conn, production_code, element_code)
+        allowed = ELEMENT_TRANSITIONS[str(element["status"])]
+        if status not in allowed:
+            raise StateError(
+                f"element {element['code']} is {element['status']};"
+                f" it cannot become {status} directly"
+                + (
+                    " (installed/struck/stored happen through moves)"
+                    if status in ("installed", "struck", "stored")
+                    else ""
+                ),
+                code="bad_transition",
+            )
+        if status == "ready":
+            if int(element["tasks"]) == 0:
+                raise StateError(
+                    f"element {element['code']} has no build tasks; nothing was built",
+                    code="no_tasks",
+                )
+            if int(element["tasks_done"]) < int(element["tasks"]):
+                remaining = int(element["tasks"]) - int(element["tasks_done"])
+                raise StateError(
+                    f"element {element['code']} has {remaining} unfinished task(s)",
+                    code="tasks_unfinished",
+                )
+        if status in IN_SHOP and element["status"] not in IN_SHOP:
+            _check_workshop_capacity(conn, element)
+        if status == "cancelled":
+            open_moves = conn.execute(
+                "SELECT COUNT(*) AS n FROM scenic_moves"
+                " WHERE element_id = ? AND status = 'planned'",
+                (element["id"],),
+            ).fetchone()
+            if open_moves is not None and int(open_moves["n"]) > 0:
+                raise StateError(
+                    f"element {element['code']} still has planned moves", code="moves_planned"
+                )
         conn.execute("UPDATE scenic_elements SET status = ? WHERE id = ?", (status, element["id"]))
         audit.record(
             conn,
@@ -540,21 +547,23 @@ def add_task(
     due_on: str | None = None,
 ) -> dict[str, Any]:
     """Add a build task to an element still being built."""
-    element = get_element(conn, production_code, element_code)
-    if element["status"] not in ("designed", "in_build", "painting"):
-        raise StateError(
-            f"element {element['code']} is {element['status']}; tasks are closed",
-            code="element_closed",
-        )
-    kind = _choice(kind, TASK_KINDS, "kind")
-    planned_minutes = bounded_int(planned_minutes, "planned_minutes", minimum=0, maximum=100_000)
-    assignee_id = None
-    if assignee_code is not None:
-        person = people.get_person(conn, assignee_code)
-        if person["status"] != "active":
-            raise StateError(f"{person['code']} is inactive", code="person_inactive")
-        assignee_id = int(person["id"])
     with mutate(conn):
+        element = get_element(conn, production_code, element_code)
+        if element["status"] not in ("designed", "in_build", "painting"):
+            raise StateError(
+                f"element {element['code']} is {element['status']}; tasks are closed",
+                code="element_closed",
+            )
+        kind = _choice(kind, TASK_KINDS, "kind")
+        planned_minutes = bounded_int(
+            planned_minutes, "planned_minutes", minimum=0, maximum=100_000
+        )
+        assignee_id = None
+        if assignee_code is not None:
+            person = people.get_person(conn, assignee_code)
+            if person["status"] != "active":
+                raise StateError(f"{person['code']} is inactive", code="person_inactive")
+            assignee_id = int(person["id"])
         cursor = conn.execute(
             "INSERT INTO scenic_tasks (element_id, kind, title, assignee_person_id,"
             " planned_minutes, due_on) VALUES (?, ?, ?, ?, ?, ?)",
@@ -584,31 +593,31 @@ def set_task_status(
 ) -> dict[str, Any]:
     """Start, block, finish or cancel a build task."""
     status = _choice(status, TASK_STATUSES, "status")
-    task = _task_view(conn, task_id)
-    transitions: dict[str, tuple[str, ...]] = {
-        "todo": ("in_progress", "blocked", "cancelled"),
-        "in_progress": ("done", "blocked", "cancelled"),
-        "blocked": ("in_progress", "cancelled"),
-        "done": (),
-        "cancelled": (),
-    }
-    if status not in transitions[str(task["status"])]:
-        raise StateError(
-            f"task #{task_id} is {task['status']}; it cannot become {status}",
-            code="bad_transition",
-        )
-    clean_notes = clean_text(notes, "notes", max_length=500, allow_empty=True)
-    if status == "blocked" and not clean_notes:
-        raise ValidationError("blocking a task needs a reason in notes", code="reason_required")
-    done_on = None
-    actual = task["actual_minutes"]
-    if status == "done":
-        if completed_on is None:
-            raise ValidationError("completing a task needs completed_on", code="bad_date")
-        done_on = _day(completed_on, "completed_on")
-        if actual_minutes is not None:
-            actual = bounded_int(actual_minutes, "actual_minutes", minimum=0, maximum=100_000)
     with mutate(conn):
+        task = _task_view(conn, task_id)
+        transitions: dict[str, tuple[str, ...]] = {
+            "todo": ("in_progress", "blocked", "cancelled"),
+            "in_progress": ("done", "blocked", "cancelled"),
+            "blocked": ("in_progress", "cancelled"),
+            "done": (),
+            "cancelled": (),
+        }
+        if status not in transitions[str(task["status"])]:
+            raise StateError(
+                f"task #{task_id} is {task['status']}; it cannot become {status}",
+                code="bad_transition",
+            )
+        clean_notes = clean_text(notes, "notes", max_length=500, allow_empty=True)
+        if status == "blocked" and not clean_notes:
+            raise ValidationError("blocking a task needs a reason in notes", code="reason_required")
+        done_on = None
+        actual = task["actual_minutes"]
+        if status == "done":
+            if completed_on is None:
+                raise ValidationError("completing a task needs completed_on", code="bad_date")
+            done_on = _day(completed_on, "completed_on")
+            if actual_minutes is not None:
+                actual = bounded_int(actual_minutes, "actual_minutes", minimum=0, maximum=100_000)
         conn.execute(
             "UPDATE scenic_tasks SET status = ?, completed_on = ?,"
             " actual_minutes = ?, notes = ? WHERE id = ?",
@@ -670,12 +679,14 @@ def add_cost(
     notes: str = "",
 ) -> dict[str, Any]:
     """Record actual spend against an element's estimate."""
-    element = get_element(conn, production_code, element_code)
-    if element["status"] in ("disposed", "cancelled"):
-        raise StateError(f"element {element['code']} is {element['status']}", code="element_closed")
-    kind = _choice(kind, COST_KINDS, "kind")
-    amount_cents = bounded_int(amount_cents, "amount_cents", minimum=1, maximum=100_000_000)
     with mutate(conn):
+        element = get_element(conn, production_code, element_code)
+        if element["status"] in ("disposed", "cancelled"):
+            raise StateError(
+                f"element {element['code']} is {element['status']}", code="element_closed"
+            )
+        kind = _choice(kind, COST_KINDS, "kind")
+        amount_cents = bounded_int(amount_cents, "amount_cents", minimum=1, maximum=100_000_000)
         cursor = conn.execute(
             "INSERT INTO scenic_costs (element_id, kind, amount_cents, spent_on,"
             " reference, notes) VALUES (?, ?, ?, ?, ?, ?)",
@@ -758,19 +769,21 @@ def add_signoff(
     notes: str = "",
 ) -> dict[str, Any]:
     """Record a safety sign-off (or a failure that blocks install)."""
-    element = get_element(conn, production_code, element_code)
-    if element["status"] in ("disposed", "cancelled", "installed"):
-        raise StateError(f"element {element['code']} is {element['status']}", code="element_closed")
-    kind = _choice(kind, SIGNOFF_KINDS, "kind")
-    result = _choice(result, SIGNOFF_RESULTS, "result")
-    signer = people.get_person(conn, signer_code)
-    if signer["status"] != "active":
-        raise StateError(f"{signer['code']} is inactive", code="person_inactive")
-    signed = _day(signed_on, "signed_on")
-    expires = _day(expires_on, "expires_on") if expires_on is not None else None
-    if expires is not None and expires < signed:
-        raise ValidationError("expires_on is before signed_on", code="bad_date_range")
     with mutate(conn):
+        element = get_element(conn, production_code, element_code)
+        if element["status"] in ("disposed", "cancelled", "installed"):
+            raise StateError(
+                f"element {element['code']} is {element['status']}", code="element_closed"
+            )
+        kind = _choice(kind, SIGNOFF_KINDS, "kind")
+        result = _choice(result, SIGNOFF_RESULTS, "result")
+        signer = people.get_person(conn, signer_code)
+        if signer["status"] != "active":
+            raise StateError(f"{signer['code']} is inactive", code="person_inactive")
+        signed = _day(signed_on, "signed_on")
+        expires = _day(expires_on, "expires_on") if expires_on is not None else None
+        if expires is not None and expires < signed:
+            raise ValidationError("expires_on is before signed_on", code="bad_date_range")
         cursor = conn.execute(
             "INSERT INTO scenic_signoffs (element_id, kind, signer_person_id, result,"
             " signed_on, expires_on, notes) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -912,28 +925,28 @@ def plan_move(
     notes: str = "",
 ) -> dict[str, Any]:
     """Plan a fit-up, strike, store or transfer for an element."""
-    element = get_element(conn, production_code, element_code)
-    kind = _choice(kind, MOVE_KINDS, "kind")
-    starts, _lands = MOVE_RULES[kind]
-    if element["status"] not in starts:
-        raise StateError(
-            f"a {kind} move needs the element {'/'.join(starts)};"
-            f" {element['code']} is {element['status']}",
-            code="bad_transition",
-        )
-    crew_size = bounded_int(crew_size, "crew_size", minimum=1, maximum=100)
-    if kind == "store" and not to_location.strip():
-        raise ValidationError("storing an element needs a to_location", code="empty_field")
-    planned = conn.execute(
-        "SELECT id FROM scenic_moves WHERE element_id = ? AND status = 'planned'",
-        (element["id"],),
-    ).fetchone()
-    if planned is not None:
-        raise ConflictError(
-            f"element {element['code']} already has planned move #{planned['id']}",
-            code="move_already_planned",
-        )
     with mutate(conn):
+        element = get_element(conn, production_code, element_code)
+        kind = _choice(kind, MOVE_KINDS, "kind")
+        starts, _lands = MOVE_RULES[kind]
+        if element["status"] not in starts:
+            raise StateError(
+                f"a {kind} move needs the element {'/'.join(starts)};"
+                f" {element['code']} is {element['status']}",
+                code="bad_transition",
+            )
+        crew_size = bounded_int(crew_size, "crew_size", minimum=1, maximum=100)
+        if kind == "store" and not to_location.strip():
+            raise ValidationError("storing an element needs a to_location", code="empty_field")
+        planned = conn.execute(
+            "SELECT id FROM scenic_moves WHERE element_id = ? AND status = 'planned'",
+            (element["id"],),
+        ).fetchone()
+        if planned is not None:
+            raise ConflictError(
+                f"element {element['code']} already has planned move #{planned['id']}",
+                code="move_already_planned",
+            )
         cursor = conn.execute(
             "INSERT INTO scenic_moves (element_id, kind, scheduled_at, from_location,"
             " to_location, crew_size, notes) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -956,26 +969,26 @@ def complete_move(
     conn: sqlite3.Connection, actor: str, move_id: int, *, completed_at: str
 ) -> dict[str, Any]:
     """Complete a move; fit-up enforces the sign-off gate."""
-    move = _move_view(conn, move_id)
-    if move["status"] != "planned":
-        raise StateError(f"move #{move_id} is {move['status']}", code="bad_transition")
-    element = _element_view(conn, int(move["element_id"]))
-    starts, lands = MOVE_RULES[str(move["kind"])]
-    if element["status"] not in starts:
-        raise StateError(
-            f"element {element['code']} is {element['status']};"
-            f" the planned {move['kind']} no longer applies",
-            code="bad_transition",
-        )
-    done_at = format_datetime(parse_datetime(completed_at, "completed_at"))
-    if move["kind"] == "fit_up":
-        gaps = signoff_gaps(conn, element, on=done_at[:10])
-        if gaps:
-            raise StateError(
-                f"element {element['code']} cannot go on stage: {'; '.join(gaps)}",
-                code="signoff_missing",
-            )
     with mutate(conn):
+        move = _move_view(conn, move_id)
+        if move["status"] != "planned":
+            raise StateError(f"move #{move_id} is {move['status']}", code="bad_transition")
+        element = _element_view(conn, int(move["element_id"]))
+        starts, lands = MOVE_RULES[str(move["kind"])]
+        if element["status"] not in starts:
+            raise StateError(
+                f"element {element['code']} is {element['status']};"
+                f" the planned {move['kind']} no longer applies",
+                code="bad_transition",
+            )
+        done_at = format_datetime(parse_datetime(completed_at, "completed_at"))
+        if move["kind"] == "fit_up":
+            gaps = signoff_gaps(conn, element, on=done_at[:10])
+            if gaps:
+                raise StateError(
+                    f"element {element['code']} cannot go on stage: {'; '.join(gaps)}",
+                    code="signoff_missing",
+                )
         conn.execute(
             "UPDATE scenic_moves SET status = 'done', completed_at = ? WHERE id = ?",
             (done_at, move_id),
@@ -997,10 +1010,10 @@ def complete_move(
 
 def cancel_move(conn: sqlite3.Connection, actor: str, move_id: int) -> dict[str, Any]:
     """Cancel a planned move."""
-    move = _move_view(conn, move_id)
-    if move["status"] != "planned":
-        raise StateError(f"move #{move_id} is {move['status']}", code="bad_transition")
     with mutate(conn):
+        move = _move_view(conn, move_id)
+        if move["status"] != "planned":
+            raise StateError(f"move #{move_id} is {move['status']}", code="bad_transition")
         conn.execute("UPDATE scenic_moves SET status = 'cancelled' WHERE id = ?", (move_id,))
         audit.record(conn, actor, "scenic.move_cancel", "scenic_move", move_id, {})
     return _move_view(conn, move_id)
