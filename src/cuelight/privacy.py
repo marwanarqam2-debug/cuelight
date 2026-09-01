@@ -380,49 +380,49 @@ def set_dpa(
     DPA under an active processor suspends the processor in the same
     step: processing without a DPA is not a state the register keeps.
     """
-    processor = get_processor(conn, code)
-    target = _choice(dpa_status, DPA_STATUSES, "dpa_status")
-    day = parse_date(on, "on")
-    current = str(processor["dpa_status"])
-    allowed = {
-        "none": ("sent", "signed"),
-        "sent": ("signed", "none"),
-        "signed": ("expired", "signed"),
-        "expired": ("sent", "signed"),
-    }
-    if target not in allowed[current]:
-        raise StateError(
-            f"{processor['code']} DPA is {current}; it cannot become {target}",
-            code="bad_transition",
-        )
-    if processor["status"] == "retired":
-        raise StateError(f"{processor['code']} is retired", code="bad_transition")
-    sent_on = processor["dpa_sent_on"]
-    signed_on = processor["dpa_signed_on"]
-    expires = processor["dpa_expires_on"]
-    review_due = processor["review_due_on"]
-    status = str(processor["status"])
-    if target == "sent":
-        sent_on, signed_on, expires = day.isoformat(), None, None
-    elif target == "none":
-        sent_on = None
-    elif target == "signed":
-        if expires_on is None:
-            raise ValidationError("signing a DPA needs expires_on", code="bad_dpa")
-        expiry = parse_date(expires_on, "expires_on")
-        if expiry <= day:
-            raise ValidationError("expires_on must follow the signing date", code="bad_range")
-        signed_on, expires = day.isoformat(), expiry.isoformat()
-        if review_due_on is not None:
-            review = parse_date(review_due_on, "review_due_on")
-            if review <= day:
-                raise ValidationError("review_due_on must follow signing", code="bad_range")
-            review_due = review.isoformat()
-        else:
-            review_due = add_months(day, PROCESSOR_REVIEW_MONTHS).isoformat()
-    elif target == "expired" and status == "active":
-        status = "suspended"
     with mutate(conn):
+        processor = get_processor(conn, code)
+        target = _choice(dpa_status, DPA_STATUSES, "dpa_status")
+        day = parse_date(on, "on")
+        current = str(processor["dpa_status"])
+        allowed = {
+            "none": ("sent", "signed"),
+            "sent": ("signed", "none"),
+            "signed": ("expired", "signed"),
+            "expired": ("sent", "signed"),
+        }
+        if target not in allowed[current]:
+            raise StateError(
+                f"{processor['code']} DPA is {current}; it cannot become {target}",
+                code="bad_transition",
+            )
+        if processor["status"] == "retired":
+            raise StateError(f"{processor['code']} is retired", code="bad_transition")
+        sent_on = processor["dpa_sent_on"]
+        signed_on = processor["dpa_signed_on"]
+        expires = processor["dpa_expires_on"]
+        review_due = processor["review_due_on"]
+        status = str(processor["status"])
+        if target == "sent":
+            sent_on, signed_on, expires = day.isoformat(), None, None
+        elif target == "none":
+            sent_on = None
+        elif target == "signed":
+            if expires_on is None:
+                raise ValidationError("signing a DPA needs expires_on", code="bad_dpa")
+            expiry = parse_date(expires_on, "expires_on")
+            if expiry <= day:
+                raise ValidationError("expires_on must follow the signing date", code="bad_range")
+            signed_on, expires = day.isoformat(), expiry.isoformat()
+            if review_due_on is not None:
+                review = parse_date(review_due_on, "review_due_on")
+                if review <= day:
+                    raise ValidationError("review_due_on must follow signing", code="bad_range")
+                review_due = review.isoformat()
+            else:
+                review_due = add_months(day, PROCESSOR_REVIEW_MONTHS).isoformat()
+        elif target == "expired" and status == "active":
+            status = "suspended"
         conn.execute(
             "UPDATE data_processors SET dpa_status = ?, dpa_sent_on = ?,"
             " dpa_signed_on = ?, dpa_expires_on = ?, review_due_on = ?,"
@@ -456,45 +456,45 @@ def set_processor_status(
     activation date, and a transfer mechanism when processing happens
     outside the domestic list.
     """
-    processor = get_processor(conn, code)
-    target = _choice(status, PROCESSOR_STATUSES, "status")
-    day = parse_date(on, "on")
-    current = str(processor["status"])
-    allowed = {
-        "prospect": ("active", "retired"),
-        "active": ("suspended", "retired"),
-        "suspended": ("active", "retired"),
-        "retired": (),
-    }
-    if target not in allowed[current]:
-        raise StateError(
-            f"{processor['code']} is {current}; it cannot become {target}",
-            code="bad_transition",
-        )
-    mechanism = str(processor["transfer_mechanism"])
-    if transfer_mechanism is not None:
-        mechanism = _choice(transfer_mechanism, TRANSFER_MECHANISMS, "transfer_mechanism")
-    if target == "active":
-        if processor["dpa_status"] != "signed":
-            raise StateError(
-                f"{processor['code']} cannot go active without a signed DPA"
-                f" (DPA is {processor['dpa_status']})",
-                code="dpa_required",
-            )
-        if str(processor["dpa_expires_on"]) < day.isoformat():
-            raise StateError(
-                f"{processor['code']} DPA expired on {processor['dpa_expires_on']}",
-                code="dpa_expired",
-            )
-        if processor["country"] not in DOMESTIC_COUNTRIES and mechanism == "none":
-            raise StateError(
-                f"{processor['code']} processes in {processor['country']};"
-                " a transfer mechanism is required",
-                code="transfer_required",
-            )
-    if target in ("suspended", "retired") and not note.strip():
-        raise ValidationError(f"{target} needs a note", code="note_required")
     with mutate(conn):
+        processor = get_processor(conn, code)
+        target = _choice(status, PROCESSOR_STATUSES, "status")
+        day = parse_date(on, "on")
+        current = str(processor["status"])
+        allowed = {
+            "prospect": ("active", "retired"),
+            "active": ("suspended", "retired"),
+            "suspended": ("active", "retired"),
+            "retired": (),
+        }
+        if target not in allowed[current]:
+            raise StateError(
+                f"{processor['code']} is {current}; it cannot become {target}",
+                code="bad_transition",
+            )
+        mechanism = str(processor["transfer_mechanism"])
+        if transfer_mechanism is not None:
+            mechanism = _choice(transfer_mechanism, TRANSFER_MECHANISMS, "transfer_mechanism")
+        if target == "active":
+            if processor["dpa_status"] != "signed":
+                raise StateError(
+                    f"{processor['code']} cannot go active without a signed DPA"
+                    f" (DPA is {processor['dpa_status']})",
+                    code="dpa_required",
+                )
+            if str(processor["dpa_expires_on"]) < day.isoformat():
+                raise StateError(
+                    f"{processor['code']} DPA expired on {processor['dpa_expires_on']}",
+                    code="dpa_expired",
+                )
+            if processor["country"] not in DOMESTIC_COUNTRIES and mechanism == "none":
+                raise StateError(
+                    f"{processor['code']} processes in {processor['country']};"
+                    " a transfer mechanism is required",
+                    code="transfer_required",
+                )
+        if target in ("suspended", "retired") and not note.strip():
+            raise ValidationError(f"{target} needs a note", code="note_required")
         conn.execute(
             "UPDATE data_processors SET status = ?, transfer_mechanism = ?,"
             " status_on = ?, status_note = ? WHERE id = ?",
@@ -521,17 +521,17 @@ def review_processor(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str, note: str = ""
 ) -> dict[str, Any]:
     """Record a processor review; the next falls due twelve months on."""
-    processor = get_processor(conn, code)
-    if processor["status"] not in ("active", "suspended"):
-        raise StateError(
-            f"{processor['code']} is {processor['status']}; only a live processor is reviewed",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
-    if processor["last_reviewed_on"] and day.isoformat() < str(processor["last_reviewed_on"]):
-        raise ValidationError("review cannot precede the last review", code="bad_range")
-    review_due = add_months(day, PROCESSOR_REVIEW_MONTHS).isoformat()
     with mutate(conn):
+        processor = get_processor(conn, code)
+        if processor["status"] not in ("active", "suspended"):
+            raise StateError(
+                f"{processor['code']} is {processor['status']}; only a live processor is reviewed",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
+        if processor["last_reviewed_on"] and day.isoformat() < str(processor["last_reviewed_on"]):
+            raise ValidationError("review cannot precede the last review", code="bad_range")
+        review_due = add_months(day, PROCESSOR_REVIEW_MONTHS).isoformat()
         conn.execute(
             "UPDATE data_processors SET last_reviewed_on = ?, review_due_on = ? WHERE id = ?",
             (day.isoformat(), review_due, processor["id"]),
@@ -621,8 +621,8 @@ def create_activity(
         raise ValidationError(
             "only a consent-basis activity names a consent purpose", code="bad_basis"
         )
-    processor = get_processor(conn, processor_code) if processor_code else None
     with mutate(conn):
+        processor = get_processor(conn, processor_code) if processor_code else None
         _check_unique(conn, "processing_activities", activity_code, "activity")
         cursor = conn.execute(
             "INSERT INTO processing_activities (code, name, purpose, lawful_basis,"
@@ -684,14 +684,14 @@ def link_processor(
     An active activity's processor is part of its approved shape, so
     re-pointing one means retiring and re-drafting, not a quiet edit.
     """
-    activity = get_activity(conn, code)
-    if activity["status"] != "draft":
-        raise StateError(
-            f"{activity['code']} is {activity['status']}; only a draft changes processor",
-            code="bad_transition",
-        )
-    processor = get_processor(conn, processor_code) if processor_code else None
     with mutate(conn):
+        activity = get_activity(conn, code)
+        if activity["status"] != "draft":
+            raise StateError(
+                f"{activity['code']} is {activity['status']}; only a draft changes processor",
+                code="bad_transition",
+            )
+        processor = get_processor(conn, processor_code) if processor_code else None
         conn.execute(
             "UPDATE processing_activities SET processor_id = ? WHERE id = ?",
             (int(processor["id"]) if processor else None, activity["id"]),
@@ -768,19 +768,19 @@ def activate_activity(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str
 ) -> dict[str, Any]:
     """Activate a draft activity once every gate passes."""
-    activity = get_activity(conn, code)
-    if activity["status"] != "draft":
-        raise StateError(
-            f"{activity['code']} is {activity['status']}; only a draft activates",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
-    failures = activity_gate_failures(conn, activity, on=on)
-    if failures:
-        raise StateError(
-            f"{activity['code']} cannot activate: {'; '.join(failures)}", code="gate_failed"
-        )
     with mutate(conn):
+        activity = get_activity(conn, code)
+        if activity["status"] != "draft":
+            raise StateError(
+                f"{activity['code']} is {activity['status']}; only a draft activates",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
+        failures = activity_gate_failures(conn, activity, on=on)
+        if failures:
+            raise StateError(
+                f"{activity['code']} cannot activate: {'; '.join(failures)}", code="gate_failed"
+            )
         conn.execute(
             "UPDATE processing_activities SET status = 'active', activated_on = ? WHERE id = ?",
             (day.isoformat(), activity["id"]),
@@ -800,13 +800,13 @@ def retire_activity(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str, note: str = ""
 ) -> dict[str, Any]:
     """Retire an activity; its retention and disposal duties remain."""
-    activity = get_activity(conn, code)
-    if activity["status"] == "retired":
-        raise StateError(f"{activity['code']} is already retired", code="bad_transition")
-    day = parse_date(on, "on")
-    if activity["activated_on"] and day.isoformat() < str(activity["activated_on"]):
-        raise ValidationError("retirement cannot precede activation", code="bad_range")
     with mutate(conn):
+        activity = get_activity(conn, code)
+        if activity["status"] == "retired":
+            raise StateError(f"{activity['code']} is already retired", code="bad_transition")
+        day = parse_date(on, "on")
+        if activity["activated_on"] and day.isoformat() < str(activity["activated_on"]):
+            raise ValidationError("retirement cannot precede activation", code="bad_range")
         conn.execute(
             "UPDATE processing_activities SET status = 'retired', retired_on = ?,"
             " status_note = ? WHERE id = ?",
@@ -871,15 +871,15 @@ def create_dpia(
 ) -> dict[str, Any]:
     """Draft a DPIA for an activity; the author defaults to the actor."""
     dpia_code = clean_code(code, "DPIA code")
-    activity = get_activity(conn, activity_code)
-    if activity["status"] == "retired":
-        raise StateError(
-            f"{activity['code']} is retired; a DPIA assesses live processing",
-            code="bad_transition",
-        )
-    risk = _choice(risk_level, RISK_LEVELS, "risk_level")
-    writer = clean_text(author if author is not None else actor, "author", max_length=120)
     with mutate(conn):
+        activity = get_activity(conn, activity_code)
+        if activity["status"] == "retired":
+            raise StateError(
+                f"{activity['code']} is retired; a DPIA assesses live processing",
+                code="bad_transition",
+            )
+        risk = _choice(risk_level, RISK_LEVELS, "risk_level")
+        writer = clean_text(author if author is not None else actor, "author", max_length=120)
         _check_unique(conn, "privacy_dpias", dpia_code, "dpia")
         cursor = conn.execute(
             "INSERT INTO privacy_dpias (code, activity_id, author, risk_level, mitigations)"
@@ -931,20 +931,20 @@ def submit_dpia(
     mitigations: str | None = None,
 ) -> dict[str, Any]:
     """Submit a draft DPIA; mitigations must be on the record by then."""
-    dpia = get_dpia(conn, code)
-    if dpia["status"] != "draft":
-        raise StateError(
-            f"{dpia['code']} is {dpia['status']}; only a draft submits", code="bad_transition"
-        )
-    day = parse_date(on, "on")
-    text = str(dpia["mitigations"])
-    if mitigations is not None:
-        text = clean_text(mitigations, "mitigations", max_length=2000, allow_empty=True)
-    if not text:
-        raise ValidationError(
-            "a DPIA submits with its mitigations recorded", code="mitigations_required"
-        )
     with mutate(conn):
+        dpia = get_dpia(conn, code)
+        if dpia["status"] != "draft":
+            raise StateError(
+                f"{dpia['code']} is {dpia['status']}; only a draft submits", code="bad_transition"
+            )
+        day = parse_date(on, "on")
+        text = str(dpia["mitigations"])
+        if mitigations is not None:
+            text = clean_text(mitigations, "mitigations", max_length=2000, allow_empty=True)
+        if not text:
+            raise ValidationError(
+                "a DPIA submits with its mitigations recorded", code="mitigations_required"
+            )
         conn.execute(
             "UPDATE privacy_dpias SET status = 'submitted', submitted_on = ?,"
             " mitigations = ? WHERE id = ?",
@@ -976,25 +976,27 @@ def decide_dpia(
     marks their own assessment. Approval sets the review date twelve
     months out; rejection needs its reasons on the record.
     """
-    dpia = get_dpia(conn, code)
-    target = _choice(outcome, ("approved", "rejected"), "outcome")
-    if dpia["status"] != "submitted":
-        raise StateError(
-            f"{dpia['code']} is {dpia['status']}; only a submitted DPIA is decided",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
-    if day.isoformat() < str(dpia["submitted_on"]):
-        raise ValidationError("decision cannot precede submission", code="bad_range")
-    if actor.strip().casefold() == str(dpia["author"]).strip().casefold():
-        raise StateError(
-            f"{dpia['code']} author {dpia['author']} cannot decide their own DPIA",
-            code="separation_of_duties",
-        )
-    if target == "rejected" and not note.strip():
-        raise ValidationError("rejection needs a note", code="note_required")
-    review_due = add_months(day, DPIA_REVIEW_MONTHS).isoformat() if target == "approved" else None
     with mutate(conn):
+        dpia = get_dpia(conn, code)
+        target = _choice(outcome, ("approved", "rejected"), "outcome")
+        if dpia["status"] != "submitted":
+            raise StateError(
+                f"{dpia['code']} is {dpia['status']}; only a submitted DPIA is decided",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
+        if day.isoformat() < str(dpia["submitted_on"]):
+            raise ValidationError("decision cannot precede submission", code="bad_range")
+        if actor.strip().casefold() == str(dpia["author"]).strip().casefold():
+            raise StateError(
+                f"{dpia['code']} author {dpia['author']} cannot decide their own DPIA",
+                code="separation_of_duties",
+            )
+        if target == "rejected" and not note.strip():
+            raise ValidationError("rejection needs a note", code="note_required")
+        review_due = (
+            add_months(day, DPIA_REVIEW_MONTHS).isoformat() if target == "approved" else None
+        )
         conn.execute(
             "UPDATE privacy_dpias SET status = ?, decided_on = ?, approver = ?,"
             " decision_note = ?, review_due_on = ? WHERE id = ?",
@@ -1049,11 +1051,11 @@ def grant_consent(
     old row rather than editing it, and re-granting after a
     withdrawal starts a new row, so the full history stays readable.
     """
-    person = people.get_person(conn, person_code)
-    chosen = _choice(purpose, CONSENT_PURPOSES, "purpose")
-    day = parse_date(captured_on, "captured_on")
-    origin = clean_text(source, "source", max_length=120)
     with mutate(conn):
+        person = people.get_person(conn, person_code)
+        chosen = _choice(purpose, CONSENT_PURPOSES, "purpose")
+        day = parse_date(captured_on, "captured_on")
+        origin = clean_text(source, "source", max_length=120)
         live = conn.execute(
             "SELECT id, captured_on FROM privacy_consents"
             " WHERE person_id = ? AND purpose = ? AND status = 'granted'",
@@ -1093,22 +1095,22 @@ def withdraw_consent(
     note: str = "",
 ) -> dict[str, Any]:
     """Withdraw the live grant for a person and purpose."""
-    person = people.get_person(conn, person_code)
-    chosen = _choice(purpose, CONSENT_PURPOSES, "purpose")
-    day = parse_date(on, "on")
-    live = conn.execute(
-        "SELECT id, captured_on FROM privacy_consents"
-        " WHERE person_id = ? AND purpose = ? AND status = 'granted'",
-        (person["id"], chosen),
-    ).fetchone()
-    if live is None:
-        raise StateError(
-            f"{person['code']} has no live {chosen} consent to withdraw",
-            code="no_live_consent",
-        )
-    if day.isoformat() < str(live["captured_on"]):
-        raise ValidationError("withdrawal cannot precede capture", code="bad_range")
     with mutate(conn):
+        person = people.get_person(conn, person_code)
+        chosen = _choice(purpose, CONSENT_PURPOSES, "purpose")
+        day = parse_date(on, "on")
+        live = conn.execute(
+            "SELECT id, captured_on FROM privacy_consents"
+            " WHERE person_id = ? AND purpose = ? AND status = 'granted'",
+            (person["id"], chosen),
+        ).fetchone()
+        if live is None:
+            raise StateError(
+                f"{person['code']} has no live {chosen} consent to withdraw",
+                code="no_live_consent",
+            )
+        if day.isoformat() < str(live["captured_on"]):
+            raise ValidationError("withdrawal cannot precede capture", code="bad_range")
         conn.execute(
             "UPDATE privacy_consents SET status = 'withdrawn', withdrawn_on = ?,"
             " withdrawal_note = ? WHERE id = ?",
@@ -1230,23 +1232,23 @@ def lift_suppression(
     chosen_channel = _choice(channel, SUPPRESSION_CHANNELS, "channel")
     normalised = normalise_suppression_value(chosen_channel, value)
     day = parse_date(on, "on")
-    entry = conn.execute(
-        "SELECT * FROM suppression_entries"
-        " WHERE channel = ? AND value = ? AND status = 'active'",
-        (chosen_channel, normalised),
-    ).fetchone()
-    if entry is None:
-        raise NotFoundError(
-            f"no active suppression for {normalised} on {chosen_channel}",
-            code="suppression_not_found",
-        )
-    if entry["reason"] in UNLIFTABLE_REASONS:
-        raise StateError(
-            f"a {entry['reason']} suppression cannot be lifted", code="suppression_unliftable"
-        )
-    if day.isoformat() < str(entry["added_on"]):
-        raise ValidationError("lifting cannot precede the entry", code="bad_range")
     with mutate(conn):
+        entry = conn.execute(
+            "SELECT * FROM suppression_entries"
+            " WHERE channel = ? AND value = ? AND status = 'active'",
+            (chosen_channel, normalised),
+        ).fetchone()
+        if entry is None:
+            raise NotFoundError(
+                f"no active suppression for {normalised} on {chosen_channel}",
+                code="suppression_not_found",
+            )
+        if entry["reason"] in UNLIFTABLE_REASONS:
+            raise StateError(
+                f"a {entry['reason']} suppression cannot be lifted", code="suppression_unliftable"
+            )
+        if day.isoformat() < str(entry["added_on"]):
+            raise ValidationError("lifting cannot precede the entry", code="bad_range")
         conn.execute(
             "UPDATE suppression_entries SET status = 'lifted', lifted_on = ?,"
             " lift_note = ? WHERE id = ?",
@@ -1428,11 +1430,11 @@ def create_request(
     by fulfilling or refusing with grounds; legal holds are separate.
     """
     request_code = clean_code(code, "request code")
-    person = people.get_person(conn, person_code)
-    chosen = _choice(kind, REQUEST_KINDS, "kind")
-    received = parse_date(received_on, "received_on")
-    due = received + timedelta(days=REQUEST_DUE_DAYS)
     with mutate(conn):
+        person = people.get_person(conn, person_code)
+        chosen = _choice(kind, REQUEST_KINDS, "kind")
+        received = parse_date(received_on, "received_on")
+        due = received + timedelta(days=REQUEST_DUE_DAYS)
         _check_unique(conn, "subject_requests", request_code, "request")
         cursor = conn.execute(
             "INSERT INTO subject_requests (code, person_id, kind, received_on,"
@@ -1507,16 +1509,16 @@ def verify_request_identity(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str, method: str
 ) -> dict[str, Any]:
     """Verify the requester's identity; nothing is disclosed before this."""
-    request = _open_request(conn, code)
-    if request["identity_verified_on"]:
-        raise StateError(
-            f"{request['code']} identity was verified on {request['identity_verified_on']}",
-            code="already_verified",
-        )
-    day = parse_date(on, "on")
-    if day.isoformat() < str(request["received_on"]):
-        raise ValidationError("verification cannot precede receipt", code="bad_range")
     with mutate(conn):
+        request = _open_request(conn, code)
+        if request["identity_verified_on"]:
+            raise StateError(
+                f"{request['code']} identity was verified on {request['identity_verified_on']}",
+                code="already_verified",
+            )
+        day = parse_date(on, "on")
+        if day.isoformat() < str(request["received_on"]):
+            raise ValidationError("verification cannot precede receipt", code="bad_range")
         conn.execute(
             "UPDATE subject_requests SET status = 'verifying', identity_verified_on = ?,"
             " identity_method = ? WHERE id = ?",
@@ -1535,17 +1537,17 @@ def verify_request_identity(
 
 def start_request(conn: sqlite3.Connection, actor: str, code: str, *, on: str) -> dict[str, Any]:
     """Start work on a request whose identity is verified."""
-    request = _open_request(conn, code)
-    if not request["identity_verified_on"]:
-        raise StateError(
-            f"{request['code']} identity is not verified yet", code="identity_required"
-        )
-    if request["status"] == "in_progress":
-        raise StateError(f"{request['code']} is already in progress", code="bad_transition")
-    day = parse_date(on, "on")
-    if day.isoformat() < str(request["identity_verified_on"]):
-        raise ValidationError("work cannot start before verification", code="bad_range")
     with mutate(conn):
+        request = _open_request(conn, code)
+        if not request["identity_verified_on"]:
+            raise StateError(
+                f"{request['code']} identity is not verified yet", code="identity_required"
+            )
+        if request["status"] == "in_progress":
+            raise StateError(f"{request['code']} is already in progress", code="bad_transition")
+        day = parse_date(on, "on")
+        if day.isoformat() < str(request["identity_verified_on"]):
+            raise ValidationError("work cannot start before verification", code="bad_range")
         conn.execute(
             "UPDATE subject_requests SET status = 'in_progress' WHERE id = ?", (request["id"],)
         )
@@ -1569,22 +1571,24 @@ def extend_request(
     someone remembered, and it is recorded with its reason or not
     at all. A second extension, or one after the due date, is refused.
     """
-    request = _open_request(conn, code)
-    day = parse_date(on, "on")
-    if request["extended_on"]:
-        raise StateError(
-            f"{request['code']} was already extended on {request['extended_on']}",
-            code="already_extended",
-        )
-    if day.isoformat() > str(request["due_on"]):
-        raise StateError(
-            f"{request['code']} fell due {request['due_on']}; too late to extend",
-            code="extension_too_late",
-        )
-    if day.isoformat() < str(request["received_on"]):
-        raise ValidationError("extension cannot precede receipt", code="bad_range")
-    new_due = parse_date(str(request["due_on"]), "due_on") + timedelta(days=REQUEST_EXTENSION_DAYS)
     with mutate(conn):
+        request = _open_request(conn, code)
+        day = parse_date(on, "on")
+        if request["extended_on"]:
+            raise StateError(
+                f"{request['code']} was already extended on {request['extended_on']}",
+                code="already_extended",
+            )
+        if day.isoformat() > str(request["due_on"]):
+            raise StateError(
+                f"{request['code']} fell due {request['due_on']}; too late to extend",
+                code="extension_too_late",
+            )
+        if day.isoformat() < str(request["received_on"]):
+            raise ValidationError("extension cannot precede receipt", code="bad_range")
+        new_due = parse_date(str(request["due_on"]), "due_on") + timedelta(
+            days=REQUEST_EXTENSION_DAYS
+        )
         conn.execute(
             "UPDATE subject_requests SET extended_on = ?, extension_reason = ?,"
             " due_on = ? WHERE id = ?",
@@ -1620,14 +1624,14 @@ def set_request_fee(
     Ordinary requests are free: a positive fee without the
     manifestly-unfounded-or-repeat flag is refused outright.
     """
-    request = _open_request(conn, code)
-    fee = bounded_int(fee_cents, "fee_cents", minimum=0, maximum=MAX_MONEY_CENTS)
-    if fee > 0 and not manifestly_unfounded:
-        raise ValidationError(
-            "a fee may only be charged for a manifestly unfounded or repeat request",
-            code="fee_not_allowed",
-        )
     with mutate(conn):
+        request = _open_request(conn, code)
+        fee = bounded_int(fee_cents, "fee_cents", minimum=0, maximum=MAX_MONEY_CENTS)
+        if fee > 0 and not manifestly_unfounded:
+            raise ValidationError(
+                "a fee may only be charged for a manifestly unfounded or repeat request",
+                code="fee_not_allowed",
+            )
         conn.execute(
             "UPDATE subject_requests SET fee_cents = ?, fee_waived = ? WHERE id = ?",
             (fee, int(waived), request["id"]),
@@ -1645,13 +1649,13 @@ def set_request_fee(
 
 def pay_request_fee(conn: sqlite3.Connection, actor: str, code: str, *, on: str) -> dict[str, Any]:
     """Record payment of a charged request fee."""
-    request = _open_request(conn, code)
-    if int(request["fee_outstanding_cents"]) <= 0:
-        raise StateError(f"{request['code']} has no fee outstanding", code="no_fee_due")
-    day = parse_date(on, "on")
-    if day.isoformat() < str(request["received_on"]):
-        raise ValidationError("payment cannot precede receipt", code="bad_range")
     with mutate(conn):
+        request = _open_request(conn, code)
+        if int(request["fee_outstanding_cents"]) <= 0:
+            raise StateError(f"{request['code']} has no fee outstanding", code="no_fee_due")
+        day = parse_date(on, "on")
+        if day.isoformat() < str(request["received_on"]):
+            raise ValidationError("payment cannot precede receipt", code="bad_range")
         conn.execute(
             "UPDATE subject_requests SET fee_paid_on = ? WHERE id = ?",
             (day.isoformat(), request["id"]),
@@ -1682,38 +1686,38 @@ def fulfil_request(
     and for erasure no active legal hold on the person and no
     recorded retention obligation standing in the way.
     """
-    request = _open_request(conn, code)
-    day = parse_date(on, "on")
-    if not request["identity_verified_on"]:
-        raise StateError(
-            f"{request['code']} identity is not verified yet", code="identity_required"
-        )
-    if request["status"] != "in_progress":
-        raise StateError(
-            f"{request['code']} is {request['status']}; start it before fulfilling",
-            code="bad_transition",
-        )
-    if day.isoformat() < str(request["received_on"]):
-        raise ValidationError("fulfilment cannot precede receipt", code="bad_range")
-    if int(request["fee_outstanding_cents"]) > 0:
-        raise StateError(
-            f"{request['code']} fee is outstanding; settle or waive it first",
-            code="fee_outstanding",
-        )
-    if request["kind"] == "erasure":
-        if int(request["active_legal_holds"]) > 0:
-            raise StateError(
-                f"{request['code']} erasure is blocked by an active legal hold",
-                code="legal_hold",
-            )
-        if request["hold_reason"]:
-            raise StateError(
-                f"{request['code']} erasure is blocked: {request['hold_reason']}",
-                code="retention_obligation",
-            )
-    affected = bounded_int(records_affected, "records_affected", minimum=0, maximum=100_000_000)
-    summary = clean_text(response_summary, "response_summary", max_length=2000)
     with mutate(conn):
+        request = _open_request(conn, code)
+        day = parse_date(on, "on")
+        if not request["identity_verified_on"]:
+            raise StateError(
+                f"{request['code']} identity is not verified yet", code="identity_required"
+            )
+        if request["status"] != "in_progress":
+            raise StateError(
+                f"{request['code']} is {request['status']}; start it before fulfilling",
+                code="bad_transition",
+            )
+        if day.isoformat() < str(request["received_on"]):
+            raise ValidationError("fulfilment cannot precede receipt", code="bad_range")
+        if int(request["fee_outstanding_cents"]) > 0:
+            raise StateError(
+                f"{request['code']} fee is outstanding; settle or waive it first",
+                code="fee_outstanding",
+            )
+        if request["kind"] == "erasure":
+            if int(request["active_legal_holds"]) > 0:
+                raise StateError(
+                    f"{request['code']} erasure is blocked by an active legal hold",
+                    code="legal_hold",
+                )
+            if request["hold_reason"]:
+                raise StateError(
+                    f"{request['code']} erasure is blocked: {request['hold_reason']}",
+                    code="retention_obligation",
+                )
+        affected = bounded_int(records_affected, "records_affected", minimum=0, maximum=100_000_000)
+        summary = clean_text(response_summary, "response_summary", max_length=2000)
         conn.execute(
             "UPDATE subject_requests SET status = 'fulfilled', closed_on = ?,"
             " response_summary = ?, records_affected = ? WHERE id = ?",
@@ -1738,11 +1742,11 @@ def refuse_request(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str, grounds: str
 ) -> dict[str, Any]:
     """Refuse a request, with the grounds on the record."""
-    request = _open_request(conn, code)
-    day = parse_date(on, "on")
-    if day.isoformat() < str(request["received_on"]):
-        raise ValidationError("refusal cannot precede receipt", code="bad_range")
     with mutate(conn):
+        request = _open_request(conn, code)
+        day = parse_date(on, "on")
+        if day.isoformat() < str(request["received_on"]):
+            raise ValidationError("refusal cannot precede receipt", code="bad_range")
         conn.execute(
             "UPDATE subject_requests SET status = 'refused', closed_on = ?,"
             " refusal_grounds = ? WHERE id = ?",
@@ -1763,11 +1767,11 @@ def withdraw_request(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str, note: str = ""
 ) -> dict[str, Any]:
     """Record the requester withdrawing their request."""
-    request = _open_request(conn, code)
-    day = parse_date(on, "on")
-    if day.isoformat() < str(request["received_on"]):
-        raise ValidationError("withdrawal cannot precede receipt", code="bad_range")
     with mutate(conn):
+        request = _open_request(conn, code)
+        day = parse_date(on, "on")
+        if day.isoformat() < str(request["received_on"]):
+            raise ValidationError("withdrawal cannot precede receipt", code="bad_range")
         conn.execute(
             "UPDATE subject_requests SET status = 'withdrawn', closed_on = ? WHERE id = ?",
             (day.isoformat(), request["id"]),
@@ -1826,10 +1830,10 @@ def place_hold(
         raise ValidationError(
             "a legal hold scopes to exactly one of person or activity", code="bad_scope"
         )
-    person = people.get_person(conn, person_code) if person_code else None
-    activity = get_activity(conn, activity_code) if activity_code else None
-    day = parse_date(placed_on, "placed_on")
     with mutate(conn):
+        person = people.get_person(conn, person_code) if person_code else None
+        activity = get_activity(conn, activity_code) if activity_code else None
+        day = parse_date(placed_on, "placed_on")
         _check_unique(conn, "legal_holds", hold_code, "hold")
         cursor = conn.execute(
             "INSERT INTO legal_holds (code, person_id, activity_id, reason,"
@@ -1863,13 +1867,13 @@ def release_hold(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str, note: str
 ) -> dict[str, Any]:
     """Release a legal hold, with the reason it no longer applies."""
-    hold = get_hold(conn, code)
-    if hold["status"] != "active":
-        raise StateError(f"{hold['code']} is already released", code="bad_transition")
-    day = parse_date(on, "on")
-    if day.isoformat() < str(hold["placed_on"]):
-        raise ValidationError("release cannot precede placement", code="bad_range")
     with mutate(conn):
+        hold = get_hold(conn, code)
+        if hold["status"] != "active":
+            raise StateError(f"{hold['code']} is already released", code="bad_transition")
+        day = parse_date(on, "on")
+        if day.isoformat() < str(hold["placed_on"]):
+            raise ValidationError("release cannot precede placement", code="bad_range")
         conn.execute(
             "UPDATE legal_holds SET status = 'released', released_on = ?,"
             " release_note = ? WHERE id = ?",
@@ -1934,35 +1938,35 @@ def record_disposal_review(
     more than twelve months out. One review per activity and period.
     """
     review_code = clean_code(code, "disposal code")
-    activity = get_activity(conn, activity_code)
-    chosen = _choice(action, DISPOSAL_ACTIONS, "action")
-    day = parse_date(reviewed_on, "reviewed_on")
-    due_count = bounded_int(records_due, "records_due", minimum=0, maximum=100_000_000)
-    label = clean_text(period_label, "period_label", max_length=60)
-    next_review: str | None = None
-    if next_review_on is not None:
-        upcoming = parse_date(next_review_on, "next_review_on")
-        if upcoming <= day:
-            raise ValidationError("next_review_on must follow the review", code="bad_range")
-        if upcoming > add_months(day, 12):
-            raise ValidationError(
-                "next_review_on must be within twelve months of the review",
-                code="bad_range",
-            )
-        next_review = upcoming.isoformat()
-    if chosen == "retained_with_reason":
-        if not reason.strip():
-            raise ValidationError("retaining records needs a reason", code="reason_required")
-        if next_review is None:
-            raise ValidationError(
-                "retaining records needs a next_review_on", code="next_review_required"
-            )
-    if chosen in ("deleted", "anonymised") and int(activity["active_legal_holds"]) > 0:
-        raise StateError(
-            f"{activity['code']} is under an active legal hold; disposal is blocked",
-            code="legal_hold",
-        )
     with mutate(conn):
+        activity = get_activity(conn, activity_code)
+        chosen = _choice(action, DISPOSAL_ACTIONS, "action")
+        day = parse_date(reviewed_on, "reviewed_on")
+        due_count = bounded_int(records_due, "records_due", minimum=0, maximum=100_000_000)
+        label = clean_text(period_label, "period_label", max_length=60)
+        next_review: str | None = None
+        if next_review_on is not None:
+            upcoming = parse_date(next_review_on, "next_review_on")
+            if upcoming <= day:
+                raise ValidationError("next_review_on must follow the review", code="bad_range")
+            if upcoming > add_months(day, 12):
+                raise ValidationError(
+                    "next_review_on must be within twelve months of the review",
+                    code="bad_range",
+                )
+            next_review = upcoming.isoformat()
+        if chosen == "retained_with_reason":
+            if not reason.strip():
+                raise ValidationError("retaining records needs a reason", code="reason_required")
+            if next_review is None:
+                raise ValidationError(
+                    "retaining records needs a next_review_on", code="next_review_required"
+                )
+        if chosen in ("deleted", "anonymised") and int(activity["active_legal_holds"]) > 0:
+            raise StateError(
+                f"{activity['code']} is under an active legal hold; disposal is blocked",
+                code="legal_hold",
+            )
         _check_unique(conn, "disposal_reviews", review_code, "disposal")
         clash = conn.execute(
             "SELECT code FROM disposal_reviews WHERE activity_id = ? AND period_label = ?",
@@ -2144,15 +2148,15 @@ def _breach_moment(breach: dict[str, Any], at: str, field: str) -> datetime:
 
 def contain_breach(conn: sqlite3.Connection, actor: str, code: str, *, at: str) -> dict[str, Any]:
     """Record containment; containment after notification keeps that status."""
-    breach = _open_breach(conn, code)
-    if breach["contained_at"]:
-        raise StateError(
-            f"{breach['code']} was contained at {breach['contained_at']}",
-            code="already_contained",
-        )
-    moment = _breach_moment(breach, at, "at")
-    status = "notified" if breach["notified_regulator_at"] else "contained"
     with mutate(conn):
+        breach = _open_breach(conn, code)
+        if breach["contained_at"]:
+            raise StateError(
+                f"{breach['code']} was contained at {breach['contained_at']}",
+                code="already_contained",
+            )
+        moment = _breach_moment(breach, at, "at")
+        status = "notified" if breach["notified_regulator_at"] else "contained"
         conn.execute(
             "UPDATE data_breaches SET contained_at = ?, status = ? WHERE id = ?",
             (format_datetime(moment), status, breach["id"]),
@@ -2172,14 +2176,14 @@ def notify_regulator(
     conn: sqlite3.Connection, actor: str, code: str, *, at: str, reference: str = ""
 ) -> dict[str, Any]:
     """Record regulator notification; lateness against 72 hours is computed."""
-    breach = _open_breach(conn, code)
-    if breach["notified_regulator_at"]:
-        raise StateError(
-            f"{breach['code']} regulator was notified at {breach['notified_regulator_at']}",
-            code="already_notified",
-        )
-    moment = _breach_moment(breach, at, "at")
     with mutate(conn):
+        breach = _open_breach(conn, code)
+        if breach["notified_regulator_at"]:
+            raise StateError(
+                f"{breach['code']} regulator was notified at {breach['notified_regulator_at']}",
+                code="already_notified",
+            )
+        moment = _breach_moment(breach, at, "at")
         conn.execute(
             "UPDATE data_breaches SET notified_regulator_at = ?,"
             " regulator_reference = ?, status = 'notified' WHERE id = ?",
@@ -2205,17 +2209,17 @@ def notify_regulator(
 
 def notify_subjects(conn: sqlite3.Connection, actor: str, code: str, *, on: str) -> dict[str, Any]:
     """Record that affected people were told about the breach."""
-    breach = _open_breach(conn, code)
-    if breach["subjects_notified_on"]:
-        raise StateError(
-            f"{breach['code']} subjects were notified on {breach['subjects_notified_on']}",
-            code="already_notified",
-        )
-    day = parse_date(on, "on")
-    discovered_day = str(breach["discovered_at"])[:10]
-    if day.isoformat() < discovered_day:
-        raise ValidationError("subject notification cannot precede discovery", code="bad_range")
     with mutate(conn):
+        breach = _open_breach(conn, code)
+        if breach["subjects_notified_on"]:
+            raise StateError(
+                f"{breach['code']} subjects were notified on {breach['subjects_notified_on']}",
+                code="already_notified",
+            )
+        day = parse_date(on, "on")
+        discovered_day = str(breach["discovered_at"])[:10]
+        if day.isoformat() < discovered_day:
+            raise ValidationError("subject notification cannot precede discovery", code="bad_range")
         conn.execute(
             "UPDATE data_breaches SET subjects_notified_on = ? WHERE id = ?",
             (day.isoformat(), breach["id"]),
@@ -2247,23 +2251,23 @@ def close_breach(
     low-risk breach may close on containment alone, with the root
     cause and lessons recorded either way.
     """
-    breach = _open_breach(conn, code)
-    moment = _breach_moment(breach, at, "at")
-    if not breach["contained_at"]:
-        raise StateError(f"{breach['code']} is not contained yet", code="not_contained")
-    if breach["risk"] in ("medium", "high") and not breach["notified_regulator_at"]:
-        raise StateError(
-            f"{breach['code']} is {breach['risk']} risk; the regulator must be notified",
-            code="regulator_not_notified",
-        )
-    if breach["risk"] == "high" and not breach["subjects_notified_on"]:
-        raise StateError(
-            f"{breach['code']} is high risk; affected people must be told before closing",
-            code="subjects_not_notified",
-        )
-    cause = clean_text(root_cause, "root_cause", max_length=2000)
-    learned = clean_text(lessons, "lessons", max_length=2000)
     with mutate(conn):
+        breach = _open_breach(conn, code)
+        moment = _breach_moment(breach, at, "at")
+        if not breach["contained_at"]:
+            raise StateError(f"{breach['code']} is not contained yet", code="not_contained")
+        if breach["risk"] in ("medium", "high") and not breach["notified_regulator_at"]:
+            raise StateError(
+                f"{breach['code']} is {breach['risk']} risk; the regulator must be notified",
+                code="regulator_not_notified",
+            )
+        if breach["risk"] == "high" and not breach["subjects_notified_on"]:
+            raise StateError(
+                f"{breach['code']} is high risk; affected people must be told before closing",
+                code="subjects_not_notified",
+            )
+        cause = clean_text(root_cause, "root_cause", max_length=2000)
+        learned = clean_text(lessons, "lessons", max_length=2000)
         conn.execute(
             "UPDATE data_breaches SET status = 'closed', closed_at = ?,"
             " root_cause = ?, lessons = ? WHERE id = ?",

@@ -165,30 +165,30 @@ def add_case(
         raise ValidationError("an incident cannot be low severity", code="bad_severity")
     email = clean_email(patron_email, "patron_email")
     opened = _moment(opened_at, "opened_at")
-    if performance_id is not None:
-        found = conn.execute(
-            "SELECT id FROM performances WHERE id = ?", (performance_id,)
-        ).fetchone()
-        if found is None:
-            raise NotFoundError(
-                f"performance #{performance_id} does not exist", code="performance_not_found"
-            )
-    if not allow_duplicate:
-        duplicate = conn.execute(
-            "SELECT reference FROM patron_cases WHERE patron_email = ?"
-            " AND category = ? AND performance_id IS ?"
-            " AND status IN ('open', 'acknowledged', 'in_progress')"
-            " ORDER BY id LIMIT 1",
-            (email, category, performance_id),
-        ).fetchone()
-        if duplicate is not None:
-            raise ConflictError(
-                f"{email} already has open case {duplicate['reference']}"
-                f" for {category} on this performance",
-                code="probable_duplicate",
-            )
-    first_due, resolution_due = _dues(opened, severity)
     with mutate(conn):
+        if performance_id is not None:
+            found = conn.execute(
+                "SELECT id FROM performances WHERE id = ?", (performance_id,)
+            ).fetchone()
+            if found is None:
+                raise NotFoundError(
+                    f"performance #{performance_id} does not exist", code="performance_not_found"
+                )
+        if not allow_duplicate:
+            duplicate = conn.execute(
+                "SELECT reference FROM patron_cases WHERE patron_email = ?"
+                " AND category = ? AND performance_id IS ?"
+                " AND status IN ('open', 'acknowledged', 'in_progress')"
+                " ORDER BY id LIMIT 1",
+                (email, category, performance_id),
+            ).fetchone()
+            if duplicate is not None:
+                raise ConflictError(
+                    f"{email} already has open case {duplicate['reference']}"
+                    f" for {category} on this performance",
+                    code="probable_duplicate",
+                )
+        first_due, resolution_due = _dues(opened, severity)
         cursor = conn.execute(
             "INSERT INTO patron_cases (reference, kind, category, channel,"
             " patron_name, patron_email, subject, detail, severity, status,"
@@ -276,16 +276,18 @@ def assign_case(
     conn: sqlite3.Connection, actor: str, case_id: int, *, person_code: str, at: str
 ) -> dict[str, Any]:
     """Assign (or reassign) an open case to an active staff member."""
-    case = _case_view(conn, case_id)
-    if case["status"] == "closed":
-        raise StateError(f"case {case['reference']} is closed", code="case_closed")
-    person = people.get_person(conn, person_code)
-    if person["status"] != "active":
-        raise StateError(f"{person['code']} is not an active staff member", code="person_inactive")
-    moment = _moment(at)
-    if format_datetime(moment) < case["opened_at"]:
-        raise ValidationError("assignment cannot predate the case opening", code="bad_time")
     with mutate(conn):
+        case = _case_view(conn, case_id)
+        if case["status"] == "closed":
+            raise StateError(f"case {case['reference']} is closed", code="case_closed")
+        person = people.get_person(conn, person_code)
+        if person["status"] != "active":
+            raise StateError(
+                f"{person['code']} is not an active staff member", code="person_inactive"
+            )
+        moment = _moment(at)
+        if format_datetime(moment) < case["opened_at"]:
+            raise ValidationError("assignment cannot predate the case opening", code="bad_time")
         conn.execute(
             "UPDATE patron_cases SET assignee_person_id = ? WHERE id = ?",
             (person["id"], case_id),
@@ -314,36 +316,36 @@ def _transition(
     action: str,
     extra: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    case = _case_view(conn, case_id)
-    if case["status"] not in from_statuses:
-        raise StateError(
-            f"case {case['reference']} is {case['status']};" f" it cannot become {to_status}",
-            code="bad_transition",
-        )
-    moment = _moment(at)
-    if format_datetime(moment) < case["opened_at"]:
-        raise ValidationError("the change cannot predate the case opening", code="bad_time")
-    updates = extra or {}
-    assignments = (
-        ", "
-        + records.assignments_sql(
-            updates,
-            frozenset(
-                {
-                    "closed_at",
-                    "compensation_cents",
-                    "compensation_kind",
-                    "first_responded_at",
-                    "resolution_summary",
-                    "resolved_at",
-                    "satisfaction_score",
-                }
-            ),
-        )
-        if updates
-        else ""
-    )
     with mutate(conn):
+        case = _case_view(conn, case_id)
+        if case["status"] not in from_statuses:
+            raise StateError(
+                f"case {case['reference']} is {case['status']};" f" it cannot become {to_status}",
+                code="bad_transition",
+            )
+        moment = _moment(at)
+        if format_datetime(moment) < case["opened_at"]:
+            raise ValidationError("the change cannot predate the case opening", code="bad_time")
+        updates = extra or {}
+        assignments = (
+            ", "
+            + records.assignments_sql(
+                updates,
+                frozenset(
+                    {
+                        "closed_at",
+                        "compensation_cents",
+                        "compensation_kind",
+                        "first_responded_at",
+                        "resolution_summary",
+                        "resolved_at",
+                        "satisfaction_score",
+                    }
+                ),
+            )
+            if updates
+            else ""
+        )
         conn.execute(
             f"UPDATE patron_cases SET status = ?{assignments} WHERE id = ?",
             (to_status, *updates.values(), case_id),
@@ -402,14 +404,14 @@ def add_event(
     The first response stamps the first-response clock; notes do not.
     """
     kind = _choice(kind, ("note", "response"), "kind")
-    case = _case_view(conn, case_id)
-    if case["status"] == "closed":
-        raise StateError(f"case {case['reference']} is closed", code="case_closed")
-    moment = _moment(at)
-    if format_datetime(moment) < case["opened_at"]:
-        raise ValidationError("the event cannot predate the case opening", code="bad_time")
-    text = clean_text(body, "body", max_length=2000)
     with mutate(conn):
+        case = _case_view(conn, case_id)
+        if case["status"] == "closed":
+            raise StateError(f"case {case['reference']} is closed", code="case_closed")
+        moment = _moment(at)
+        if format_datetime(moment) < case["opened_at"]:
+            raise ValidationError("the event cannot predate the case opening", code="bad_time")
+        text = clean_text(body, "body", max_length=2000)
         _event(conn, case_id, kind, text, moment, actor)
         if kind == "response" and case["first_responded_at"] is None:
             conn.execute(
@@ -434,21 +436,23 @@ def escalate_case(
     conn: sqlite3.Connection, actor: str, case_id: int, *, at: str, reason: str = ""
 ) -> dict[str, Any]:
     """Raise severity one step and tighten both SLA clocks."""
-    case = _case_view(conn, case_id)
-    if not case["is_open"]:
-        raise StateError(
-            f"case {case['reference']} is {case['status']}; only open cases escalate",
-            code="bad_transition",
-        )
-    index = SEVERITIES.index(case["severity"])
-    if index == len(SEVERITIES) - 1:
-        raise StateError(f"case {case['reference']} is already critical", code="already_critical")
-    moment = _moment(at)
-    severity = SEVERITIES[index + 1]
-    opened = parse_datetime(case["opened_at"], "opened_at")
-    first_due, resolution_due = _dues(opened, severity)
-    note = clean_text(reason, "reason", max_length=500, allow_empty=True)
     with mutate(conn):
+        case = _case_view(conn, case_id)
+        if not case["is_open"]:
+            raise StateError(
+                f"case {case['reference']} is {case['status']}; only open cases escalate",
+                code="bad_transition",
+            )
+        index = SEVERITIES.index(case["severity"])
+        if index == len(SEVERITIES) - 1:
+            raise StateError(
+                f"case {case['reference']} is already critical", code="already_critical"
+            )
+        moment = _moment(at)
+        severity = SEVERITIES[index + 1]
+        opened = parse_datetime(case["opened_at"], "opened_at")
+        first_due, resolution_due = _dues(opened, severity)
+        note = clean_text(reason, "reason", max_length=500, allow_empty=True)
         conn.execute(
             "UPDATE patron_cases SET severity = ?, first_response_due = ?,"
             " resolution_due = ?, escalated_at = ? WHERE id = ?",
@@ -552,26 +556,26 @@ def reopen_case(
     conn: sqlite3.Connection, actor: str, case_id: int, *, at: str, reason: str
 ) -> dict[str, Any]:
     """Reopen a resolved/closed case inside the thirty-day window."""
-    case = _case_view(conn, case_id)
-    if case["status"] not in ("resolved", "closed"):
-        raise StateError(
-            f"case {case['reference']} is {case['status']}; only resolved"
-            " or closed cases reopen",
-            code="bad_transition",
-        )
-    moment = _moment(at)
-    resolved = parse_datetime(case["resolved_at"], "resolved_at")
-    if moment < resolved:
-        raise ValidationError("reopening cannot predate the resolution", code="bad_time")
-    if moment > resolved + timedelta(days=REOPEN_WINDOW_DAYS):
-        raise StateError(
-            f"case {case['reference']} was resolved more than"
-            f" {REOPEN_WINDOW_DAYS} days ago; open a new case instead",
-            code="reopen_window_passed",
-        )
-    first_due, resolution_due = _dues(moment, case["severity"])
-    note = clean_text(reason, "reason", max_length=500)
     with mutate(conn):
+        case = _case_view(conn, case_id)
+        if case["status"] not in ("resolved", "closed"):
+            raise StateError(
+                f"case {case['reference']} is {case['status']}; only resolved"
+                " or closed cases reopen",
+                code="bad_transition",
+            )
+        moment = _moment(at)
+        resolved = parse_datetime(case["resolved_at"], "resolved_at")
+        if moment < resolved:
+            raise ValidationError("reopening cannot predate the resolution", code="bad_time")
+        if moment > resolved + timedelta(days=REOPEN_WINDOW_DAYS):
+            raise StateError(
+                f"case {case['reference']} was resolved more than"
+                f" {REOPEN_WINDOW_DAYS} days ago; open a new case instead",
+                code="reopen_window_passed",
+            )
+        first_due, resolution_due = _dues(moment, case["severity"])
+        note = clean_text(reason, "reason", max_length=500)
         conn.execute(
             "UPDATE patron_cases SET status = 'in_progress', resolved_at = NULL,"
             " closed_at = NULL, satisfaction_score = NULL, resolution_summary = '',"

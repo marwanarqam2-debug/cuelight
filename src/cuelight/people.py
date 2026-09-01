@@ -153,10 +153,10 @@ def set_person_status(
 ) -> dict[str, Any]:
     """Activate/deactivate a person; deactivation is blocked by live contracts."""
     _choice(status, ("active", "inactive"), "status")
-    person = get_person(conn, code)
-    if person["status"] == status:
-        raise StateError(f"person {person['code']} is already {status}", code="no_change")
     with mutate(conn):
+        person = get_person(conn, code)
+        if person["status"] == status:
+            raise StateError(f"person {person['code']} is already {status}", code="no_change")
         if status == "inactive":
             live = conn.execute(
                 "SELECT COUNT(*) AS n FROM contracts WHERE person_id = ?"
@@ -238,16 +238,16 @@ def add_contract(
             "a contract needs a weekly fee, a per-performance fee, or both",
             code="no_fee",
         )
-    person = get_person(conn, person_code)
-    if person["status"] != "active":
-        raise StateError(f"person {person['code']} is inactive", code="person_inactive")
-    production = productions.get_production(conn, production_code)
-    if production["status"] in productions.FROZEN:
-        raise StateError(
-            f"production {production['code']} is {production['status']}",
-            code="production_frozen",
-        )
     with mutate(conn):
+        person = get_person(conn, person_code)
+        if person["status"] != "active":
+            raise StateError(f"person {person['code']} is inactive", code="person_inactive")
+        production = productions.get_production(conn, production_code)
+        if production["status"] in productions.FROZEN:
+            raise StateError(
+                f"production {production['code']} is {production['status']}",
+                code="production_frozen",
+            )
         duplicate = conn.execute(
             "SELECT id FROM contracts WHERE person_id = ? AND production_id = ?"
             " AND engagement = ? AND status NOT IN ('declined', 'terminated',"
@@ -325,18 +325,18 @@ def set_contract_status(
 ) -> dict[str, Any]:
     """Move a contract through its lifecycle; signing checks clashes."""
     _choice(status, CONTRACT_STATUSES, "status")
-    row = conn.execute("SELECT * FROM contracts WHERE id = ?", (contract_id,)).fetchone()
-    if row is None:
-        raise NotFoundError(f"contract #{contract_id} not found", code="contract_not_found")
-    contract = row_dict(row)
-    contract = require_not_none(contract, "contract")
-    allowed = CONTRACT_TRANSITIONS[str(contract["status"])]
-    if status not in allowed:
-        raise StateError(
-            f"contract #{contract_id} cannot move from {contract['status']} to {status}",
-            code="bad_transition",
-        )
     with mutate(conn):
+        row = conn.execute("SELECT * FROM contracts WHERE id = ?", (contract_id,)).fetchone()
+        if row is None:
+            raise NotFoundError(f"contract #{contract_id} not found", code="contract_not_found")
+        contract = row_dict(row)
+        contract = require_not_none(contract, "contract")
+        allowed = CONTRACT_TRANSITIONS[str(contract["status"])]
+        if status not in allowed:
+            raise StateError(
+                f"contract #{contract_id} cannot move from {contract['status']} to {status}",
+                code="bad_transition",
+            )
         if status == "signed":
             _check_signing_rules(conn, contract)
         conn.execute("UPDATE contracts SET status = ? WHERE id = ?", (status, contract_id))
@@ -440,19 +440,19 @@ def offer_casting(
 ) -> dict[str, Any]:
     """Offer a role to a person (principal/understudy/alternate/swing)."""
     _choice(kind, CASTING_KINDS, "kind")
-    production = productions.get_production(conn, production_code)
-    if production["status"] in productions.FROZEN:
-        raise StateError(
-            f"production {production['code']} is {production['status']}",
-            code="production_frozen",
-        )
-    role = productions.get_role(conn, production_code, role_code)
-    if role["status"] == "cut":
-        raise StateError(f"role {role['code']} has been cut", code="role_cut")
-    person = get_person(conn, person_code)
-    if person["status"] != "active":
-        raise StateError(f"person {person['code']} is inactive", code="person_inactive")
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        if production["status"] in productions.FROZEN:
+            raise StateError(
+                f"production {production['code']} is {production['status']}",
+                code="production_frozen",
+            )
+        role = productions.get_role(conn, production_code, role_code)
+        if role["status"] == "cut":
+            raise StateError(f"role {role['code']} has been cut", code="role_cut")
+        person = get_person(conn, person_code)
+        if person["status"] != "active":
+            raise StateError(f"person {person['code']} is inactive", code="person_inactive")
         live = conn.execute(
             "SELECT * FROM casting WHERE role_id = ? AND person_id = ?"
             " AND status IN ('offered', 'confirmed')",
@@ -496,26 +496,26 @@ def set_casting_status(
 ) -> dict[str, Any]:
     """Confirm/decline/withdraw a casting offer, enforcing cast rules."""
     _choice(status, CASTING_STATUSES, "status")
-    row = conn.execute("SELECT * FROM casting WHERE id = ?", (casting_id,)).fetchone()
-    if row is None:
-        raise NotFoundError(f"casting #{casting_id} not found", code="casting_not_found")
-    casting = row_dict(row)
-    casting = require_not_none(casting, "casting")
-    if casting["status"] in ("declined", "withdrawn"):
-        raise StateError(
-            f"casting #{casting_id} is {casting['status']} and final",
-            code="casting_final",
-        )
-    if casting["status"] == status:
-        raise StateError(f"casting #{casting_id} is already {status}", code="no_change")
-    role_row = conn.execute(
-        "SELECT r.*, pr.code AS production_code FROM roles r"
-        " JOIN productions pr ON pr.id = r.production_id WHERE r.id = ?",
-        (casting["role_id"],),
-    ).fetchone()
-    role = row_dict(role_row)
-    role = require_not_none(role, "role")
     with mutate(conn):
+        row = conn.execute("SELECT * FROM casting WHERE id = ?", (casting_id,)).fetchone()
+        if row is None:
+            raise NotFoundError(f"casting #{casting_id} not found", code="casting_not_found")
+        casting = row_dict(row)
+        casting = require_not_none(casting, "casting")
+        if casting["status"] in ("declined", "withdrawn"):
+            raise StateError(
+                f"casting #{casting_id} is {casting['status']} and final",
+                code="casting_final",
+            )
+        if casting["status"] == status:
+            raise StateError(f"casting #{casting_id} is already {status}", code="no_change")
+        role_row = conn.execute(
+            "SELECT r.*, pr.code AS production_code FROM roles r"
+            " JOIN productions pr ON pr.id = r.production_id WHERE r.id = ?",
+            (casting["role_id"],),
+        ).fetchone()
+        role = row_dict(role_row)
+        role = require_not_none(role, "role")
         if status == "confirmed":
             if role["status"] == "cut":
                 raise StateError(f"role {role['code']} has been cut", code="role_cut")
@@ -621,8 +621,8 @@ def add_unavailability(
     end = parse_date(ends_on, "ends_on")
     if end < start:
         raise ValidationError("ends_on is before starts_on", code="bad_date_range")
-    person = get_person(conn, person_code)
     with mutate(conn):
+        person = get_person(conn, person_code)
         cursor = conn.execute(
             "INSERT INTO unavailability (person_id, starts_on, ends_on, reason)"
             " VALUES (?, ?, ?, ?)",

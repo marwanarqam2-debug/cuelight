@@ -428,19 +428,19 @@ def add_puppet(
     )
     production_id: int | None = None
     production_label: str | None = None
-    if production_code is not None:
-        production = productions.get_production(conn, production_code)
-        if production["status"] in productions.FROZEN:
-            raise StateError(
-                f"production {production['code']} is {production['status']}",
-                code="production_frozen",
-            )
-        production_id = int(production["id"])
-        production_label = str(production["code"])
-    builder_id: int | None = None
-    if builder_code is not None:
-        builder_id = int(active_person(conn, builder_code, "builder")["id"])
     with mutate(conn):
+        if production_code is not None:
+            production = productions.get_production(conn, production_code)
+            if production["status"] in productions.FROZEN:
+                raise StateError(
+                    f"production {production['code']} is {production['status']}",
+                    code="production_frozen",
+                )
+            production_id = int(production["id"])
+            production_label = str(production["code"])
+        builder_id: int | None = None
+        if builder_code is not None:
+            builder_id = int(active_person(conn, builder_code, "builder")["id"])
         if conn.execute("SELECT id FROM puppets WHERE code = ?", (puppet_code,)).fetchone():
             raise ConflictError(f"puppet {puppet_code} already exists", code="puppet_exists")
         cursor = conn.execute(
@@ -539,11 +539,11 @@ def mark_ready(conn: sqlite3.Connection, actor: str, code: str, *, as_of: str) -
     """
     actor = require_actor(actor)
     day = parse_date(as_of, "as_of")
-    puppet = _puppet_record(conn, code)
-    if puppet["status"] == "ready":
-        raise StateError(f"puppet {puppet['code']} is already ready", code="no_change")
-    _refuse_retired(puppet, "ready marking")
     with mutate(conn):
+        puppet = _puppet_record(conn, code)
+        if puppet["status"] == "ready":
+            raise StateError(f"puppet {puppet['code']} is already ready", code="no_change")
+        _refuse_retired(puppet, "ready marking")
         _enforce_ready_gate(conn, puppet, day)
         conn.execute("UPDATE puppets SET status = 'ready' WHERE id = ?", (puppet["id"],))
         audit.record(
@@ -564,11 +564,11 @@ def mark_ready(conn: sqlite3.Connection, actor: str, code: str, *, as_of: str) -
 def mark_repair(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Send a ready or in-build puppet to the workshop."""
     actor = require_actor(actor)
-    puppet = _puppet_record(conn, code)
-    if puppet["status"] == "in_repair":
-        raise StateError(f"puppet {puppet['code']} is already in repair", code="no_change")
-    _refuse_retired(puppet, "repair")
     with mutate(conn):
+        puppet = _puppet_record(conn, code)
+        if puppet["status"] == "in_repair":
+            raise StateError(f"puppet {puppet['code']} is already in repair", code="no_change")
+        _refuse_retired(puppet, "repair")
         conn.execute("UPDATE puppets SET status = 'in_repair' WHERE id = ?", (puppet["id"],))
         audit.record(
             conn,
@@ -589,10 +589,10 @@ def retire_puppet(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, 
     the department cancels or reassigns them.
     """
     actor = require_actor(actor)
-    puppet = _puppet_record(conn, code)
-    if puppet["status"] == "retired":
-        raise StateError(f"puppet {puppet['code']} is already retired", code="no_change")
     with mutate(conn):
+        puppet = _puppet_record(conn, code)
+        if puppet["status"] == "retired":
+            raise StateError(f"puppet {puppet['code']} is already retired", code="no_change")
         conn.execute("UPDATE puppets SET status = 'retired' WHERE id = ?", (puppet["id"],))
         audit.record(
             conn,
@@ -633,10 +633,10 @@ def add_operator(
         raise ValidationError(
             "certification requires a trained_on date", code="certification_untrained"
         )
-    puppet = _puppet_record(conn, puppet_code)
-    _refuse_retired(puppet, "operators")
-    person = active_person(conn, person_code, "operator")
     with mutate(conn):
+        puppet = _puppet_record(conn, puppet_code)
+        _refuse_retired(puppet, "operators")
+        person = active_person(conn, person_code, "operator")
         clash = conn.execute(
             "SELECT id FROM puppet_operators WHERE puppet_id = ?" " AND person_id = ? AND role = ?",
             (puppet["id"], person["id"], role),
@@ -746,21 +746,21 @@ def certify_operator(
     """Certify one operator; a training date must be on record."""
     actor = require_actor(actor)
     trained = parse_date(trained_on, "trained_on") if trained_on is not None else None
-    operator = get_operator(conn, puppet_code, person_code, role)
-    puppet = _puppet_record(conn, puppet_code)
-    _refuse_retired(puppet, "operator certification")
-    person = active_person(conn, person_code, "operator")
-    if operator["certified"]:
-        raise StateError(
-            f"{person['code']} is already a certified {role} on {puppet['code']}",
-            code="no_change",
-        )
-    effective = trained.isoformat() if trained is not None else operator["trained_on"]
-    if effective is None:
-        raise ValidationError(
-            "certification requires a trained_on date", code="certification_untrained"
-        )
     with mutate(conn):
+        operator = get_operator(conn, puppet_code, person_code, role)
+        puppet = _puppet_record(conn, puppet_code)
+        _refuse_retired(puppet, "operator certification")
+        person = active_person(conn, person_code, "operator")
+        if operator["certified"]:
+            raise StateError(
+                f"{person['code']} is already a certified {role} on {puppet['code']}",
+                code="no_change",
+            )
+        effective = trained.isoformat() if trained is not None else operator["trained_on"]
+        if effective is None:
+            raise ValidationError(
+                "certification requires a trained_on date", code="certification_untrained"
+            )
         conn.execute(
             "UPDATE puppet_operators SET certified = 1, trained_on = ? WHERE id = ?",
             (effective, operator["id"]),
@@ -803,9 +803,9 @@ def add_control(
     choice(kind, CONTROL_KINDS, "kind")
     choice(status, CONTROL_STATUSES, "status")
     clean_name = clean_text(name, "name", max_length=120)
-    puppet = _puppet_record(conn, puppet_code)
-    _refuse_retired(puppet, "controls")
     with mutate(conn):
+        puppet = _puppet_record(conn, puppet_code)
+        _refuse_retired(puppet, "controls")
         clash = conn.execute(
             "SELECT name FROM puppet_controls WHERE puppet_id = ?" " AND lower(name) = lower(?)",
             (puppet["id"], clean_name),
@@ -898,10 +898,10 @@ def set_control_status(
     """
     actor = require_actor(actor)
     choice(status, CONTROL_STATUSES, "status")
-    control = get_control(conn, puppet_code, name)
-    if control["status"] == status:
-        raise StateError(f"control {control['name']} is already {status}", code="no_change")
     with mutate(conn):
+        control = get_control(conn, puppet_code, name)
+        if control["status"] == status:
+            raise StateError(f"control {control['name']} is already {status}", code="no_change")
         conn.execute(
             "UPDATE puppet_controls SET status = ? WHERE id = ?",
             (status, control["id"]),
@@ -1032,22 +1032,22 @@ def add_assignment(
     """
     actor = require_actor(actor)
     assignment_code = clean_code(code, "assignment code")
-    puppet = _puppet_record(conn, puppet_code)
-    _refuse_retired(puppet, "assignments")
-    performance = performance_record(conn, performance_id, with_runtime=True)
-    if performance["status"] in ("cancelled", "performed"):
-        raise StateError(
-            f"performance #{performance_id} is {performance['status']}",
-            code="performance_not_live",
-        )
-    lead_id: int | None = None
-    lead_label: str | None = None
-    if lead_operator_code is not None:
-        lead = _validate_lead(conn, puppet, lead_operator_code)
-        lead_id = int(lead["id"])
-        lead_label = str(lead["code"])
-    starts, ends = _performance_window(performance)
     with mutate(conn):
+        puppet = _puppet_record(conn, puppet_code)
+        _refuse_retired(puppet, "assignments")
+        performance = performance_record(conn, performance_id, with_runtime=True)
+        if performance["status"] in ("cancelled", "performed"):
+            raise StateError(
+                f"performance #{performance_id} is {performance['status']}",
+                code="performance_not_live",
+            )
+        lead_id: int | None = None
+        lead_label: str | None = None
+        if lead_operator_code is not None:
+            lead = _validate_lead(conn, puppet, lead_operator_code)
+            lead_id = int(lead["id"])
+            lead_label = str(lead["code"])
+        starts, ends = _performance_window(performance)
         if conn.execute(
             "SELECT id FROM puppet_assignments WHERE code = ?", (assignment_code,)
         ).fetchone():
@@ -1162,69 +1162,74 @@ def confirm_assignment(
     transport overlapping the performance window.
     """
     actor = require_actor(actor)
-    assignment = _assignment_record(conn, code)
-    if assignment["status"] != "planned":
-        raise StateError(
-            f"assignment {assignment['code']} is {assignment['status']}" " and cannot be confirmed",
-            code="bad_assignment_transition",
-        )
-    if assignment["performance_status"] in ("cancelled", "performed"):
-        raise StateError(
-            f"performance #{assignment['performance_id']} is"
-            f" {assignment['performance_status']}",
-            code="performance_not_live",
-        )
-    puppet = _puppet_by_id(conn, int(assignment["puppet_id"]))
-    if puppet["status"] != "ready":
-        raise StateError(
-            f"puppet {puppet['code']} is {puppet['status']};" " only a ready puppet is confirmed",
-            code="puppet_not_ready",
-        )
-    lead_id = assignment["lead_operator_person_id"]
-    if lead_operator_code is not None:
-        lead_id = int(_validate_lead(conn, puppet, lead_operator_code)["id"])
-    if lead_id is None:
-        raise StateError(
-            f"assignment {assignment['code']} has no lead operator named",
-            code="assignment_no_lead",
-        )
-    lead_row = conn.execute("SELECT code, status FROM people WHERE id = ?", (lead_id,)).fetchone()
-    if lead_row is None or lead_row["status"] != "active":
-        raise StateError("the named lead operator is inactive", code="person_inactive")
-    if not _certified_lead(conn, int(puppet["id"]), int(lead_id)):
-        raise StateError(
-            f"{lead_row['code']} is not a certified lead operator" f" of {puppet['code']}",
-            code="lead_not_certified",
-        )
-    broken = _controls_by_status(conn, int(puppet["id"]), "broken")
-    if broken:
-        raise StateError(
-            f"puppet {puppet['code']} has broken control(s): {', '.join(broken)}",
-            code="broken_controls",
-        )
-    damage = _open_damage(conn, int(puppet["id"]), ("major", "critical"))
-    if damage:
-        named = ", ".join(f"{row['code']} ({row['severity']})" for row in damage)
-        raise StateError(
-            f"puppet {puppet['code']} has open major/critical damage: {named}",
-            code="open_damage",
-        )
-    starts, ends = _performance_window(assignment)
-    due = inspection_due_on(puppet)
-    if due is None or starts.date() > due:
-        raise StateError(
-            f"puppet {puppet['code']} inspection is not current on" f" {starts.date().isoformat()}",
-            code="inspection_overdue",
-        )
-    transport = _transport_overlap(conn, int(puppet["id"]), starts, ends)
-    if transport is not None:
-        raise StateError(
-            f"puppet {puppet['code']} is in transport {transport['code']}"
-            f" ({transport['departs_at']} to {transport['arrives_at']})"
-            " across this performance",
-            code="puppet_in_transit",
-        )
     with mutate(conn):
+        assignment = _assignment_record(conn, code)
+        if assignment["status"] != "planned":
+            raise StateError(
+                f"assignment {assignment['code']} is {assignment['status']}"
+                " and cannot be confirmed",
+                code="bad_assignment_transition",
+            )
+        if assignment["performance_status"] in ("cancelled", "performed"):
+            raise StateError(
+                f"performance #{assignment['performance_id']} is"
+                f" {assignment['performance_status']}",
+                code="performance_not_live",
+            )
+        puppet = _puppet_by_id(conn, int(assignment["puppet_id"]))
+        if puppet["status"] != "ready":
+            raise StateError(
+                f"puppet {puppet['code']} is {puppet['status']};"
+                " only a ready puppet is confirmed",
+                code="puppet_not_ready",
+            )
+        lead_id = assignment["lead_operator_person_id"]
+        if lead_operator_code is not None:
+            lead_id = int(_validate_lead(conn, puppet, lead_operator_code)["id"])
+        if lead_id is None:
+            raise StateError(
+                f"assignment {assignment['code']} has no lead operator named",
+                code="assignment_no_lead",
+            )
+        lead_row = conn.execute(
+            "SELECT code, status FROM people WHERE id = ?", (lead_id,)
+        ).fetchone()
+        if lead_row is None or lead_row["status"] != "active":
+            raise StateError("the named lead operator is inactive", code="person_inactive")
+        if not _certified_lead(conn, int(puppet["id"]), int(lead_id)):
+            raise StateError(
+                f"{lead_row['code']} is not a certified lead operator" f" of {puppet['code']}",
+                code="lead_not_certified",
+            )
+        broken = _controls_by_status(conn, int(puppet["id"]), "broken")
+        if broken:
+            raise StateError(
+                f"puppet {puppet['code']} has broken control(s): {', '.join(broken)}",
+                code="broken_controls",
+            )
+        damage = _open_damage(conn, int(puppet["id"]), ("major", "critical"))
+        if damage:
+            named = ", ".join(f"{row['code']} ({row['severity']})" for row in damage)
+            raise StateError(
+                f"puppet {puppet['code']} has open major/critical damage: {named}",
+                code="open_damage",
+            )
+        starts, ends = _performance_window(assignment)
+        due = inspection_due_on(puppet)
+        if due is None or starts.date() > due:
+            raise StateError(
+                f"puppet {puppet['code']} inspection is not current on"
+                f" {starts.date().isoformat()}",
+                code="inspection_overdue",
+            )
+        transport = _transport_overlap(conn, int(puppet["id"]), starts, ends)
+        if transport is not None:
+            raise StateError(
+                f"puppet {puppet['code']} is in transport {transport['code']}"
+                f" ({transport['departs_at']} to {transport['arrives_at']})"
+                " across this performance",
+                code="puppet_in_transit",
+            )
         _check_assignment_conflicts(
             conn,
             puppet=puppet,
@@ -1252,13 +1257,14 @@ def confirm_assignment(
 def cancel_assignment(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Cancel a planned or confirmed assignment."""
     actor = require_actor(actor)
-    assignment = _assignment_record(conn, code)
-    if assignment["status"] not in LIVE_ASSIGNMENT_STATUSES:
-        raise StateError(
-            f"assignment {assignment['code']} is {assignment['status']}" " and cannot be cancelled",
-            code="bad_assignment_transition",
-        )
     with mutate(conn):
+        assignment = _assignment_record(conn, code)
+        if assignment["status"] not in LIVE_ASSIGNMENT_STATUSES:
+            raise StateError(
+                f"assignment {assignment['code']} is {assignment['status']}"
+                " and cannot be cancelled",
+                code="bad_assignment_transition",
+            )
         conn.execute(
             "UPDATE puppet_assignments SET status = 'cancelled' WHERE id = ?",
             (assignment["id"],),
@@ -1277,19 +1283,19 @@ def cancel_assignment(conn: sqlite3.Connection, actor: str, code: str) -> dict[s
 def mark_assignment_performed(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Mark a confirmed assignment performed after the show."""
     actor = require_actor(actor)
-    assignment = _assignment_record(conn, code)
-    if assignment["status"] != "confirmed":
-        raise StateError(
-            f"assignment {assignment['code']} is {assignment['status']};"
-            " only a confirmed assignment is marked performed",
-            code="bad_assignment_transition",
-        )
-    if assignment["performance_status"] == "cancelled":
-        raise StateError(
-            f"performance #{assignment['performance_id']} was cancelled",
-            code="performance_not_live",
-        )
     with mutate(conn):
+        assignment = _assignment_record(conn, code)
+        if assignment["status"] != "confirmed":
+            raise StateError(
+                f"assignment {assignment['code']} is {assignment['status']};"
+                " only a confirmed assignment is marked performed",
+                code="bad_assignment_transition",
+            )
+        if assignment["performance_status"] == "cancelled":
+            raise StateError(
+                f"performance #{assignment['performance_id']} was cancelled",
+                code="performance_not_live",
+            )
         conn.execute(
             "UPDATE puppet_assignments SET status = 'performed' WHERE id = ?",
             (assignment["id"],),
@@ -1388,15 +1394,15 @@ def start_maintenance(
     """Start a scheduled job; a repair takes a ready puppet off stage."""
     actor = require_actor(actor)
     started = parse_date(started_on, "started_on")
-    job = _maintenance_record(conn, code)
-    if job["status"] != "scheduled":
-        raise StateError(
-            f"maintenance {job['code']} is {job['status']} and cannot start",
-            code="bad_maintenance_transition",
-        )
-    puppet = _puppet_by_id(conn, int(job["puppet_id"]))
-    _refuse_retired(puppet, "maintenance")
     with mutate(conn):
+        job = _maintenance_record(conn, code)
+        if job["status"] != "scheduled":
+            raise StateError(
+                f"maintenance {job['code']} is {job['status']} and cannot start",
+                code="bad_maintenance_transition",
+            )
+        puppet = _puppet_by_id(conn, int(job["puppet_id"]))
+        _refuse_retired(puppet, "maintenance")
         conn.execute(
             "UPDATE puppet_maintenance SET status = 'in_progress'," " started_on = ? WHERE id = ?",
             (started.isoformat(), job["id"]),
@@ -1437,19 +1443,19 @@ def complete_maintenance(
     completed = parse_date(completed_on, "completed_on")
     if cost_cents is not None:
         bounded_cents(cost_cents, "cost_cents", maximum=MAX_VALUE_CENTS)
-    job = _maintenance_record(conn, code)
-    if job["status"] != "in_progress":
-        raise StateError(
-            f"maintenance {job['code']} is {job['status']} and cannot complete",
-            code="bad_maintenance_transition",
-        )
-    if completed.isoformat() < str(job["started_on"]):
-        raise ValidationError(
-            "completed_on must not precede started_on", code="bad_maintenance_dates"
-        )
-    puppet = _puppet_by_id(conn, int(job["puppet_id"]))
-    actual = int(job["cost_cents"]) if cost_cents is None else cost_cents
     with mutate(conn):
+        job = _maintenance_record(conn, code)
+        if job["status"] != "in_progress":
+            raise StateError(
+                f"maintenance {job['code']} is {job['status']} and cannot complete",
+                code="bad_maintenance_transition",
+            )
+        if completed.isoformat() < str(job["started_on"]):
+            raise ValidationError(
+                "completed_on must not precede started_on", code="bad_maintenance_dates"
+            )
+        puppet = _puppet_by_id(conn, int(job["puppet_id"]))
+        actual = int(job["cost_cents"]) if cost_cents is None else cost_cents
         conn.execute(
             "UPDATE puppet_maintenance SET status = 'done', completed_on = ?,"
             " cost_cents = ? WHERE id = ?",
@@ -1501,13 +1507,13 @@ def cancel_maintenance(conn: sqlite3.Connection, actor: str, code: str) -> dict[
     via another repair or the ready gate.
     """
     actor = require_actor(actor)
-    job = _maintenance_record(conn, code)
-    if job["status"] not in ("scheduled", "in_progress"):
-        raise StateError(
-            f"maintenance {job['code']} is {job['status']} and cannot be cancelled",
-            code="bad_maintenance_transition",
-        )
     with mutate(conn):
+        job = _maintenance_record(conn, code)
+        if job["status"] not in ("scheduled", "in_progress"):
+            raise StateError(
+                f"maintenance {job['code']} is {job['status']} and cannot be cancelled",
+                code="bad_maintenance_transition",
+            )
         conn.execute(
             "UPDATE puppet_maintenance SET status = 'cancelled' WHERE id = ?",
             (job["id"],),
@@ -1580,11 +1586,11 @@ def add_damage(
     damage_code = clean_code(code, "damage code")
     choice(severity, DAMAGE_SEVERITIES, "severity")
     bounded_cents(repair_cost_cents, "repair_cost_cents", maximum=MAX_VALUE_CENTS)
-    puppet = _puppet_record(conn, puppet_code)
-    _refuse_retired(puppet, "damage reports")
-    if performance_id is not None:
-        performance_record(conn, performance_id, with_runtime=True)
     with mutate(conn):
+        puppet = _puppet_record(conn, puppet_code)
+        _refuse_retired(puppet, "damage reports")
+        if performance_id is not None:
+            performance_record(conn, performance_id, with_runtime=True)
         if conn.execute("SELECT id FROM puppet_damage WHERE code = ?", (damage_code,)).fetchone():
             raise ConflictError(
                 f"puppet damage {damage_code} already exists",
@@ -1659,13 +1665,13 @@ def list_damage(
 def start_damage_repair(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Move an open damage report into repair."""
     actor = require_actor(actor)
-    damage = _damage_record(conn, code)
-    if damage["status"] != "open":
-        raise StateError(
-            f"damage {damage['code']} is {damage['status']}",
-            code="bad_damage_transition",
-        )
     with mutate(conn):
+        damage = _damage_record(conn, code)
+        if damage["status"] != "open":
+            raise StateError(
+                f"damage {damage['code']} is {damage['status']}",
+                code="bad_damage_transition",
+            )
         conn.execute(
             "UPDATE puppet_damage SET status = 'in_repair' WHERE id = ?",
             (damage["id"],),
@@ -1701,19 +1707,21 @@ def repair_damage(
     resolved = parse_date(resolved_on, "resolved_on")
     if repair_cost_cents is not None:
         bounded_cents(repair_cost_cents, "repair_cost_cents", maximum=MAX_VALUE_CENTS)
-    damage = _damage_record(conn, code)
-    if damage["status"] not in OPEN_DAMAGE_STATUSES:
-        raise StateError(
-            f"damage {damage['code']} is {damage['status']} and cannot be repaired",
-            code="bad_damage_transition",
-        )
-    actual = int(damage["repair_cost_cents"]) if repair_cost_cents is None else repair_cost_cents
-    if damage["severity"] in ("major", "critical") and actual <= 0:
-        raise ValidationError(
-            f"{damage['severity']} damage repair must record a repair cost",
-            code="repair_cost_required",
-        )
     with mutate(conn):
+        damage = _damage_record(conn, code)
+        if damage["status"] not in OPEN_DAMAGE_STATUSES:
+            raise StateError(
+                f"damage {damage['code']} is {damage['status']} and cannot be repaired",
+                code="bad_damage_transition",
+            )
+        actual = (
+            int(damage["repair_cost_cents"]) if repair_cost_cents is None else repair_cost_cents
+        )
+        if damage["severity"] in ("major", "critical") and actual <= 0:
+            raise ValidationError(
+                f"{damage['severity']} damage repair must record a repair cost",
+                code="repair_cost_required",
+            )
         conn.execute(
             "UPDATE puppet_damage SET status = 'repaired', resolved_on = ?,"
             " repair_cost_cents = ? WHERE id = ?",
@@ -1743,15 +1751,17 @@ def write_off_damage(
     resolved = parse_date(resolved_on, "resolved_on")
     if repair_cost_cents is not None:
         bounded_cents(repair_cost_cents, "repair_cost_cents", maximum=MAX_VALUE_CENTS)
-    damage = _damage_record(conn, code)
-    if damage["status"] not in OPEN_DAMAGE_STATUSES:
-        raise StateError(
-            f"damage {damage['code']} is {damage['status']}" " and cannot be written off",
-            code="bad_damage_transition",
-        )
-    actual = int(damage["repair_cost_cents"]) if repair_cost_cents is None else repair_cost_cents
-    puppet = _puppet_by_id(conn, int(damage["puppet_id"]))
     with mutate(conn):
+        damage = _damage_record(conn, code)
+        if damage["status"] not in OPEN_DAMAGE_STATUSES:
+            raise StateError(
+                f"damage {damage['code']} is {damage['status']}" " and cannot be written off",
+                code="bad_damage_transition",
+            )
+        actual = (
+            int(damage["repair_cost_cents"]) if repair_cost_cents is None else repair_cost_cents
+        )
+        puppet = _puppet_by_id(conn, int(damage["puppet_id"]))
         conn.execute(
             "UPDATE puppet_damage SET status = 'written_off', resolved_on = ?,"
             " repair_cost_cents = ? WHERE id = ?",
@@ -1793,9 +1803,9 @@ def add_rehearsal(
     if ends <= starts:
         raise ValidationError("ends_at must be after starts_at", code="bad_rehearsal_times")
     clean_room = clean_text(room, "room", max_length=120)
-    puppet = _puppet_record(conn, puppet_code)
-    _refuse_retired(puppet, "rehearsals")
     with mutate(conn):
+        puppet = _puppet_record(conn, puppet_code)
+        _refuse_retired(puppet, "rehearsals")
         if conn.execute(
             "SELECT id FROM puppet_rehearsals WHERE code = ?", (rehearsal_code,)
         ).fetchone():
@@ -1901,26 +1911,26 @@ def add_rehearsal_attendee(
 ) -> dict[str, Any]:
     """Add an attendee: an operator of the puppet, or its builder."""
     actor = require_actor(actor)
-    rehearsal = _rehearsal_record(conn, rehearsal_code)
-    if rehearsal["status"] != "scheduled":
-        raise StateError(
-            f"rehearsal {rehearsal['code']} is {rehearsal['status']};"
-            " its attendee list is closed",
-            code="rehearsal_not_scheduled",
-        )
-    puppet = _puppet_by_id(conn, int(rehearsal["puppet_id"]))
-    person = active_person(conn, person_code, "attendee")
-    is_operator = conn.execute(
-        "SELECT id FROM puppet_operators WHERE puppet_id = ? AND person_id = ?",
-        (puppet["id"], person["id"]),
-    ).fetchone()
-    if is_operator is None and puppet["builder_person_id"] != person["id"]:
-        raise StateError(
-            f"{person['code']} neither operates nor built {puppet['code']};"
-            " rehearsal attendees are its operators or builder",
-            code="attendee_not_operator",
-        )
     with mutate(conn):
+        rehearsal = _rehearsal_record(conn, rehearsal_code)
+        if rehearsal["status"] != "scheduled":
+            raise StateError(
+                f"rehearsal {rehearsal['code']} is {rehearsal['status']};"
+                " its attendee list is closed",
+                code="rehearsal_not_scheduled",
+            )
+        puppet = _puppet_by_id(conn, int(rehearsal["puppet_id"]))
+        person = active_person(conn, person_code, "attendee")
+        is_operator = conn.execute(
+            "SELECT id FROM puppet_operators WHERE puppet_id = ? AND person_id = ?",
+            (puppet["id"], person["id"]),
+        ).fetchone()
+        if is_operator is None and puppet["builder_person_id"] != person["id"]:
+            raise StateError(
+                f"{person['code']} neither operates nor built {puppet['code']};"
+                " rehearsal attendees are its operators or builder",
+                code="attendee_not_operator",
+            )
         clash = conn.execute(
             "SELECT id FROM puppet_rehearsal_attendees" " WHERE rehearsal_id = ? AND person_id = ?",
             (rehearsal["id"], person["id"]),
@@ -1957,13 +1967,13 @@ def add_rehearsal_attendee(
 def complete_rehearsal(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Complete a scheduled rehearsal."""
     actor = require_actor(actor)
-    rehearsal = _rehearsal_record(conn, code)
-    if rehearsal["status"] != "scheduled":
-        raise StateError(
-            f"rehearsal {rehearsal['code']} is {rehearsal['status']}",
-            code="bad_rehearsal_transition",
-        )
     with mutate(conn):
+        rehearsal = _rehearsal_record(conn, code)
+        if rehearsal["status"] != "scheduled":
+            raise StateError(
+                f"rehearsal {rehearsal['code']} is {rehearsal['status']}",
+                code="bad_rehearsal_transition",
+            )
         conn.execute(
             "UPDATE puppet_rehearsals SET status = 'completed' WHERE id = ?",
             (rehearsal["id"],),
@@ -1985,13 +1995,14 @@ def cancel_rehearsal(
     """Cancel a scheduled rehearsal, with a reason."""
     actor = require_actor(actor)
     clean_reason = clean_text(reason, "reason", max_length=500)
-    rehearsal = _rehearsal_record(conn, code)
-    if rehearsal["status"] != "scheduled":
-        raise StateError(
-            f"rehearsal {rehearsal['code']} is {rehearsal['status']}" " and cannot be cancelled",
-            code="bad_rehearsal_transition",
-        )
     with mutate(conn):
+        rehearsal = _rehearsal_record(conn, code)
+        if rehearsal["status"] != "scheduled":
+            raise StateError(
+                f"rehearsal {rehearsal['code']} is {rehearsal['status']}"
+                " and cannot be cancelled",
+                code="bad_rehearsal_transition",
+            )
         conn.execute(
             "UPDATE puppet_rehearsals SET status = 'cancelled'," " cancel_reason = ? WHERE id = ?",
             (clean_reason, rehearsal["id"]),
@@ -2033,14 +2044,14 @@ def add_transport(
     if arrives < departs:
         raise ValidationError("arrives_at must not precede departs_at", code="bad_transport_times")
     clean_crate = clean_code(crate_code, "crate_code") if crate_code.strip() else ""
-    puppet = _puppet_record(conn, puppet_code)
-    _refuse_retired(puppet, "transport")
-    if puppet["kind"] in CRATE_REQUIRED_KINDS and not clean_crate:
-        raise ValidationError(
-            f"a {puppet['kind']} puppet travels in a crate; name the crate_code",
-            code="crate_required",
-        )
     with mutate(conn):
+        puppet = _puppet_record(conn, puppet_code)
+        _refuse_retired(puppet, "transport")
+        if puppet["kind"] in CRATE_REQUIRED_KINDS and not clean_crate:
+            raise ValidationError(
+                f"a {puppet['kind']} puppet travels in a crate; name the crate_code",
+                code="crate_required",
+            )
         if conn.execute(
             "SELECT id FROM puppet_transport WHERE code = ?", (transport_code,)
         ).fetchone():
@@ -2131,27 +2142,27 @@ def depart_transport(conn: sqlite3.Connection, actor: str, code: str) -> dict[st
     the road at once.
     """
     actor = require_actor(actor)
-    transport = _transport_record(conn, code)
-    if transport["status"] != "planned":
-        raise StateError(
-            f"transport {transport['code']} is {transport['status']}" " and cannot depart",
-            code="bad_transport_transition",
-        )
-    departs = parse_datetime(str(transport["departs_at"]))
-    arrives = parse_datetime(str(transport["arrives_at"]))
-    for other in _live_assignment_windows(conn, puppet_id=int(transport["puppet_id"])):
-        if other["status"] != "confirmed":
-            continue
-        starts = parse_datetime(str(other["window_starts_at"]))
-        ends = parse_datetime(str(other["window_ends_at"]))
-        if _overlaps(departs, arrives, starts, ends):
-            raise StateError(
-                f"puppet {transport['puppet_code']} is confirmed in assignment"
-                f" {other['code']} ({other['window_starts_at']} to"
-                f" {other['window_ends_at']}) inside this transit window",
-                code="puppet_on_stage",
-            )
     with mutate(conn):
+        transport = _transport_record(conn, code)
+        if transport["status"] != "planned":
+            raise StateError(
+                f"transport {transport['code']} is {transport['status']}" " and cannot depart",
+                code="bad_transport_transition",
+            )
+        departs = parse_datetime(str(transport["departs_at"]))
+        arrives = parse_datetime(str(transport["arrives_at"]))
+        for other in _live_assignment_windows(conn, puppet_id=int(transport["puppet_id"])):
+            if other["status"] != "confirmed":
+                continue
+            starts = parse_datetime(str(other["window_starts_at"]))
+            ends = parse_datetime(str(other["window_ends_at"]))
+            if _overlaps(departs, arrives, starts, ends):
+                raise StateError(
+                    f"puppet {transport['puppet_code']} is confirmed in assignment"
+                    f" {other['code']} ({other['window_starts_at']} to"
+                    f" {other['window_ends_at']}) inside this transit window",
+                    code="puppet_on_stage",
+                )
         conn.execute(
             "UPDATE puppet_transport SET status = 'in_transit' WHERE id = ?",
             (transport["id"],),
@@ -2180,19 +2191,19 @@ def arrive_transport(
     """
     actor = require_actor(actor)
     choice(condition_in, TRANSPORT_CONDITIONS, "condition_in")
-    transport = _transport_record(conn, code)
-    if transport["status"] != "in_transit":
-        raise StateError(
-            f"transport {transport['code']} is {transport['status']}" " and cannot arrive",
-            code="bad_transport_transition",
-        )
-    puppet = _puppet_by_id(conn, int(transport["puppet_id"]))
-    damaged_in_transit = condition_in == "damaged" and transport["condition_out"] in (
-        "good",
-        "worn",
-    )
-    damage_code: str | None = None
     with mutate(conn):
+        transport = _transport_record(conn, code)
+        if transport["status"] != "in_transit":
+            raise StateError(
+                f"transport {transport['code']} is {transport['status']}" " and cannot arrive",
+                code="bad_transport_transition",
+            )
+        puppet = _puppet_by_id(conn, int(transport["puppet_id"]))
+        damaged_in_transit = condition_in == "damaged" and transport["condition_out"] in (
+            "good",
+            "worn",
+        )
+        damage_code: str | None = None
         conn.execute(
             "UPDATE puppet_transport SET status = 'arrived', condition_in = ?" " WHERE id = ?",
             (condition_in, transport["id"]),
@@ -2261,13 +2272,14 @@ def arrive_transport(
 def cancel_transport(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Cancel a planned transport; one on the road cannot be cancelled."""
     actor = require_actor(actor)
-    transport = _transport_record(conn, code)
-    if transport["status"] != "planned":
-        raise StateError(
-            f"transport {transport['code']} is {transport['status']}" " and cannot be cancelled",
-            code="bad_transport_transition",
-        )
     with mutate(conn):
+        transport = _transport_record(conn, code)
+        if transport["status"] != "planned":
+            raise StateError(
+                f"transport {transport['code']} is {transport['status']}"
+                " and cannot be cancelled",
+                code="bad_transport_transition",
+            )
         conn.execute(
             "UPDATE puppet_transport SET status = 'cancelled' WHERE id = ?",
             (transport["id"],),

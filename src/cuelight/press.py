@@ -128,9 +128,9 @@ def add_outlet(
     code = clean_code(code, "outlet code")
     kind = _choice(kind, OUTLET_KINDS, "kind")
     reach_tier = _choice(reach_tier, REACH_TIERS, "reach_tier")
-    if conn.execute("SELECT 1 FROM media_outlets WHERE code = ?", (code,)).fetchone():
-        raise ConflictError(f"media outlet {code} already exists", code="duplicate_outlet")
     with mutate(conn):
+        if conn.execute("SELECT 1 FROM media_outlets WHERE code = ?", (code,)).fetchone():
+            raise ConflictError(f"media outlet {code} already exists", code="duplicate_outlet")
         cursor = conn.execute(
             "INSERT INTO media_outlets (code, name, kind, reach_tier, website)"
             " VALUES (?, ?, ?, ?, ?)",
@@ -152,10 +152,10 @@ def set_outlet_status(
 ) -> dict[str, Any]:
     """Activate or deactivate an outlet; inactive outlets get no invites."""
     status = _choice(status, ("active", "inactive"), "status")
-    outlet = get_outlet(conn, code)
-    if outlet["status"] == status:
-        raise StateError(f"outlet {outlet['code']} is already {status}", code="bad_transition")
     with mutate(conn):
+        outlet = get_outlet(conn, code)
+        if outlet["status"] == status:
+            raise StateError(f"outlet {outlet['code']} is already {status}", code="bad_transition")
         conn.execute("UPDATE media_outlets SET status = ? WHERE id = ?", (status, outlet["id"]))
         audit.record(
             conn,
@@ -239,15 +239,17 @@ def add_contact(
     role: str = "critic",
 ) -> dict[str, Any]:
     """Add a critic/editor to an outlet; codes and emails are unique."""
-    outlet = get_outlet(conn, outlet_code)
-    code = clean_code(code, "contact code")
-    role = _choice(role, CONTACT_ROLES, "role")
-    email = clean_email(email)
-    if conn.execute("SELECT 1 FROM press_contacts WHERE code = ?", (code,)).fetchone():
-        raise ConflictError(f"press contact {code} already exists", code="duplicate_contact")
-    if conn.execute("SELECT 1 FROM press_contacts WHERE email = ?", (email,)).fetchone():
-        raise ConflictError(f"{email} is already a press contact", code="duplicate_contact_email")
     with mutate(conn):
+        outlet = get_outlet(conn, outlet_code)
+        code = clean_code(code, "contact code")
+        role = _choice(role, CONTACT_ROLES, "role")
+        email = clean_email(email)
+        if conn.execute("SELECT 1 FROM press_contacts WHERE code = ?", (code,)).fetchone():
+            raise ConflictError(f"press contact {code} already exists", code="duplicate_contact")
+        if conn.execute("SELECT 1 FROM press_contacts WHERE email = ?", (email,)).fetchone():
+            raise ConflictError(
+                f"{email} is already a press contact", code="duplicate_contact_email"
+            )
         cursor = conn.execute(
             "INSERT INTO press_contacts (outlet_id, code, name, email, role)"
             " VALUES (?, ?, ?, ?, ?)",
@@ -270,10 +272,12 @@ def set_contact_status(
 ) -> dict[str, Any]:
     """Activate or deactivate a press contact."""
     status = _choice(status, ("active", "inactive"), "status")
-    contact = get_contact(conn, code)
-    if contact["status"] == status:
-        raise StateError(f"contact {contact['code']} is already {status}", code="bad_transition")
     with mutate(conn):
+        contact = get_contact(conn, code)
+        if contact["status"] == status:
+            raise StateError(
+                f"contact {contact['code']} is already {status}", code="bad_transition"
+            )
         conn.execute("UPDATE press_contacts SET status = ? WHERE id = ?", (status, contact["id"]))
         audit.record(
             conn,
@@ -375,34 +379,34 @@ def set_allocation(
     before curtain, the embargo cannot lift before curtain, and a
     revised cap cannot strand seats already committed.
     """
-    performance = _performance(conn, performance_id)
-    if performance["status"] in ("cancelled", "performed"):
-        raise StateError(
-            f"performance #{performance_id} is {performance['status']}",
-            code="performance_closed",
-        )
-    seat_cap = bounded_int(seat_cap, "seat_cap", minimum=1, maximum=10_000)
-    capacity = int(performance["capacity"])
-    if capacity > 0 and seat_cap > capacity:
-        raise ValidationError(
-            f"seat_cap {seat_cap} exceeds the house capacity {capacity}", code="cap_over_house"
-        )
-    deadline = _moment(rsvp_deadline, "rsvp_deadline")
-    embargo = _moment(embargo_until, "embargo_until")
-    curtain = str(performance["starts_at"])
-    if deadline >= curtain:
-        raise ValidationError("rsvp_deadline must fall before curtain", code="bad_deadline")
-    if embargo < curtain:
-        raise ValidationError("embargo_until cannot lift before curtain", code="bad_embargo")
-    existing = _allocation_view(conn, performance_id)
-    if existing is not None and seat_cap < int(existing["seats_committed"]):
-        raise ConflictError(
-            f"{existing['seats_committed']} press seats are already committed;"
-            f" the cap cannot drop to {seat_cap}",
-            code="cap_below_committed",
-        )
-    clean_notes = clean_text(notes, "notes", max_length=500, allow_empty=True)
     with mutate(conn):
+        performance = _performance(conn, performance_id)
+        if performance["status"] in ("cancelled", "performed"):
+            raise StateError(
+                f"performance #{performance_id} is {performance['status']}",
+                code="performance_closed",
+            )
+        seat_cap = bounded_int(seat_cap, "seat_cap", minimum=1, maximum=10_000)
+        capacity = int(performance["capacity"])
+        if capacity > 0 and seat_cap > capacity:
+            raise ValidationError(
+                f"seat_cap {seat_cap} exceeds the house capacity {capacity}", code="cap_over_house"
+            )
+        deadline = _moment(rsvp_deadline, "rsvp_deadline")
+        embargo = _moment(embargo_until, "embargo_until")
+        curtain = str(performance["starts_at"])
+        if deadline >= curtain:
+            raise ValidationError("rsvp_deadline must fall before curtain", code="bad_deadline")
+        if embargo < curtain:
+            raise ValidationError("embargo_until cannot lift before curtain", code="bad_embargo")
+        existing = _allocation_view(conn, performance_id)
+        if existing is not None and seat_cap < int(existing["seats_committed"]):
+            raise ConflictError(
+                f"{existing['seats_committed']} press seats are already committed;"
+                f" the cap cannot drop to {seat_cap}",
+                code="cap_below_committed",
+            )
+        clean_notes = clean_text(notes, "notes", max_length=500, allow_empty=True)
         conn.execute(
             """
             INSERT INTO press_allocations
@@ -475,40 +479,40 @@ def invite(
     notes: str = "",
 ) -> dict[str, Any]:
     """Invite a press contact, drawing seats against the allocation cap."""
-    performance = _performance(conn, performance_id)
-    if performance["status"] in ("cancelled", "performed"):
-        raise StateError(
-            f"performance #{performance_id} is {performance['status']}",
-            code="performance_closed",
-        )
-    allocation = get_allocation(conn, performance_id)
-    contact = get_contact(conn, contact_code)
-    if contact["status"] != "active" or contact["outlet_status"] != "active":
-        raise StateError(
-            f"{contact['code']} ({contact['outlet_code']}) is not active press",
-            code="contact_inactive",
-        )
-    seats = bounded_int(seats, "seats", minimum=1, maximum=4)
-    invited = _moment(invited_at, "invited_at")
-    if invited >= str(performance["starts_at"]):
-        raise ValidationError("invitations go out before curtain", code="bad_time")
-    live = conn.execute(
-        "SELECT id FROM press_invitations WHERE performance_id = ? AND contact_id = ?"
-        " AND status IN ('invited', 'accepted', 'attended')",
-        (performance_id, contact["id"]),
-    ).fetchone()
-    if live is not None:
-        raise ConflictError(
-            f"{contact['code']} already holds invitation #{live['id']} for this performance",
-            code="duplicate_invitation",
-        )
-    if seats > int(allocation["seats_remaining"]):
-        raise ConflictError(
-            f"only {allocation['seats_remaining']} press seats remain"
-            f" of the {allocation['seat_cap']} cap",
-            code="press_cap_full",
-        )
     with mutate(conn):
+        performance = _performance(conn, performance_id)
+        if performance["status"] in ("cancelled", "performed"):
+            raise StateError(
+                f"performance #{performance_id} is {performance['status']}",
+                code="performance_closed",
+            )
+        allocation = get_allocation(conn, performance_id)
+        contact = get_contact(conn, contact_code)
+        if contact["status"] != "active" or contact["outlet_status"] != "active":
+            raise StateError(
+                f"{contact['code']} ({contact['outlet_code']}) is not active press",
+                code="contact_inactive",
+            )
+        seats = bounded_int(seats, "seats", minimum=1, maximum=4)
+        invited = _moment(invited_at, "invited_at")
+        if invited >= str(performance["starts_at"]):
+            raise ValidationError("invitations go out before curtain", code="bad_time")
+        live = conn.execute(
+            "SELECT id FROM press_invitations WHERE performance_id = ? AND contact_id = ?"
+            " AND status IN ('invited', 'accepted', 'attended')",
+            (performance_id, contact["id"]),
+        ).fetchone()
+        if live is not None:
+            raise ConflictError(
+                f"{contact['code']} already holds invitation #{live['id']} for this performance",
+                code="duplicate_invitation",
+            )
+        if seats > int(allocation["seats_remaining"]):
+            raise ConflictError(
+                f"only {allocation['seats_remaining']} press seats remain"
+                f" of the {allocation['seat_cap']} cap",
+                code="press_cap_full",
+            )
         cursor = conn.execute(
             "INSERT INTO press_invitations (performance_id, contact_id, seats,"
             " status, invited_at, ticket_reference, notes)"
@@ -580,30 +584,30 @@ def _move_invitation(
     stamp_column: str | None,
     action: str,
 ) -> dict[str, Any]:
-    invitation = _invitation_view(conn, invitation_id)
-    if invitation["status"] not in from_statuses:
-        raise StateError(
-            f"invitation #{invitation_id} is {invitation['status']};"
-            f" it cannot become {to_status}",
-            code="bad_transition",
-        )
-    moment = _moment(at)
-    if moment < str(invitation["invited_at"]):
-        raise ValidationError("the change cannot predate the invitation", code="bad_time")
-    if stamp_column is not None:
-        records.require_identifier(
-            stamp_column, frozenset({"attended_at", "responded_at"}), "column"
-        )
-    stamp = f", {stamp_column} = ?" if stamp_column else ""
-    params: tuple[Any, ...] = (
-        (to_status, moment, invitation_id)
-        if stamp_column
-        else (
-            to_status,
-            invitation_id,
-        )
-    )
     with mutate(conn):
+        invitation = _invitation_view(conn, invitation_id)
+        if invitation["status"] not in from_statuses:
+            raise StateError(
+                f"invitation #{invitation_id} is {invitation['status']};"
+                f" it cannot become {to_status}",
+                code="bad_transition",
+            )
+        moment = _moment(at)
+        if moment < str(invitation["invited_at"]):
+            raise ValidationError("the change cannot predate the invitation", code="bad_time")
+        if stamp_column is not None:
+            records.require_identifier(
+                stamp_column, frozenset({"attended_at", "responded_at"}), "column"
+            )
+        stamp = f", {stamp_column} = ?" if stamp_column else ""
+        params: tuple[Any, ...] = (
+            (to_status, moment, invitation_id)
+            if stamp_column
+            else (
+                to_status,
+                invitation_id,
+            )
+        )
         conn.execute(f"UPDATE press_invitations SET status = ?{stamp} WHERE id = ?", params)
         audit.record(conn, actor, action, "press_invitation", invitation_id, {"status": to_status})
     return _invitation_view(conn, invitation_id)
@@ -775,33 +779,33 @@ def record_review(
     The verdict word must agree with the stars; publishing inside the
     embargo is recorded as a breach rather than refused.
     """
-    invitation = _invitation_view(conn, invitation_id)
-    if invitation["status"] != "attended":
-        raise StateError(
-            f"invitation #{invitation_id} is {invitation['status']};"
-            " only an attended critic can review",
-            code="not_attended",
-        )
-    if invitation["review_id"] is not None:
-        raise ConflictError(
-            f"invitation #{invitation_id} already has review #{invitation['review_id']}",
-            code="duplicate_review",
-        )
-    verdict = _choice(verdict, VERDICTS, "verdict")
-    if rating_half is not None:
-        rating_half = bounded_int(rating_half, "rating_half", minimum=0, maximum=10)
-        low, high = VERDICT_BANDS[verdict]
-        if not low <= rating_half <= high:
-            raise ValidationError(
-                f"a {verdict} verdict is {low / 2}-{high / 2} stars," f" not {rating_half / 2}",
-                code="verdict_rating_mismatch",
-            )
-    published = _moment(published_at, "published_at")
-    if published < str(invitation["curtain"]):
-        raise ValidationError("a review cannot publish before curtain", code="bad_time")
-    embargo = invitation["embargo_until"]
-    breached = 1 if embargo is not None and published < str(embargo) else 0
     with mutate(conn):
+        invitation = _invitation_view(conn, invitation_id)
+        if invitation["status"] != "attended":
+            raise StateError(
+                f"invitation #{invitation_id} is {invitation['status']};"
+                " only an attended critic can review",
+                code="not_attended",
+            )
+        if invitation["review_id"] is not None:
+            raise ConflictError(
+                f"invitation #{invitation_id} already has review #{invitation['review_id']}",
+                code="duplicate_review",
+            )
+        verdict = _choice(verdict, VERDICTS, "verdict")
+        if rating_half is not None:
+            rating_half = bounded_int(rating_half, "rating_half", minimum=0, maximum=10)
+            low, high = VERDICT_BANDS[verdict]
+            if not low <= rating_half <= high:
+                raise ValidationError(
+                    f"a {verdict} verdict is {low / 2}-{high / 2} stars," f" not {rating_half / 2}",
+                    code="verdict_rating_mismatch",
+                )
+        published = _moment(published_at, "published_at")
+        if published < str(invitation["curtain"]):
+            raise ValidationError("a review cannot publish before curtain", code="bad_time")
+        embargo = invitation["embargo_until"]
+        breached = 1 if embargo is not None and published < str(embargo) else 0
         cursor = conn.execute(
             "INSERT INTO critic_reviews (invitation_id, published_at, rating_half,"
             " verdict, headline, url, embargo_breached)"
@@ -832,14 +836,14 @@ def retract_review(
     conn: sqlite3.Connection, actor: str, review_id: int, *, at: str, reason: str
 ) -> dict[str, Any]:
     """Retract a published review, retiring every quote taken from it."""
-    review = _review_view(conn, review_id)
-    if review["status"] != "published":
-        raise StateError(f"review #{review_id} is already retracted", code="bad_transition")
-    moment = _moment(at)
-    if moment < str(review["published_at"]):
-        raise ValidationError("retraction cannot predate publication", code="bad_time")
-    clean_reason = clean_text(reason, "reason", max_length=500)
     with mutate(conn):
+        review = _review_view(conn, review_id)
+        if review["status"] != "published":
+            raise StateError(f"review #{review_id} is already retracted", code="bad_transition")
+        moment = _moment(at)
+        if moment < str(review["published_at"]):
+            raise ValidationError("retraction cannot predate publication", code="bad_time")
+        clean_reason = clean_text(reason, "reason", max_length=500)
         conn.execute(
             "UPDATE critic_reviews SET status = 'retracted', retracted_at = ?,"
             " retraction_reason = ? WHERE id = ?",
@@ -942,20 +946,20 @@ def propose_quote(
     attribution: str = "",
 ) -> dict[str, Any]:
     """Propose a pull quote from a published review."""
-    review = _review_view(conn, review_id)
-    if review["status"] != "published":
-        raise StateError("quotes come from published reviews only", code="review_retracted")
-    text = clean_text(quote, "quote", max_length=300)
-    duplicate = conn.execute(
-        "SELECT id FROM pull_quotes WHERE review_id = ? AND quote = ?"
-        " AND status IN ('proposed', 'approved', 'in_use')",
-        (review_id, text),
-    ).fetchone()
-    if duplicate is not None:
-        raise ConflictError(
-            f"that quote is already #{duplicate['id']} from this review", code="duplicate_quote"
-        )
     with mutate(conn):
+        review = _review_view(conn, review_id)
+        if review["status"] != "published":
+            raise StateError("quotes come from published reviews only", code="review_retracted")
+        text = clean_text(quote, "quote", max_length=300)
+        duplicate = conn.execute(
+            "SELECT id FROM pull_quotes WHERE review_id = ? AND quote = ?"
+            " AND status IN ('proposed', 'approved', 'in_use')",
+            (review_id, text),
+        ).fetchone()
+        if duplicate is not None:
+            raise ConflictError(
+                f"that quote is already #{duplicate['id']} from this review", code="duplicate_quote"
+            )
         cursor = conn.execute(
             "INSERT INTO pull_quotes (review_id, quote, attribution) VALUES (?, ?, ?)",
             (review_id, text, clean_text(attribution, "attribution", allow_empty=True)),
@@ -975,22 +979,22 @@ def _move_quote(
     action: str,
     extra: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    quote = _quote_view(conn, quote_id)
-    if quote["status"] not in from_statuses:
-        raise StateError(
-            f"quote #{quote_id} is {quote['status']}; it cannot become {to_status}",
-            code="bad_transition",
-        )
-    if to_status in ("approved", "in_use") and quote["review_status"] != "published":
-        raise StateError("the source review is retracted", code="review_retracted")
-    updates = extra or {}
-    assignments = (
-        ", "
-        + records.assignments_sql(updates, frozenset({"approved_at", "approved_by", "used_in"}))
-        if updates
-        else ""
-    )
     with mutate(conn):
+        quote = _quote_view(conn, quote_id)
+        if quote["status"] not in from_statuses:
+            raise StateError(
+                f"quote #{quote_id} is {quote['status']}; it cannot become {to_status}",
+                code="bad_transition",
+            )
+        if to_status in ("approved", "in_use") and quote["review_status"] != "published":
+            raise StateError("the source review is retracted", code="review_retracted")
+        updates = extra or {}
+        assignments = (
+            ", "
+            + records.assignments_sql(updates, frozenset({"approved_at", "approved_by", "used_in"}))
+            if updates
+            else ""
+        )
         conn.execute(
             f"UPDATE pull_quotes SET status = ?{assignments} WHERE id = ?",
             (to_status, *updates.values(), quote_id),

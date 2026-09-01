@@ -311,10 +311,10 @@ def create_lot(
     bounded_int(idle_grace_minutes, "idle_grace_minutes", minimum=0, maximum=1440)
     if capacities.get("ev", 0) > 0 and ev_price_cents <= 0:
         raise ValidationError("EV bays need a per-kWh price", code="ev_price_required")
-    venue = venues.get_venue(conn, venue_code)
-    if venue["status"] == "closed":
-        raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
+        if venue["status"] == "closed":
+            raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
         if conn.execute("SELECT id FROM parking_lots WHERE code = ?", (lot_code,)).fetchone():
             raise ConflictError(f"car park {lot_code} already exists", code="lot_exists")
         cursor = conn.execute(
@@ -404,15 +404,15 @@ def set_lot_status(
     """Open or close a car park; closing needs no cars inside."""
     actor = require_actor(actor)
     choice(status, LOT_STATUSES, "status")
-    lot = _lot_record(conn, code)
-    if status == lot["status"]:
-        raise StateError(f"car park {lot['code']} is already {status}", code="no_transition")
-    if status == "closed" and int(lot["open_sessions"]) > 0:
-        raise StateError(
-            f"{lot['open_sessions']} session(s) are still open in {lot['code']}",
-            code="lot_has_open_sessions",
-        )
     with mutate(conn):
+        lot = _lot_record(conn, code)
+        if status == lot["status"]:
+            raise StateError(f"car park {lot['code']} is already {status}", code="no_transition")
+        if status == "closed" and int(lot["open_sessions"]) > 0:
+            raise StateError(
+                f"{lot['open_sessions']} session(s) are still open in {lot['code']}",
+                code="lot_has_open_sessions",
+            )
         conn.execute("UPDATE parking_lots SET status = ? WHERE id = ?", (status, lot["id"]))
         audit.record(
             conn,
@@ -436,14 +436,15 @@ def set_capacity(
     actor = require_actor(actor)
     choice(bay_type, BAY_TYPES, "bay_type")
     bounded_int(capacity, "capacity", minimum=0, maximum=100_000)
-    lot = _lot_record(conn, code)
-    open_now = _open_counts(conn, int(lot["id"]))[bay_type]
-    if capacity < open_now:
-        raise ConflictError(
-            f"{open_now} {bay_type} session(s) are open; capacity cannot" f" fall to {capacity}",
-            code="capacity_below_occupancy",
-        )
     with mutate(conn):
+        lot = _lot_record(conn, code)
+        open_now = _open_counts(conn, int(lot["id"]))[bay_type]
+        if capacity < open_now:
+            raise ConflictError(
+                f"{open_now} {bay_type} session(s) are open; capacity cannot"
+                f" fall to {capacity}",
+                code="capacity_below_occupancy",
+            )
         conn.execute(
             "UPDATE parking_capacities SET capacity = ?" " WHERE lot_id = ? AND bay_type = ?",
             (capacity, lot["id"], bay_type),
@@ -517,8 +518,8 @@ def create_permit(
     discount = PERMIT_DEFAULT_DISCOUNT_BP[kind] if discount_bp is None else discount_bp
     bounded_int(discount, "discount_bp", minimum=0, maximum=10_000)
     bounded_cents(price_cents, "price_cents", maximum=10_000_000)
-    lot = _lot_record(conn, lot_code)
     with mutate(conn):
+        lot = _lot_record(conn, lot_code)
         if conn.execute("SELECT id FROM parking_permits WHERE code = ?", (permit_code,)).fetchone():
             raise ConflictError(f"permit {permit_code} already exists", code="permit_exists")
         _check_permit_overlap(conn, clean, valid_from, valid_until)
@@ -612,14 +613,14 @@ def set_permit_status(
     """Suspend, reinstate or revoke a permit."""
     actor = require_actor(actor)
     choice(status, PERMIT_STATUSES, "status")
-    permit = _permit_record(conn, code)
-    if permit["status"] == "revoked":
-        raise StateError(f"permit {permit['code']} is revoked", code="permit_revoked")
-    if status == permit["status"]:
-        raise StateError(f"permit {permit['code']} is already {status}", code="no_transition")
-    if status == "revoked" and not reason.strip():
-        raise ValidationError("revoking a permit needs a reason", code="reason_required")
     with mutate(conn):
+        permit = _permit_record(conn, code)
+        if permit["status"] == "revoked":
+            raise StateError(f"permit {permit['code']} is revoked", code="permit_revoked")
+        if status == permit["status"]:
+            raise StateError(f"permit {permit['code']} is already {status}", code="no_transition")
+        if status == "revoked" and not reason.strip():
+            raise ValidationError("revoking a permit needs a reason", code="reason_required")
         conn.execute("UPDATE parking_permits SET status = ? WHERE id = ?", (status, permit["id"]))
         audit.record(
             conn,
@@ -642,22 +643,24 @@ def renew_permit(
 ) -> dict[str, Any]:
     """Extend an active permit's validity, within a year of its start."""
     actor = require_actor(actor)
-    permit = _permit_record(conn, code)
-    if permit["status"] != "active":
-        raise StateError(f"permit {permit['code']} is {permit['status']}", code="permit_not_active")
-    valid_from = parse_date(str(permit["valid_from_on"]), "valid_from_on")
-    current_until = parse_date(str(permit["valid_until_on"]), "valid_until_on")
-    new_until = parse_date(new_valid_until_on, "new_valid_until_on")
-    if new_until <= current_until:
-        raise ValidationError(
-            "new_valid_until_on must fall after the current expiry",
-            code="bad_permit_dates",
-        )
-    if (new_until - valid_from).days > 366:
-        raise ValidationError(
-            "a permit may run at most a year from its start", code="permit_too_long"
-        )
     with mutate(conn):
+        permit = _permit_record(conn, code)
+        if permit["status"] != "active":
+            raise StateError(
+                f"permit {permit['code']} is {permit['status']}", code="permit_not_active"
+            )
+        valid_from = parse_date(str(permit["valid_from_on"]), "valid_from_on")
+        current_until = parse_date(str(permit["valid_until_on"]), "valid_until_on")
+        new_until = parse_date(new_valid_until_on, "new_valid_until_on")
+        if new_until <= current_until:
+            raise ValidationError(
+                "new_valid_until_on must fall after the current expiry",
+                code="bad_permit_dates",
+            )
+        if (new_until - valid_from).days > 366:
+            raise ValidationError(
+                "a permit may run at most a year from its start", code="permit_too_long"
+            )
         rows = conn.execute(
             "SELECT code, valid_from_on, valid_until_on FROM parking_permits"
             " WHERE plate = ? AND status IN ('active', 'suspended') AND id <> ?",
@@ -714,59 +717,60 @@ def enter_session(
     choice(bay_type, BAY_TYPES, "bay_type")
     clean = clean_plate(plate)
     entered = parse_datetime(entered_at, "entered_at")
-    lot = _lot_record(conn, lot_code)
-    if lot["status"] != "open":
-        raise StateError(f"car park {lot['code']} is closed", code="lot_closed")
-    permit: dict[str, Any] | None = None
-    if permit_code is not None:
-        permit = _permit_record(conn, permit_code)
-        if int(permit["lot_id"]) != int(lot["id"]):
-            raise ConflictError(
-                f"permit {permit['code']} belongs to {permit['lot_code']}," f" not {lot['code']}",
-                code="permit_wrong_lot",
-            )
-        if permit["plate"] != clean:
-            raise ConflictError(
-                f"permit {permit['code']} is for plate {permit['plate']}, not {clean}",
-                code="permit_plate_mismatch",
-            )
-        if permit["status"] != "active":
-            raise StateError(
-                f"permit {permit['code']} is {permit['status']}",
-                code="permit_not_active",
-            )
-        if not (
-            parse_date(str(permit["valid_from_on"]), "valid_from_on")
-            <= entered.date()
-            <= parse_date(str(permit["valid_until_on"]), "valid_until_on")
-        ):
-            raise ConflictError(
-                f"permit {permit['code']} does not cover {entered.date().isoformat()}",
-                code="permit_not_valid",
-            )
-    else:
-        permit = _permit_covering(conn, int(lot["id"]), clean, entered.date())
-    if bay_type == "accessible" and (permit is None or permit["kind"] != "accessible"):
-        raise ConflictError(
-            "accessible bays need an accessible permit covering the entry date",
-            code="accessible_permit_required",
-        )
-    if bay_type == "staff" and (permit is None or permit["kind"] not in ("staff", "artist")):
-        raise ConflictError(
-            "staff bays need a staff or artist permit covering the entry date",
-            code="staff_permit_required",
-        )
-    if permit is not None and bay_type not in PERMIT_BAYS[str(permit["kind"])]:
-        raise ConflictError(
-            f"a {permit['kind']} permit does not entitle plate {clean}" f" to a {bay_type} bay",
-            code="permit_bay_not_entitled",
-        )
-    capacities = _capacities(conn, int(lot["id"]))
-    if capacities[bay_type] <= 0:
-        raise ConflictError(
-            f"car park {lot['code']} has no {bay_type} bays", code="no_bays_of_type"
-        )
     with mutate(conn):
+        lot = _lot_record(conn, lot_code)
+        if lot["status"] != "open":
+            raise StateError(f"car park {lot['code']} is closed", code="lot_closed")
+        permit: dict[str, Any] | None = None
+        if permit_code is not None:
+            permit = _permit_record(conn, permit_code)
+            if int(permit["lot_id"]) != int(lot["id"]):
+                raise ConflictError(
+                    f"permit {permit['code']} belongs to {permit['lot_code']},"
+                    f" not {lot['code']}",
+                    code="permit_wrong_lot",
+                )
+            if permit["plate"] != clean:
+                raise ConflictError(
+                    f"permit {permit['code']} is for plate {permit['plate']}, not {clean}",
+                    code="permit_plate_mismatch",
+                )
+            if permit["status"] != "active":
+                raise StateError(
+                    f"permit {permit['code']} is {permit['status']}",
+                    code="permit_not_active",
+                )
+            if not (
+                parse_date(str(permit["valid_from_on"]), "valid_from_on")
+                <= entered.date()
+                <= parse_date(str(permit["valid_until_on"]), "valid_until_on")
+            ):
+                raise ConflictError(
+                    f"permit {permit['code']} does not cover {entered.date().isoformat()}",
+                    code="permit_not_valid",
+                )
+        else:
+            permit = _permit_covering(conn, int(lot["id"]), clean, entered.date())
+        if bay_type == "accessible" and (permit is None or permit["kind"] != "accessible"):
+            raise ConflictError(
+                "accessible bays need an accessible permit covering the entry date",
+                code="accessible_permit_required",
+            )
+        if bay_type == "staff" and (permit is None or permit["kind"] not in ("staff", "artist")):
+            raise ConflictError(
+                "staff bays need a staff or artist permit covering the entry date",
+                code="staff_permit_required",
+            )
+        if permit is not None and bay_type not in PERMIT_BAYS[str(permit["kind"])]:
+            raise ConflictError(
+                f"a {permit['kind']} permit does not entitle plate {clean}" f" to a {bay_type} bay",
+                code="permit_bay_not_entitled",
+            )
+        capacities = _capacities(conn, int(lot["id"]))
+        if capacities[bay_type] <= 0:
+            raise ConflictError(
+                f"car park {lot['code']} has no {bay_type} bays", code="no_bays_of_type"
+            )
         if conn.execute(
             "SELECT id FROM parking_sessions WHERE code = ?", (session_code,)
         ).fetchone():
@@ -887,23 +891,23 @@ def exit_session(
     finished (and its idle fees settled) first.
     """
     actor = require_actor(actor)
-    session = _session_record(conn, code)
-    if session["status"] != "open":
-        raise StateError(
-            f"session {session['code']} is {session['status']}",
-            code="session_not_open",
-        )
-    exited = parse_datetime(exited_at, "exited_at")
-    entered = parse_datetime(str(session["entered_at"]), "entered_at")
-    lot = _lot_record(conn, str(session["lot_code"]))
-    quote = compute_charge(
-        lot,
-        entered,
-        exited,
-        event=bool(session["event"]),
-        discount_bp=int(session["discount_bp"]),
-    )
     with mutate(conn):
+        session = _session_record(conn, code)
+        if session["status"] != "open":
+            raise StateError(
+                f"session {session['code']} is {session['status']}",
+                code="session_not_open",
+            )
+        exited = parse_datetime(exited_at, "exited_at")
+        entered = parse_datetime(str(session["entered_at"]), "entered_at")
+        lot = _lot_record(conn, str(session["lot_code"]))
+        quote = compute_charge(
+            lot,
+            entered,
+            exited,
+            event=bool(session["event"]),
+            discount_bp=int(session["discount_bp"]),
+        )
         unfinished = conn.execute(
             "SELECT code FROM ev_charging WHERE session_id = ?"
             " AND status IN ('charging', 'completed')",
@@ -960,25 +964,26 @@ def pay_session(
     """Take payment for a closed session, exactly the charge due."""
     actor = require_actor(actor)
     bounded_cents(amount_cents, "amount_cents", maximum=10_000_000)
-    session = _session_record(conn, code)
-    if session["status"] != "closed":
-        raise StateError(
-            f"session {session['code']} is {session['status']}; only a closed" " session is paid",
-            code="session_not_closed",
-        )
-    if session["payment_status"] != "unpaid":
-        raise StateError(
-            f"session {session['code']} is already {session['payment_status']}",
-            code="session_already_paid",
-        )
-    if amount_cents != int(session["charge_cents"]):
-        raise ConflictError(
-            f"session {session['code']} owes {session['charge_cents']} cents,"
-            f" not {amount_cents}",
-            code="payment_amount_mismatch",
-        )
-    paid_on = parse_date(on, "on")
     with mutate(conn):
+        session = _session_record(conn, code)
+        if session["status"] != "closed":
+            raise StateError(
+                f"session {session['code']} is {session['status']}; only a closed"
+                " session is paid",
+                code="session_not_closed",
+            )
+        if session["payment_status"] != "unpaid":
+            raise StateError(
+                f"session {session['code']} is already {session['payment_status']}",
+                code="session_already_paid",
+            )
+        if amount_cents != int(session["charge_cents"]):
+            raise ConflictError(
+                f"session {session['code']} owes {session['charge_cents']} cents,"
+                f" not {amount_cents}",
+                code="payment_amount_mismatch",
+            )
+        paid_on = parse_date(on, "on")
         conn.execute(
             "UPDATE parking_sessions SET payment_status = 'paid', paid_cents = ?,"
             " payment_reference = ?, paid_on = ? WHERE id = ?",
@@ -1005,14 +1010,14 @@ def waive_session(
 ) -> dict[str, Any]:
     """Waive a closed session's charge with a recorded reason."""
     actor = require_actor(actor)
-    session = _session_record(conn, code)
-    if session["status"] != "closed" or session["payment_status"] != "unpaid":
-        raise StateError(
-            f"session {session['code']} has no unpaid charge to waive",
-            code="nothing_to_waive",
-        )
-    clean_reason = clean_text(reason, "reason", max_length=500)
     with mutate(conn):
+        session = _session_record(conn, code)
+        if session["status"] != "closed" or session["payment_status"] != "unpaid":
+            raise StateError(
+                f"session {session['code']} has no unpaid charge to waive",
+                code="nothing_to_waive",
+            )
+        clean_reason = clean_text(reason, "reason", max_length=500)
         conn.execute(
             "UPDATE parking_sessions SET payment_status = 'waived',"
             " payment_reference = ? WHERE id = ?",
@@ -1032,14 +1037,14 @@ def waive_session(
 def void_session(conn: sqlite3.Connection, actor: str, code: str, *, reason: str) -> dict[str, Any]:
     """Void an open session entered in error, freeing its bay."""
     actor = require_actor(actor)
-    session = _session_record(conn, code)
-    if session["status"] != "open":
-        raise StateError(
-            f"session {session['code']} is {session['status']}",
-            code="session_not_open",
-        )
-    clean_reason = clean_text(reason, "reason", max_length=500)
     with mutate(conn):
+        session = _session_record(conn, code)
+        if session["status"] != "open":
+            raise StateError(
+                f"session {session['code']} is {session['status']}",
+                code="session_not_open",
+            )
+        clean_reason = clean_text(reason, "reason", max_length=500)
         live_ev = conn.execute(
             "SELECT code FROM ev_charging WHERE session_id = ?"
             " AND status IN ('charging', 'completed')",
@@ -1078,22 +1083,24 @@ def start_ev_charge(
     """Start charging on an open EV-bay session, one charge at a time."""
     actor = require_actor(actor)
     ev_code = clean_code(code, "charging code")
-    session = _session_record(conn, session_code)
-    if session["status"] != "open":
-        raise StateError(
-            f"session {session['code']} is {session['status']}",
-            code="session_not_open",
-        )
-    if session["bay_type"] != "ev":
-        raise ConflictError(
-            f"session {session['code']} is in a {session['bay_type']} bay," " not an EV bay",
-            code="not_an_ev_bay",
-        )
-    started = parse_datetime(started_at, "started_at")
-    if started < parse_datetime(str(session["entered_at"]), "entered_at"):
-        raise ValidationError("charging cannot start before the car entered", code="bad_ev_times")
-    lot = _lot_record(conn, str(session["lot_code"]))
     with mutate(conn):
+        session = _session_record(conn, session_code)
+        if session["status"] != "open":
+            raise StateError(
+                f"session {session['code']} is {session['status']}",
+                code="session_not_open",
+            )
+        if session["bay_type"] != "ev":
+            raise ConflictError(
+                f"session {session['code']} is in a {session['bay_type']} bay," " not an EV bay",
+                code="not_an_ev_bay",
+            )
+        started = parse_datetime(started_at, "started_at")
+        if started < parse_datetime(str(session["entered_at"]), "entered_at"):
+            raise ValidationError(
+                "charging cannot start before the car entered", code="bad_ev_times"
+            )
+        lot = _lot_record(conn, str(session["lot_code"]))
         if conn.execute("SELECT id FROM ev_charging WHERE code = ?", (ev_code,)).fetchone():
             raise ConflictError(f"EV charging {ev_code} already exists", code="ev_exists")
         live = conn.execute(
@@ -1172,17 +1179,17 @@ def complete_ev_charge(
     """Record charging complete: energy delivered, priced per kWh."""
     actor = require_actor(actor)
     bounded_int(kwh_milli, "kwh_milli", minimum=1, maximum=10_000_000)
-    charge = _ev_record(conn, code)
-    if charge["status"] != "charging":
-        raise StateError(
-            f"EV charge {charge['code']} is {charge['status']}",
-            code="bad_ev_transition",
-        )
-    completed = parse_datetime(completed_at, "completed_at")
-    if completed < parse_datetime(str(charge["started_at"]), "started_at"):
-        raise ValidationError("charging cannot complete before it started", code="bad_ev_times")
-    energy_cents = (kwh_milli * int(charge["price_per_kwh_cents"]) + 500) // 1000
     with mutate(conn):
+        charge = _ev_record(conn, code)
+        if charge["status"] != "charging":
+            raise StateError(
+                f"EV charge {charge['code']} is {charge['status']}",
+                code="bad_ev_transition",
+            )
+        completed = parse_datetime(completed_at, "completed_at")
+        if completed < parse_datetime(str(charge["started_at"]), "started_at"):
+            raise ValidationError("charging cannot complete before it started", code="bad_ev_times")
+        energy_cents = (kwh_milli * int(charge["price_per_kwh_cents"]) + 500) // 1000
         conn.execute(
             "UPDATE ev_charging SET status = 'completed', kwh_milli = ?,"
             " energy_cents = ?, completed_at = ? WHERE id = ?",
@@ -1204,22 +1211,23 @@ def finish_ev_charge(
 ) -> dict[str, Any]:
     """Unplug: idle fees accrue past the grace after completion."""
     actor = require_actor(actor)
-    charge = _ev_record(conn, code)
-    if charge["status"] != "completed":
-        raise StateError(
-            f"EV charge {charge['code']} is {charge['status']}; complete it" " before unplugging",
-            code="bad_ev_transition",
-        )
-    ended = parse_datetime(ended_at, "ended_at")
-    completed = parse_datetime(str(charge["completed_at"]), "completed_at")
-    if ended < completed:
-        raise ValidationError("unplugging cannot precede completion", code="bad_ev_times")
-    idle_minutes = max(
-        0, int((ended - completed).total_seconds() // 60) - int(charge["idle_grace_minutes"])
-    )
-    idle_cents = idle_minutes * int(charge["idle_fee_cents_per_minute"])
-    total = int(charge["energy_cents"]) + idle_cents
     with mutate(conn):
+        charge = _ev_record(conn, code)
+        if charge["status"] != "completed":
+            raise StateError(
+                f"EV charge {charge['code']} is {charge['status']}; complete it"
+                " before unplugging",
+                code="bad_ev_transition",
+            )
+        ended = parse_datetime(ended_at, "ended_at")
+        completed = parse_datetime(str(charge["completed_at"]), "completed_at")
+        if ended < completed:
+            raise ValidationError("unplugging cannot precede completion", code="bad_ev_times")
+        idle_minutes = max(
+            0, int((ended - completed).total_seconds() // 60) - int(charge["idle_grace_minutes"])
+        )
+        idle_cents = idle_minutes * int(charge["idle_fee_cents_per_minute"])
+        total = int(charge["energy_cents"]) + idle_cents
         conn.execute(
             "UPDATE ev_charging SET status = 'finished', ended_at = ?,"
             " idle_minutes = ?, idle_cents = ?, total_cents = ? WHERE id = ?",
@@ -1301,38 +1309,38 @@ def issue_notice(
     choice(kind, NOTICE_KINDS, "kind")
     clean = clean_plate(plate)
     issued = parse_datetime(issued_at, "issued_at")
-    lot = _lot_record(conn, lot_code)
-    fine = NOTICE_FINES_CENTS[kind] if fine_cents is None else fine_cents
-    bounded_cents(fine, "fine_cents", minimum=1, maximum=10_000_000)
-    session: dict[str, Any] | None = None
-    if session_code is not None:
-        session = _session_record(conn, session_code)
-        if int(session["lot_id"]) != int(lot["id"]) or session["plate"] != clean:
-            raise ConflictError(
-                f"session {session['code']} is not plate {clean} in {lot['code']}",
-                code="notice_session_mismatch",
-            )
-        if kind == "overstay":
-            max_stay = int(lot["max_stay_minutes"])
-            entered = parse_datetime(str(session["entered_at"]), "entered_at")
-            still_over = (
-                session["status"] == "open"
-                and max_stay > 0
-                and (issued - entered).total_seconds() // 60 > max_stay
-            )
-            if not (bool(session["overstay"]) or still_over):
-                raise ConflictError(
-                    f"session {session['code']} has not overstayed",
-                    code="not_an_overstay",
-                )
-        if kind == "unpaid" and not (
-            session["status"] == "closed" and session["payment_status"] == "unpaid"
-        ):
-            raise ConflictError(
-                f"session {session['code']} has no unpaid charge",
-                code="not_unpaid",
-            )
     with mutate(conn):
+        lot = _lot_record(conn, lot_code)
+        fine = NOTICE_FINES_CENTS[kind] if fine_cents is None else fine_cents
+        bounded_cents(fine, "fine_cents", minimum=1, maximum=10_000_000)
+        session: dict[str, Any] | None = None
+        if session_code is not None:
+            session = _session_record(conn, session_code)
+            if int(session["lot_id"]) != int(lot["id"]) or session["plate"] != clean:
+                raise ConflictError(
+                    f"session {session['code']} is not plate {clean} in {lot['code']}",
+                    code="notice_session_mismatch",
+                )
+            if kind == "overstay":
+                max_stay = int(lot["max_stay_minutes"])
+                entered = parse_datetime(str(session["entered_at"]), "entered_at")
+                still_over = (
+                    session["status"] == "open"
+                    and max_stay > 0
+                    and (issued - entered).total_seconds() // 60 > max_stay
+                )
+                if not (bool(session["overstay"]) or still_over):
+                    raise ConflictError(
+                        f"session {session['code']} has not overstayed",
+                        code="not_an_overstay",
+                    )
+            if kind == "unpaid" and not (
+                session["status"] == "closed" and session["payment_status"] == "unpaid"
+            ):
+                raise ConflictError(
+                    f"session {session['code']} has no unpaid charge",
+                    code="not_unpaid",
+                )
         if conn.execute("SELECT id FROM parking_notices WHERE code = ?", (notice_code,)).fetchone():
             raise ConflictError(f"notice {notice_code} already exists", code="notice_exists")
         if session is not None:
@@ -1410,25 +1418,25 @@ def appeal_notice(
 ) -> dict[str, Any]:
     """Appeal an issued notice inside the twenty-eight-day window."""
     actor = require_actor(actor)
-    notice = _notice_record(conn, code)
-    if notice["status"] != "issued":
-        raise StateError(
-            f"notice {notice['code']} is {notice['status']}; only an issued"
-            " notice can be appealed",
-            code="bad_notice_transition",
-        )
-    appealed = parse_date(on, "on")
-    issued = parse_datetime(str(notice["issued_at"]), "issued_at").date()
-    if appealed < issued:
-        raise ValidationError("an appeal cannot predate the notice", code="bad_appeal_date")
-    if appealed > issued + timedelta(days=APPEAL_DAYS):
-        raise ConflictError(
-            f"the appeal window for {notice['code']} closed on"
-            f" {(issued + timedelta(days=APPEAL_DAYS)).isoformat()}",
-            code="appeal_window_closed",
-        )
-    clean_grounds = clean_text(grounds, "grounds", max_length=1000)
     with mutate(conn):
+        notice = _notice_record(conn, code)
+        if notice["status"] != "issued":
+            raise StateError(
+                f"notice {notice['code']} is {notice['status']}; only an issued"
+                " notice can be appealed",
+                code="bad_notice_transition",
+            )
+        appealed = parse_date(on, "on")
+        issued = parse_datetime(str(notice["issued_at"]), "issued_at").date()
+        if appealed < issued:
+            raise ValidationError("an appeal cannot predate the notice", code="bad_appeal_date")
+        if appealed > issued + timedelta(days=APPEAL_DAYS):
+            raise ConflictError(
+                f"the appeal window for {notice['code']} closed on"
+                f" {(issued + timedelta(days=APPEAL_DAYS)).isoformat()}",
+                code="appeal_window_closed",
+            )
+        clean_grounds = clean_text(grounds, "grounds", max_length=1000)
         conn.execute(
             "UPDATE parking_notices SET status = 'appealed', appealed_on = ?,"
             " appeal_grounds = ? WHERE id = ?",
@@ -1457,19 +1465,19 @@ def decide_appeal(
     """Uphold or cancel an appealed notice, with reasons."""
     actor = require_actor(actor)
     choice(outcome, ("upheld", "cancelled"), "outcome")
-    notice = _notice_record(conn, code)
-    if notice["status"] != "appealed":
-        raise StateError(
-            f"notice {notice['code']} is {notice['status']}; no appeal is open",
-            code="bad_notice_transition",
-        )
-    decided = parse_date(on, "on")
-    if decided < parse_date(str(notice["appealed_on"]), "appealed_on"):
-        raise ValidationError(
-            "an appeal cannot be decided before it was made", code="bad_appeal_date"
-        )
-    clean_reason = clean_text(reason, "reason", max_length=500)
     with mutate(conn):
+        notice = _notice_record(conn, code)
+        if notice["status"] != "appealed":
+            raise StateError(
+                f"notice {notice['code']} is {notice['status']}; no appeal is open",
+                code="bad_notice_transition",
+            )
+        decided = parse_date(on, "on")
+        if decided < parse_date(str(notice["appealed_on"]), "appealed_on"):
+            raise ValidationError(
+                "an appeal cannot be decided before it was made", code="bad_appeal_date"
+            )
+        clean_reason = clean_text(reason, "reason", max_length=500)
         conn.execute(
             "UPDATE parking_notices SET status = ?, decided_on = ?,"
             " decision_reason = ? WHERE id = ?",
@@ -1491,15 +1499,15 @@ def cancel_notice(
 ) -> dict[str, Any]:
     """Cancel a live notice outright, with a reason."""
     actor = require_actor(actor)
-    notice = _notice_record(conn, code)
-    if notice["status"] not in ("issued", "appealed", "upheld", "escalated"):
-        raise StateError(
-            f"notice {notice['code']} is {notice['status']}",
-            code="bad_notice_transition",
-        )
-    decided = parse_date(on, "on")
-    clean_reason = clean_text(reason, "reason", max_length=500)
     with mutate(conn):
+        notice = _notice_record(conn, code)
+        if notice["status"] not in ("issued", "appealed", "upheld", "escalated"):
+            raise StateError(
+                f"notice {notice['code']} is {notice['status']}",
+                code="bad_notice_transition",
+            )
+        decided = parse_date(on, "on")
+        clean_reason = clean_text(reason, "reason", max_length=500)
         conn.execute(
             "UPDATE parking_notices SET status = 'cancelled', decided_on = ?,"
             " decision_reason = ? WHERE id = ?",
@@ -1519,25 +1527,27 @@ def cancel_notice(
 def escalate_notice(conn: sqlite3.Connection, actor: str, code: str, *, on: str) -> dict[str, Any]:
     """Escalate an unpaid notice past its deadline; the fine doubles."""
     actor = require_actor(actor)
-    notice = _notice_record(conn, code)
-    if notice["status"] not in ("issued", "upheld"):
-        raise StateError(
-            f"notice {notice['code']} is {notice['status']}; only an issued or"
-            " upheld notice escalates",
-            code="bad_notice_transition",
-        )
-    escalated = parse_date(on, "on")
-    if notice["status"] == "upheld":
-        deadline = parse_date(str(notice["decided_on"]), "decided_on") + timedelta(days=APPEAL_DAYS)
-    else:
-        issued = parse_datetime(str(notice["issued_at"]), "issued_at").date()
-        deadline = issued + timedelta(days=APPEAL_DAYS)
-    if escalated <= deadline:
-        raise ConflictError(
-            f"notice {notice['code']} cannot escalate until after" f" {deadline.isoformat()}",
-            code="escalation_too_early",
-        )
     with mutate(conn):
+        notice = _notice_record(conn, code)
+        if notice["status"] not in ("issued", "upheld"):
+            raise StateError(
+                f"notice {notice['code']} is {notice['status']}; only an issued or"
+                " upheld notice escalates",
+                code="bad_notice_transition",
+            )
+        escalated = parse_date(on, "on")
+        if notice["status"] == "upheld":
+            deadline = parse_date(str(notice["decided_on"]), "decided_on") + timedelta(
+                days=APPEAL_DAYS
+            )
+        else:
+            issued = parse_datetime(str(notice["issued_at"]), "issued_at").date()
+            deadline = issued + timedelta(days=APPEAL_DAYS)
+        if escalated <= deadline:
+            raise ConflictError(
+                f"notice {notice['code']} cannot escalate until after" f" {deadline.isoformat()}",
+                code="escalation_too_early",
+            )
         conn.execute(
             "UPDATE parking_notices SET status = 'escalated', escalated_on = ?" " WHERE id = ?",
             (escalated.isoformat(), notice["id"]),
@@ -1569,29 +1579,29 @@ def pay_notice(
     """Pay a notice at exactly the amount due on the payment date."""
     actor = require_actor(actor)
     bounded_cents(amount_cents, "amount_cents", maximum=10_000_000)
-    notice = _notice_record(conn, code)
-    if notice["status"] == "appealed":
-        raise StateError(
-            f"notice {notice['code']} is under appeal; decide it first",
-            code="notice_under_appeal",
-        )
-    if notice["status"] not in ("issued", "upheld", "escalated"):
-        raise StateError(
-            f"notice {notice['code']} is {notice['status']}",
-            code="bad_notice_transition",
-        )
-    paid_on = parse_date(on, "on")
-    issued = parse_datetime(str(notice["issued_at"]), "issued_at").date()
-    if paid_on < issued:
-        raise ValidationError("payment cannot predate the notice", code="bad_payment_date")
-    due = notice_amount_due_cents(notice, paid_on)
-    if amount_cents != due:
-        raise ConflictError(
-            f"notice {notice['code']} owes {due} cents on {paid_on.isoformat()},"
-            f" not {amount_cents}",
-            code="payment_amount_mismatch",
-        )
     with mutate(conn):
+        notice = _notice_record(conn, code)
+        if notice["status"] == "appealed":
+            raise StateError(
+                f"notice {notice['code']} is under appeal; decide it first",
+                code="notice_under_appeal",
+            )
+        if notice["status"] not in ("issued", "upheld", "escalated"):
+            raise StateError(
+                f"notice {notice['code']} is {notice['status']}",
+                code="bad_notice_transition",
+            )
+        paid_on = parse_date(on, "on")
+        issued = parse_datetime(str(notice["issued_at"]), "issued_at").date()
+        if paid_on < issued:
+            raise ValidationError("payment cannot predate the notice", code="bad_payment_date")
+        due = notice_amount_due_cents(notice, paid_on)
+        if amount_cents != due:
+            raise ConflictError(
+                f"notice {notice['code']} owes {due} cents on {paid_on.isoformat()},"
+                f" not {amount_cents}",
+                code="payment_amount_mismatch",
+            )
         conn.execute(
             "UPDATE parking_notices SET status = 'paid', paid_on = ?,"
             " paid_cents = ?, payment_reference = ? WHERE id = ?",

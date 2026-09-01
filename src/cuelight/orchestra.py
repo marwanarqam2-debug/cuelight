@@ -140,20 +140,22 @@ def add_chair(
     cartage_cents: int = 0,
 ) -> dict[str, Any]:
     """Add a chair to a production's pit."""
-    production = productions.get_production(conn, production_code)
-    section = _instrument(instrument)
-    bounded_int(chair_no, "chair number", minimum=1, maximum=200)
-    for value, field in (
-        (fee_cents, "fee"),
-        (rehearsal_fee_cents, "rehearsal fee"),
-        (doubling_fee_cents, "doubling fee"),
-        (cartage_cents, "cartage"),
-    ):
-        bounded_int(value, field, minimum=0, maximum=MAX_FEE_CENTS)
-    doubles = _doubling_list(doubling)
-    if section in doubles:
-        raise ValidationError("a chair cannot double on its own instrument", code="doubling_self")
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        section = _instrument(instrument)
+        bounded_int(chair_no, "chair number", minimum=1, maximum=200)
+        for value, field in (
+            (fee_cents, "fee"),
+            (rehearsal_fee_cents, "rehearsal fee"),
+            (doubling_fee_cents, "doubling fee"),
+            (cartage_cents, "cartage"),
+        ):
+            bounded_int(value, field, minimum=0, maximum=MAX_FEE_CENTS)
+        doubles = _doubling_list(doubling)
+        if section in doubles:
+            raise ValidationError(
+                "a chair cannot double on its own instrument", code="doubling_self"
+            )
         clash = conn.execute(
             "SELECT id FROM orchestra_chairs WHERE production_id = ?"
             " AND instrument = ? AND chair_no = ?",
@@ -219,8 +221,8 @@ def set_chair_status(
 ) -> dict[str, Any]:
     """Cut a chair from future rosters, or restore it."""
     _choice(status, CHAIR_STATUSES, "status")
-    chair = get_chair(conn, production_code, instrument, chair_no)
     with mutate(conn):
+        chair = get_chair(conn, production_code, instrument, chair_no)
         conn.execute(
             "UPDATE orchestra_chairs SET status = ? WHERE id = ?",
             (status, int(chair["id"])),
@@ -271,15 +273,15 @@ def assign(
 ) -> dict[str, Any]:
     """Put a player in a chair for a date range."""
     _choice(kind, ASSIGNMENT_KINDS, "kind")
-    chair = get_chair(conn, production_code, instrument, chair_no)
-    if chair["status"] != "active":
-        raise StateError(f"{chair['instrument']} chair {chair_no} is cut", code="chair_cut")
-    person = people.get_person(conn, person_code)
-    start = parse_date(starts_on, "starts_on")
-    end = parse_date(ends_on, "ends_on") if ends_on else None
-    if end is not None and end < start:
-        raise ValidationError("ends_on is before starts_on", code="bad_range")
     with mutate(conn):
+        chair = get_chair(conn, production_code, instrument, chair_no)
+        if chair["status"] != "active":
+            raise StateError(f"{chair['instrument']} chair {chair_no} is cut", code="chair_cut")
+        person = people.get_person(conn, person_code)
+        start = parse_date(starts_on, "starts_on")
+        end = parse_date(ends_on, "ends_on") if ends_on else None
+        if end is not None and end < start:
+            raise ValidationError("ends_on is before starts_on", code="bad_range")
         others = conn.execute(
             """
             SELECT a.*, c.instrument, c.chair_no, pe.code AS person_code
@@ -354,21 +356,23 @@ def end_assignment(
     conn: sqlite3.Connection, actor: str, assignment_id: int, *, ends_on: str
 ) -> dict[str, Any]:
     """End an assignment early (the player leaves the chair)."""
-    row = conn.execute(
-        "SELECT a.*, c.instrument, c.chair_no, pe.code AS person_code"
-        " FROM orchestra_assignments a"
-        " JOIN orchestra_chairs c ON c.id = a.chair_id"
-        " JOIN people pe ON pe.id = a.person_id WHERE a.id = ?",
-        (assignment_id,),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"assignment #{assignment_id} not found", code="assignment_not_found")
-    if row["status"] != "active":
-        raise StateError(f"assignment #{assignment_id} is already ended", code="already_ended")
-    end = parse_date(ends_on, "ends_on")
-    if end.isoformat() < str(row["starts_on"]):
-        raise ValidationError("ends_on is before the assignment starts", code="bad_range")
     with mutate(conn):
+        row = conn.execute(
+            "SELECT a.*, c.instrument, c.chair_no, pe.code AS person_code"
+            " FROM orchestra_assignments a"
+            " JOIN orchestra_chairs c ON c.id = a.chair_id"
+            " JOIN people pe ON pe.id = a.person_id WHERE a.id = ?",
+            (assignment_id,),
+        ).fetchone()
+        if row is None:
+            raise NotFoundError(
+                f"assignment #{assignment_id} not found", code="assignment_not_found"
+            )
+        if row["status"] != "active":
+            raise StateError(f"assignment #{assignment_id} is already ended", code="already_ended")
+        end = parse_date(ends_on, "ends_on")
+        if end.isoformat() < str(row["starts_on"]):
+            raise ValidationError("ends_on is before the assignment starts", code="bad_range")
         conn.execute(
             "UPDATE orchestra_assignments SET ends_on = ?, status = 'ended' WHERE id = ?",
             (end.isoformat(), assignment_id),
@@ -599,23 +603,23 @@ def swap_player(
     """Put a named player into a draft roster line (usually a deputy)."""
     _choice(kind, ASSIGNMENT_KINDS, "kind")
     bounded_int(deputy_premium_bp, "deputy premium", minimum=0, maximum=10_000)
-    roster = get_roster(conn, performance_id)
-    if roster["status"] != "draft":
-        raise StateError(
-            f"roster for performance #{performance_id} is {roster['status']}",
-            code="roster_locked",
-        )
-    chair = get_chair(conn, str(roster["production_code"]), instrument, chair_no)
-    person = people.get_person(conn, person_code)
-    for line in roster["lines"]:
-        if int(line["chair_id"]) != int(chair["id"]) and line["person_id"] == int(person["id"]):
-            raise ConflictError(
-                f"{person['code']} already plays {line['instrument']}"
-                f" chair {line['chair_no']} at this performance",
-                code="player_double_booked",
-            )
-    fees = _line_fees(chair, kind, deputy_premium_bp)
     with mutate(conn):
+        roster = get_roster(conn, performance_id)
+        if roster["status"] != "draft":
+            raise StateError(
+                f"roster for performance #{performance_id} is {roster['status']}",
+                code="roster_locked",
+            )
+        chair = get_chair(conn, str(roster["production_code"]), instrument, chair_no)
+        person = people.get_person(conn, person_code)
+        for line in roster["lines"]:
+            if int(line["chair_id"]) != int(chair["id"]) and line["person_id"] == int(person["id"]):
+                raise ConflictError(
+                    f"{person['code']} already plays {line['instrument']}"
+                    f" chair {line['chair_no']} at this performance",
+                    code="player_double_booked",
+                )
+        fees = _line_fees(chair, kind, deputy_premium_bp)
         cursor = conn.execute(
             "UPDATE orchestra_roster_lines SET person_id = ?, kind = ?,"
             " base_fee_cents = ?, doubling_fee_cents = ?, cartage_cents = ?,"
@@ -665,24 +669,24 @@ def set_roster_status(
 ) -> dict[str, Any]:
     """Confirm a draft roster, then mark it paid; no way back."""
     _choice(status, ROSTER_STATUSES, "status")
-    roster = get_roster(conn, performance_id)
-    current = str(roster["status"])
-    allowed = {("draft", "confirmed"), ("confirmed", "paid")}
-    if (current, status) not in allowed:
-        raise StateError(f"roster cannot go from {current} to {status}", code="bad_transition")
-    if status == "confirmed" and int(roster["vacant"]) and not allow_vacant:
-        raise StateError(
-            f"roster has {roster['vacant']} vacant chair(s);"
-            " fill them or confirm with vacancies allowed",
-            code="roster_has_vacancies",
-        )
-    stamp = parse_date(on, "on").isoformat() if on else None
-    column = records.require_identifier(
-        "confirmed_at" if status == "confirmed" else "paid_at",
-        frozenset({"confirmed_at", "paid_at"}),
-        "column",
-    )
     with mutate(conn):
+        roster = get_roster(conn, performance_id)
+        current = str(roster["status"])
+        allowed = {("draft", "confirmed"), ("confirmed", "paid")}
+        if (current, status) not in allowed:
+            raise StateError(f"roster cannot go from {current} to {status}", code="bad_transition")
+        if status == "confirmed" and int(roster["vacant"]) and not allow_vacant:
+            raise StateError(
+                f"roster has {roster['vacant']} vacant chair(s);"
+                " fill them or confirm with vacancies allowed",
+                code="roster_has_vacancies",
+            )
+        stamp = parse_date(on, "on").isoformat() if on else None
+        column = records.require_identifier(
+            "confirmed_at" if status == "confirmed" else "paid_at",
+            frozenset({"confirmed_at", "paid_at"}),
+            "column",
+        )
         if stamp:
             conn.execute(
                 f"UPDATE orchestra_rosters SET status = ?, {column} = ? WHERE id = ?",
@@ -711,13 +715,13 @@ def set_roster_status(
 
 def delete_roster(conn: sqlite3.Connection, actor: str, performance_id: int) -> dict[str, Any]:
     """Discard a draft roster entirely."""
-    roster = get_roster(conn, performance_id)
-    if roster["status"] != "draft":
-        raise StateError(
-            f"only a draft roster can be discarded (this one is {roster['status']})",
-            code="roster_locked",
-        )
     with mutate(conn):
+        roster = get_roster(conn, performance_id)
+        if roster["status"] != "draft":
+            raise StateError(
+                f"only a draft roster can be discarded (this one is {roster['status']})",
+                code="roster_locked",
+            )
         conn.execute("DELETE FROM orchestra_roster_lines WHERE roster_id = ?", (int(roster["id"]),))
         conn.execute("DELETE FROM orchestra_rosters WHERE id = ?", (int(roster["id"]),))
         audit.record(
@@ -787,12 +791,12 @@ def add_part(
     replacement_cents: int = 0,
 ) -> dict[str, Any]:
     """Register a hired music part set for a production."""
-    production = productions.get_production(conn, production_code)
-    part_code = clean_code(code, "part code")
-    bounded_int(copies, "copies", minimum=1, maximum=500)
-    bounded_int(hire_fee_cents, "hire fee", minimum=0, maximum=MAX_FEE_CENTS)
-    bounded_int(replacement_cents, "replacement", minimum=0, maximum=MAX_FEE_CENTS)
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        part_code = clean_code(code, "part code")
+        bounded_int(copies, "copies", minimum=1, maximum=500)
+        bounded_int(hire_fee_cents, "hire fee", minimum=0, maximum=MAX_FEE_CENTS)
+        bounded_int(replacement_cents, "replacement", minimum=0, maximum=MAX_FEE_CENTS)
         clash = conn.execute(
             "SELECT id FROM music_parts WHERE production_id = ? AND code = ?",
             (int(production["id"]), part_code),
@@ -849,20 +853,20 @@ def issue_part(
     due_on: str | None = None,
 ) -> dict[str, Any]:
     """Issue one copy of a part to a player."""
-    part = get_part(conn, production_code, code)
-    if part["status"] != "held":
-        raise StateError(f"music part {part['code']} has been returned", code="part_returned")
-    if int(part["available"]) <= 0:
-        raise StateError(
-            f"all {part['copies']} copies of {part['code']} are out or lost",
-            code="no_copies",
-        )
-    person = people.get_person(conn, person_code)
-    issued = parse_date(issued_on, "issued_on")
-    due = parse_date(due_on, "due_on") if due_on else None
-    if due is not None and due < issued:
-        raise ValidationError("due_on is before issued_on", code="bad_range")
     with mutate(conn):
+        part = get_part(conn, production_code, code)
+        if part["status"] != "held":
+            raise StateError(f"music part {part['code']} has been returned", code="part_returned")
+        if int(part["available"]) <= 0:
+            raise StateError(
+                f"all {part['copies']} copies of {part['code']} are out or lost",
+                code="no_copies",
+            )
+        person = people.get_person(conn, person_code)
+        issued = parse_date(issued_on, "issued_on")
+        due = parse_date(due_on, "due_on") if due_on else None
+        if due is not None and due < issued:
+            raise ValidationError("due_on is before issued_on", code="bad_range")
         cursor = conn.execute(
             "INSERT INTO music_part_issues (part_id, person_id, issued_on, due_on)"
             " VALUES (?, ?, ?, ?)",
@@ -895,22 +899,24 @@ def _close_issue(
     status: str,
     on: str,
 ) -> dict[str, Any]:
-    row = conn.execute(
-        "SELECT i.*, mp.code AS part_code, mp.replacement_cents,"
-        " pe.code AS person_code FROM music_part_issues i"
-        " JOIN music_parts mp ON mp.id = i.part_id"
-        " JOIN people pe ON pe.id = i.person_id WHERE i.id = ?",
-        (issue_id,),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"part issue #{issue_id} not found", code="issue_not_found")
-    if row["status"] != "out":
-        raise StateError(f"part issue #{issue_id} is already {row['status']}", code="issue_closed")
-    day = parse_date(on, "on")
-    if day.isoformat() < str(row["issued_on"]):
-        raise ValidationError("closing date is before the issue date", code="bad_range")
-    charge = int(row["replacement_cents"]) if status == "lost" else 0
     with mutate(conn):
+        row = conn.execute(
+            "SELECT i.*, mp.code AS part_code, mp.replacement_cents,"
+            " pe.code AS person_code FROM music_part_issues i"
+            " JOIN music_parts mp ON mp.id = i.part_id"
+            " JOIN people pe ON pe.id = i.person_id WHERE i.id = ?",
+            (issue_id,),
+        ).fetchone()
+        if row is None:
+            raise NotFoundError(f"part issue #{issue_id} not found", code="issue_not_found")
+        if row["status"] != "out":
+            raise StateError(
+                f"part issue #{issue_id} is already {row['status']}", code="issue_closed"
+            )
+        day = parse_date(on, "on")
+        if day.isoformat() < str(row["issued_on"]):
+            raise ValidationError("closing date is before the issue date", code="bad_range")
+        charge = int(row["replacement_cents"]) if status == "lost" else 0
         conn.execute(
             "UPDATE music_part_issues SET status = ?, returned_on = ?,"
             " charge_cents = ? WHERE id = ?",
@@ -948,15 +954,15 @@ def return_part_set(
     conn: sqlite3.Connection, actor: str, production_code: str, code: str
 ) -> dict[str, Any]:
     """Return the whole set to the hire library (nothing still out)."""
-    part = get_part(conn, production_code, code)
-    if part["status"] != "held":
-        raise StateError(f"music part {part['code']} is already returned", code="part_returned")
-    if int(part["out_count"]):
-        raise StateError(
-            f"{part['out_count']} copy(ies) of {part['code']} are still out",
-            code="copies_out",
-        )
     with mutate(conn):
+        part = get_part(conn, production_code, code)
+        if part["status"] != "held":
+            raise StateError(f"music part {part['code']} is already returned", code="part_returned")
+        if int(part["out_count"]):
+            raise StateError(
+                f"{part['out_count']} copy(ies) of {part['code']} are still out",
+                code="copies_out",
+            )
         conn.execute("UPDATE music_parts SET status = 'returned' WHERE id = ?", (int(part["id"]),))
         audit.record(
             conn,

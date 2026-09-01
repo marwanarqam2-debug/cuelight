@@ -138,29 +138,29 @@ def add_policy(
 ) -> dict[str, Any]:
     """Draft a pricing policy with its guardrails for one production."""
     policy_code = clean_code(code, "policy code")
-    production = productions.get_production(conn, production_code)
-    if production["status"] in productions.FROZEN:
-        raise StateError(
-            f"production {production['code']} is {production['status']}",
-            code="production_frozen",
-        )
-    start = parse_date(effective_from, "effective_from")
-    end = parse_date(effective_to, "effective_to")
-    if end < start:
-        raise ValidationError("effective_to is before effective_from", code="bad_range")
-    bounded_int(max_uplift_bp, "max_uplift_bp", minimum=0, maximum=20_000)
-    bounded_int(max_discount_bp, "max_discount_bp", minimum=0, maximum=10_000)
-    if min_price_cents is not None:
-        bounded_int(min_price_cents, "min_price", minimum=0, maximum=MAX_CENTS)
-    if max_price_cents is not None:
-        bounded_int(max_price_cents, "max_price", minimum=0, maximum=MAX_CENTS)
-    if (
-        min_price_cents is not None
-        and max_price_cents is not None
-        and max_price_cents < min_price_cents
-    ):
-        raise ValidationError("max_price is below min_price", code="bad_range")
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        if production["status"] in productions.FROZEN:
+            raise StateError(
+                f"production {production['code']} is {production['status']}",
+                code="production_frozen",
+            )
+        start = parse_date(effective_from, "effective_from")
+        end = parse_date(effective_to, "effective_to")
+        if end < start:
+            raise ValidationError("effective_to is before effective_from", code="bad_range")
+        bounded_int(max_uplift_bp, "max_uplift_bp", minimum=0, maximum=20_000)
+        bounded_int(max_discount_bp, "max_discount_bp", minimum=0, maximum=10_000)
+        if min_price_cents is not None:
+            bounded_int(min_price_cents, "min_price", minimum=0, maximum=MAX_CENTS)
+        if max_price_cents is not None:
+            bounded_int(max_price_cents, "max_price", minimum=0, maximum=MAX_CENTS)
+        if (
+            min_price_cents is not None
+            and max_price_cents is not None
+            and max_price_cents < min_price_cents
+        ):
+            raise ValidationError("max_price is below min_price", code="bad_range")
         if conn.execute(
             "SELECT id FROM pricing_policies WHERE code = ?", (policy_code,)
         ).fetchone():
@@ -213,12 +213,12 @@ def set_policy_status(
     active policy overlapping it for the same production.
     """
     _choice(status, POLICY_STATUSES, "status")
-    policy = get_policy(conn, code)
-    current = str(policy["status"])
-    if status not in POLICY_TRANSITIONS[current]:
-        raise StateError(f"policy cannot go from {current} to {status}", code="bad_transition")
-    day = parse_date(as_of, "as_of") if as_of else None
     with mutate(conn):
+        policy = get_policy(conn, code)
+        current = str(policy["status"])
+        if status not in POLICY_TRANSITIONS[current]:
+            raise StateError(f"policy cannot go from {current} to {status}", code="bad_transition")
+        day = parse_date(as_of, "as_of") if as_of else None
         if status == "approved":
             if int(policy["rules"]) == 0:
                 raise StateError(
@@ -358,53 +358,53 @@ def add_rule(
     would be ambiguous with an existing one (same scope, same
     priority, overlapping band) is refused.
     """
-    policy = get_policy(conn, policy_code)
-    if policy["status"] != "draft":
-        raise StateError(
-            f"policy is {policy['status']}; rules are editable in draft only",
-            code="policy_not_draft",
-        )
-    bounded_int(min_occupancy_bp, "min_occupancy_bp", minimum=0, maximum=10_000)
-    if max_occupancy_bp is not None:
-        bounded_int(max_occupancy_bp, "max_occupancy_bp", minimum=0, maximum=10_000)
-        if max_occupancy_bp < min_occupancy_bp:
-            raise ValidationError("max_occupancy is below min_occupancy", code="bad_range")
-    bounded_int(adjustment_bp, "adjustment_bp", minimum=-10_000, maximum=20_000)
-    if adjustment_bp == 0:
-        raise ValidationError("adjustment must not be zero", code="zero_adjustment")
-    if adjustment_bp > int(policy["max_uplift_bp"]):
-        raise ValidationError(
-            f"adjustment exceeds the policy max uplift" f" ({policy['max_uplift_bp']}bp)",
-            code="adjustment_over_guardrail",
-        )
-    if adjustment_bp < -int(policy["max_discount_bp"]):
-        raise ValidationError(
-            f"adjustment exceeds the policy max discount" f" ({policy['max_discount_bp']}bp)",
-            code="adjustment_over_guardrail",
-        )
-    bounded_int(priority, "priority", minimum=-1_000, maximum=1_000)
-    if floor_cents is not None:
-        bounded_int(floor_cents, "floor", minimum=0, maximum=MAX_CENTS)
-    if cap_cents is not None:
-        bounded_int(cap_cents, "cap", minimum=0, maximum=MAX_CENTS)
-    if floor_cents is not None and cap_cents is not None and cap_cents < floor_cents:
-        raise ValidationError("cap is below floor", code="bad_range")
-    ticket_class_id: int | None = None
-    if ticket_class_code is not None:
-        ticket_class = _ticket_class(
-            conn,
-            int(policy["production_id"]),
-            str(policy["production_code"]),
-            ticket_class_code,
-        )
-        if ticket_class["status"] != "active":
-            raise StateError(
-                f"ticket class {ticket_class['code']} is retired",
-                code="ticket_class_retired",
-            )
-        ticket_class_id = int(ticket_class["id"])
-    band_end = max_occupancy_bp if max_occupancy_bp is not None else 10_000
     with mutate(conn):
+        policy = get_policy(conn, policy_code)
+        if policy["status"] != "draft":
+            raise StateError(
+                f"policy is {policy['status']}; rules are editable in draft only",
+                code="policy_not_draft",
+            )
+        bounded_int(min_occupancy_bp, "min_occupancy_bp", minimum=0, maximum=10_000)
+        if max_occupancy_bp is not None:
+            bounded_int(max_occupancy_bp, "max_occupancy_bp", minimum=0, maximum=10_000)
+            if max_occupancy_bp < min_occupancy_bp:
+                raise ValidationError("max_occupancy is below min_occupancy", code="bad_range")
+        bounded_int(adjustment_bp, "adjustment_bp", minimum=-10_000, maximum=20_000)
+        if adjustment_bp == 0:
+            raise ValidationError("adjustment must not be zero", code="zero_adjustment")
+        if adjustment_bp > int(policy["max_uplift_bp"]):
+            raise ValidationError(
+                f"adjustment exceeds the policy max uplift" f" ({policy['max_uplift_bp']}bp)",
+                code="adjustment_over_guardrail",
+            )
+        if adjustment_bp < -int(policy["max_discount_bp"]):
+            raise ValidationError(
+                f"adjustment exceeds the policy max discount" f" ({policy['max_discount_bp']}bp)",
+                code="adjustment_over_guardrail",
+            )
+        bounded_int(priority, "priority", minimum=-1_000, maximum=1_000)
+        if floor_cents is not None:
+            bounded_int(floor_cents, "floor", minimum=0, maximum=MAX_CENTS)
+        if cap_cents is not None:
+            bounded_int(cap_cents, "cap", minimum=0, maximum=MAX_CENTS)
+        if floor_cents is not None and cap_cents is not None and cap_cents < floor_cents:
+            raise ValidationError("cap is below floor", code="bad_range")
+        ticket_class_id: int | None = None
+        if ticket_class_code is not None:
+            ticket_class = _ticket_class(
+                conn,
+                int(policy["production_id"]),
+                str(policy["production_code"]),
+                ticket_class_code,
+            )
+            if ticket_class["status"] != "active":
+                raise StateError(
+                    f"ticket class {ticket_class['code']} is retired",
+                    code="ticket_class_retired",
+                )
+            ticket_class_id = int(ticket_class["id"])
+        band_end = max_occupancy_bp if max_occupancy_bp is not None else 10_000
         clash = conn.execute(
             "SELECT id FROM pricing_rules WHERE policy_id = ?"
             " AND priority = ?"
@@ -463,14 +463,14 @@ def add_rule(
 
 def remove_rule(conn: sqlite3.Connection, actor: str, rule_id: int) -> dict[str, Any]:
     """Remove a rule from a draft policy."""
-    rule = _rule_view(conn, rule_id)
-    policy = get_policy(conn, str(rule["policy_code"]))
-    if policy["status"] != "draft":
-        raise StateError(
-            f"policy is {policy['status']}; rules are editable in draft only",
-            code="policy_not_draft",
-        )
     with mutate(conn):
+        rule = _rule_view(conn, rule_id)
+        policy = get_policy(conn, str(rule["policy_code"]))
+        if policy["status"] != "draft":
+            raise StateError(
+                f"policy is {policy['status']}; rules are editable in draft only",
+                code="policy_not_draft",
+            )
         conn.execute("DELETE FROM pricing_rules WHERE id = ?", (rule_id,))
         audit.record(
             conn,
@@ -792,11 +792,11 @@ def apply_price(
     now: str | None = None,
 ) -> dict[str, Any]:
     """Snapshot the policy price for one performance and ticket class."""
-    policy = get_policy(conn, policy_code)
-    performance = _performance(conn, performance_id)
-    moment = _moment(now)
-    _check_applicable(policy, performance, moment)
     with mutate(conn):
+        policy = get_policy(conn, policy_code)
+        performance = _performance(conn, performance_id)
+        moment = _moment(now)
+        _check_applicable(policy, performance, moment)
         applied = _apply_one(conn, actor, policy, performance, ticket_class_code, moment)
     return applied
 
@@ -816,52 +816,52 @@ def apply_policy(
     every excluded performance is reported with its reason code and
     message in the result, so nothing is silently dropped.
     """
-    policy = get_policy(conn, policy_code)
-    if policy["status"] != "active":
-        raise StateError(
-            f"policy is {policy['status']}; only an active policy prices the house",
-            code="policy_not_active",
-        )
-    moment = _moment(now)
-    excluded: list[dict[str, Any]] = []
-    if performance_id is not None:
-        performances = [_performance(conn, performance_id)]
-        _check_applicable(policy, performances[0], moment)
-    else:
-        rows = conn.execute(
-            "SELECT pf.*, pr.code AS production_code FROM performances pf"
-            " JOIN productions pr ON pr.id = pf.production_id"
-            " WHERE pf.production_id = ? AND pf.status IN ('scheduled', 'on_sale')"
-            " ORDER BY pf.starts_at, pf.id",
-            (int(policy["production_id"]),),
-        ).fetchall()
-        performances = []
-        for row in rows:
-            performance = row_dict(row)
-            performance = require_not_none(performance, "performance")
-            try:
-                _check_applicable(policy, performance, moment)
-            except (StateError, ValidationError) as exc:
-                excluded.append(
-                    {
-                        "performance_id": int(performance["id"]),
-                        "production_code": performance.get("production_code"),
-                        "reason_code": exc.code,
-                        "reason": str(exc),
-                    }
-                )
-                continue
-            performances.append(performance)
-    classes = rows_list(
-        conn.execute(
-            "SELECT * FROM ticket_classes WHERE production_id = ?"
-            " AND status = 'active' ORDER BY code",
-            (int(policy["production_id"]),),
-        ).fetchall()
-    )
-    applied: list[dict[str, Any]] = []
-    skipped_details: list[dict[str, Any]] = []
     with mutate(conn):
+        policy = get_policy(conn, policy_code)
+        if policy["status"] != "active":
+            raise StateError(
+                f"policy is {policy['status']}; only an active policy prices the house",
+                code="policy_not_active",
+            )
+        moment = _moment(now)
+        excluded: list[dict[str, Any]] = []
+        if performance_id is not None:
+            performances = [_performance(conn, performance_id)]
+            _check_applicable(policy, performances[0], moment)
+        else:
+            rows = conn.execute(
+                "SELECT pf.*, pr.code AS production_code FROM performances pf"
+                " JOIN productions pr ON pr.id = pf.production_id"
+                " WHERE pf.production_id = ? AND pf.status IN ('scheduled', 'on_sale')"
+                " ORDER BY pf.starts_at, pf.id",
+                (int(policy["production_id"]),),
+            ).fetchall()
+            performances = []
+            for row in rows:
+                performance = row_dict(row)
+                performance = require_not_none(performance, "performance")
+                try:
+                    _check_applicable(policy, performance, moment)
+                except (StateError, ValidationError) as exc:
+                    excluded.append(
+                        {
+                            "performance_id": int(performance["id"]),
+                            "production_code": performance.get("production_code"),
+                            "reason_code": exc.code,
+                            "reason": str(exc),
+                        }
+                    )
+                    continue
+                performances.append(performance)
+        classes = rows_list(
+            conn.execute(
+                "SELECT * FROM ticket_classes WHERE production_id = ?"
+                " AND status = 'active' ORDER BY code",
+                (int(policy["production_id"]),),
+            ).fetchall()
+        )
+        applied: list[dict[str, Any]] = []
+        skipped_details: list[dict[str, Any]] = []
         for performance in performances:
             for ticket_class in classes:
                 try:
@@ -901,14 +901,14 @@ def revert_adjustment(
     conn: sqlite3.Connection, actor: str, adjustment_id: int, *, now: str | None = None
 ) -> dict[str, Any]:
     """Drop an applied snapshot; the class price applies again."""
-    adjustment = _adjustment_view(conn, adjustment_id)
-    if adjustment["status"] != "applied":
-        raise StateError(
-            f"adjustment #{adjustment_id} is {adjustment['status']}",
-            code="adjustment_not_applied",
-        )
-    moment = _moment(now)
     with mutate(conn):
+        adjustment = _adjustment_view(conn, adjustment_id)
+        if adjustment["status"] != "applied":
+            raise StateError(
+                f"adjustment #{adjustment_id} is {adjustment['status']}",
+                code="adjustment_not_applied",
+            )
+        moment = _moment(now)
         conn.execute(
             "UPDATE price_adjustments SET status = 'reverted',"
             " reverted_by = ?, reverted_at = ? WHERE id = ?",

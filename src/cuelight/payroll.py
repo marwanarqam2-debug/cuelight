@@ -111,13 +111,13 @@ def add_rate(
     ends = parse_date(effective_to, "effective_to") if effective_to else None
     if ends is not None and ends < starts:
         raise ValidationError("effective_to is before effective_from", code="bad_date_range")
-    person = people.get_person(conn, person_code)
-    production_id = (
-        int(productions.get_production(conn, production_code)["id"])
-        if production_code is not None
-        else None
-    )
     with mutate(conn):
+        person = people.get_person(conn, person_code)
+        production_id = (
+            int(productions.get_production(conn, production_code)["id"])
+            if production_code is not None
+            else None
+        )
         clash = conn.execute(
             "SELECT id FROM pay_rates WHERE person_id = ?"
             " AND COALESCE(production_id, 0) = COALESCE(?, 0)"
@@ -256,29 +256,33 @@ def add_entry(
     _choice(kind, ENTRY_KINDS, "kind")
     bounded_int(minutes, "minutes", minimum=1, maximum=MAX_DAY_MINUTES)
     day = parse_date(work_date, "work_date")
-    person = people.get_person(conn, person_code)
-    production_id = (
-        int(productions.get_production(conn, production_code)["id"])
-        if production_code is not None
-        else None
-    )
-    if contract_id is not None:
-        contract = conn.execute("SELECT * FROM contracts WHERE id = ?", (contract_id,)).fetchone()
-        if contract is None:
-            raise NotFoundError(f"contract #{contract_id} not found", code="contract_not_found")
-        if int(contract["person_id"]) != int(person["id"]):
-            raise ConflictError("contract belongs to a different person", code="wrong_person")
-        if production_id is not None and int(contract["production_id"]) != production_id:
-            raise ConflictError("contract is for a different production", code="wrong_production")
-        production_id = int(contract["production_id"])
-    if performance_id is not None:
-        performance = boxoffice.get_performance(conn, performance_id)
-        if production_id is not None and int(performance["production_id"]) != production_id:
-            raise ConflictError(
-                "performance is for a different production", code="wrong_production"
-            )
-        production_id = int(performance["production_id"])
     with mutate(conn):
+        person = people.get_person(conn, person_code)
+        production_id = (
+            int(productions.get_production(conn, production_code)["id"])
+            if production_code is not None
+            else None
+        )
+        if contract_id is not None:
+            contract = conn.execute(
+                "SELECT * FROM contracts WHERE id = ?", (contract_id,)
+            ).fetchone()
+            if contract is None:
+                raise NotFoundError(f"contract #{contract_id} not found", code="contract_not_found")
+            if int(contract["person_id"]) != int(person["id"]):
+                raise ConflictError("contract belongs to a different person", code="wrong_person")
+            if production_id is not None and int(contract["production_id"]) != production_id:
+                raise ConflictError(
+                    "contract is for a different production", code="wrong_production"
+                )
+            production_id = int(contract["production_id"])
+        if performance_id is not None:
+            performance = boxoffice.get_performance(conn, performance_id)
+            if production_id is not None and int(performance["production_id"]) != production_id:
+                raise ConflictError(
+                    "performance is for a different production", code="wrong_production"
+                )
+            production_id = int(performance["production_id"])
         logged = conn.execute(
             "SELECT COALESCE(SUM(minutes), 0) AS total FROM timesheet_entries"
             " WHERE person_id = ? AND work_date = ? AND status != 'rejected'",
@@ -321,24 +325,24 @@ def set_entry_status(
 ) -> dict[str, Any]:
     """Move an entry draft/submitted/approved/rejected; run-locked is final."""
     _choice(status, ENTRY_STATUSES, "status")
-    entry = _entry_view(conn, entry_id)
-    if entry["pay_run_id"] is not None:
-        raise StateError(
-            f"entry #{entry_id} is locked in pay run {entry['pay_run_code']}",
-            code="entry_locked",
-        )
-    allowed: dict[str, tuple[str, ...]] = {
-        "draft": ("submitted",),
-        "submitted": ("approved", "rejected", "draft"),
-        "approved": ("submitted",),
-        "rejected": ("draft",),
-    }
-    if status not in allowed[str(entry["status"])]:
-        raise StateError(
-            f"entry #{entry_id} is {entry['status']}; cannot become {status}",
-            code="bad_transition",
-        )
     with mutate(conn):
+        entry = _entry_view(conn, entry_id)
+        if entry["pay_run_id"] is not None:
+            raise StateError(
+                f"entry #{entry_id} is locked in pay run {entry['pay_run_code']}",
+                code="entry_locked",
+            )
+        allowed: dict[str, tuple[str, ...]] = {
+            "draft": ("submitted",),
+            "submitted": ("approved", "rejected", "draft"),
+            "approved": ("submitted",),
+            "rejected": ("draft",),
+        }
+        if status not in allowed[str(entry["status"])]:
+            raise StateError(
+                f"entry #{entry_id} is {entry['status']}; cannot become {status}",
+                code="bad_transition",
+            )
         conn.execute("UPDATE timesheet_entries SET status = ? WHERE id = ?", (status, entry_id))
         audit.record(
             conn,
@@ -361,14 +365,14 @@ def approve_entries(
     """Submit-and-approve every draft/submitted entry in scope at once."""
     clauses = ["status IN ('draft', 'submitted')", "pay_run_id IS NULL"]
     params: list[Any] = []
-    if person_code is not None:
-        clauses.append("person_id = ?")
-        params.append(int(people.get_person(conn, person_code)["id"]))
-    if until is not None:
-        clauses.append("work_date <= ?")
-        params.append(parse_date(until, "until").isoformat())
-    where = " AND ".join(clauses)
     with mutate(conn):
+        if person_code is not None:
+            clauses.append("person_id = ?")
+            params.append(int(people.get_person(conn, person_code)["id"]))
+        if until is not None:
+            clauses.append("work_date <= ?")
+            params.append(parse_date(until, "until").isoformat())
+        where = " AND ".join(clauses)
         cursor = conn.execute(
             f"UPDATE timesheet_entries SET status = 'approved' WHERE {where}", params
         )
@@ -386,13 +390,13 @@ def approve_entries(
 
 def delete_entry(conn: sqlite3.Connection, actor: str, entry_id: int) -> dict[str, Any]:
     """Delete a draft/rejected entry that no pay run has claimed."""
-    entry = _entry_view(conn, entry_id)
-    if entry["pay_run_id"] is not None or entry["status"] not in ("draft", "rejected"):
-        raise StateError(
-            f"entry #{entry_id} is {entry['status']}; only draft/rejected entries delete",
-            code="not_deletable",
-        )
     with mutate(conn):
+        entry = _entry_view(conn, entry_id)
+        if entry["pay_run_id"] is not None or entry["status"] not in ("draft", "rejected"):
+            raise StateError(
+                f"entry #{entry_id} is {entry['status']}; only draft/rejected entries delete",
+                code="not_deletable",
+            )
         conn.execute("DELETE FROM timesheet_entries WHERE id = ?", (entry_id,))
         audit.record(conn, actor, "payroll.entry_delete", "timesheet_entry", entry_id, {})
     return entry
@@ -652,11 +656,11 @@ def create_run(
         bounded_int(bp, field, minimum=0, maximum=10_000)
     if tax_bp + pension_bp + union_bp > 10_000:
         raise ValidationError("deductions exceed 100% of gross", code="deductions_too_high")
-    entries = _sweep(conn, start.isoformat(), end.isoformat(), None)
-    if not entries:
-        raise ConflictError("no approved unpaid entries in that period", code="no_entries")
-    lines = _compute_lines(conn, entries)
     with mutate(conn):
+        entries = _sweep(conn, start.isoformat(), end.isoformat(), None)
+        if not entries:
+            raise ConflictError("no approved unpaid entries in that period", code="no_entries")
+        lines = _compute_lines(conn, entries)
         clash = conn.execute("SELECT id FROM pay_runs WHERE code = ?", (run_code,)).fetchone()
         if clash is not None:
             raise ConflictError(f"pay run {run_code} already exists", code="run_exists")
@@ -680,16 +684,16 @@ def create_run(
 
 def refresh_run(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Re-sweep a draft run's period, picking up newly approved time."""
-    run = get_run(conn, code)
-    if run["status"] != "draft":
-        raise StateError(
-            f"pay run {code} is {run['status']}; refresh needs draft", code="run_not_draft"
-        )
-    entries = _sweep(conn, str(run["period_start"]), str(run["period_end"]), int(run["id"]))
-    if not entries:
-        raise ConflictError("no approved entries left in that period", code="no_entries")
-    lines = _compute_lines(conn, entries)
     with mutate(conn):
+        run = get_run(conn, code)
+        if run["status"] != "draft":
+            raise StateError(
+                f"pay run {code} is {run['status']}; refresh needs draft", code="run_not_draft"
+            )
+        entries = _sweep(conn, str(run["period_start"]), str(run["period_end"]), int(run["id"]))
+        if not entries:
+            raise ConflictError("no approved entries left in that period", code="no_entries")
+        lines = _compute_lines(conn, entries)
         _store_lines(conn, int(run["id"]), entries, lines)
         audit.record(
             conn,
@@ -712,22 +716,22 @@ def set_run_status(
 ) -> dict[str, Any]:
     """Approve, pay or cancel a run; cancelling releases its entries."""
     _choice(status, RUN_STATUSES, "status")
-    run = get_run(conn, code)
-    allowed: dict[str, tuple[str, ...]] = {
-        "draft": ("approved", "cancelled"),
-        "approved": ("paid",),
-        "paid": (),
-        "cancelled": (),
-    }
-    if status not in allowed[str(run["status"])]:
-        raise StateError(
-            f"pay run {code} is {run['status']}; cannot become {status}",
-            code="bad_transition",
-        )
-    paid_on = parse_date(pay_date, "pay_date").isoformat() if pay_date else None
-    if status == "paid" and paid_on is None:
-        paid_on = str(run["period_end"])
     with mutate(conn):
+        run = get_run(conn, code)
+        allowed: dict[str, tuple[str, ...]] = {
+            "draft": ("approved", "cancelled"),
+            "approved": ("paid",),
+            "paid": (),
+            "cancelled": (),
+        }
+        if status not in allowed[str(run["status"])]:
+            raise StateError(
+                f"pay run {code} is {run['status']}; cannot become {status}",
+                code="bad_transition",
+            )
+        paid_on = parse_date(pay_date, "pay_date").isoformat() if pay_date else None
+        if status == "paid" and paid_on is None:
+            paid_on = str(run["period_end"])
         conn.execute(
             "UPDATE pay_runs SET status = ?, pay_date = COALESCE(?, pay_date) WHERE id = ?",
             (status, paid_on if status == "paid" else None, int(run["id"])),

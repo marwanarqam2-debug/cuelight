@@ -868,32 +868,32 @@ def list_generators(
 def _retire_equipment(conn: sqlite3.Connection, actor: str, kind: str, code: str) -> None:
     """Retire one item; refused while out on hire or in work."""
     actor = require_actor(actor)
-    item = _record(conn, kind, code)
-    label = _LABELS[kind]
-    if item["status"] == "retired":
-        raise StateError(f"{label} {item['code']} is already retired", code="no_change")
-    out = conn.execute(
-        f"SELECT code FROM power_hires WHERE {asset_column(_ASSET_COLUMNS, kind)} = ?"
-        " AND status = 'out'"
-        " ORDER BY code",
-        (item["id"],),
-    ).fetchone()
-    if out is not None:
-        raise StateError(
-            f"{label} {item['code']} is out on hire {out['code']}",
-            code=f"power_{kind}_on_hire",
-        )
-    working = conn.execute(
-        f"SELECT code FROM power_maintenance WHERE {asset_column(_ASSET_COLUMNS, kind)} = ?"
-        " AND status = 'in_progress' ORDER BY code",
-        (item["id"],),
-    ).fetchone()
-    if working is not None:
-        raise StateError(
-            f"{label} {item['code']} has maintenance {working['code']} in progress",
-            code=f"power_{kind}_in_maintenance",
-        )
     with mutate(conn):
+        item = _record(conn, kind, code)
+        label = _LABELS[kind]
+        if item["status"] == "retired":
+            raise StateError(f"{label} {item['code']} is already retired", code="no_change")
+        out = conn.execute(
+            f"SELECT code FROM power_hires WHERE {asset_column(_ASSET_COLUMNS, kind)} = ?"
+            " AND status = 'out'"
+            " ORDER BY code",
+            (item["id"],),
+        ).fetchone()
+        if out is not None:
+            raise StateError(
+                f"{label} {item['code']} is out on hire {out['code']}",
+                code=f"power_{kind}_on_hire",
+            )
+        working = conn.execute(
+            f"SELECT code FROM power_maintenance WHERE {asset_column(_ASSET_COLUMNS, kind)} = ?"
+            " AND status = 'in_progress' ORDER BY code",
+            (item["id"],),
+        ).fetchone()
+        if working is not None:
+            raise StateError(
+                f"{label} {item['code']} has maintenance {working['code']} in progress",
+                code=f"power_{kind}_in_maintenance",
+            )
         conn.execute(
             f"UPDATE {asset_column(_TABLES, kind)} SET status = 'retired' WHERE id = ?",
             (item["id"],),
@@ -966,15 +966,15 @@ def add_board(
     bounded_int(rating_amps, "rating_amps", minimum=1, maximum=5000)
     bounded_cents(purchase_cost_cents, "purchase_cost_cents", maximum=MAX_VALUE_CENTS)
     generator: dict[str, Any] | None = None
-    if generator_code is not None:
-        generator = _generator_record(conn, generator_code)
-        if generator["status"] != "active":
-            raise StateError(
-                f"generator {generator['code']} is {generator['status']};"
-                " boards need an active generator",
-                code="power_generator_not_active",
-            )
     with mutate(conn):
+        if generator_code is not None:
+            generator = _generator_record(conn, generator_code)
+            if generator["status"] != "active":
+                raise StateError(
+                    f"generator {generator['code']} is {generator['status']};"
+                    " boards need an active generator",
+                    code="power_generator_not_active",
+                )
         unique_code(conn, "power_boards", board_code, "board", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO power_boards (code, name, generator_id, rating_amps,"
@@ -1166,18 +1166,18 @@ def add_circuit(
     circuit_code = clean_code(code, "circuit code")
     choice(phase, PHASES, "phase")
     bounded_int(breaker_amps, "breaker_amps", minimum=1, maximum=5000)
-    board = _board_record(conn, board_code)
-    if board["status"] == "retired":
-        raise StateError(
-            f"board {board['code']} is retired; no new circuits",
-            code="power_board_retired",
-        )
-    cable: dict[str, Any] | None = None
-    if cable_code is not None:
-        cable = _cable_record(conn, cable_code)
-        if cable["status"] == "retired":
-            raise StateError(f"cable {cable['code']} is retired", code="power_cable_retired")
     with mutate(conn):
+        board = _board_record(conn, board_code)
+        if board["status"] == "retired":
+            raise StateError(
+                f"board {board['code']} is retired; no new circuits",
+                code="power_board_retired",
+            )
+        cable: dict[str, Any] | None = None
+        if cable_code is not None:
+            cable = _cable_record(conn, cable_code)
+            if cable["status"] == "retired":
+                raise StateError(f"cable {cable['code']} is retired", code="power_cable_retired")
         unique_code(conn, "power_circuits", circuit_code, "circuit", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO power_circuits (code, board_id, cable_id, name, phase,"
@@ -1264,13 +1264,13 @@ def add_plan(
     """Open a power plan in draft for one production."""
     actor = require_actor(actor)
     plan_code = clean_code(code, "plan code")
-    production = productions.get_production(conn, production_code)
-    if production["status"] in productions.FROZEN:
-        raise StateError(
-            f"production {production['code']} is {production['status']}",
-            code="production_frozen",
-        )
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        if production["status"] in productions.FROZEN:
+            raise StateError(
+                f"production {production['code']} is {production['status']}",
+                code="production_frozen",
+            )
         unique_code(conn, "power_plans", plan_code, "power plan", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO power_plans (code, production_id, title, planner, notes)"
@@ -1337,16 +1337,16 @@ def assess_plan(conn: sqlite3.Connection, actor: str, code: str, *, as_of: str) 
     """Move a draft plan to assessed; it needs loads to assess."""
     actor = require_actor(actor)
     day = parse_date(as_of, "as_of")
-    plan = _plan_record(conn, code)
-    if plan["status"] == "assessed":
-        raise StateError(f"power plan {plan['code']} is already assessed", code="no_change")
-    _refuse_frozen_plan(plan, "assessment")
-    if not list_loads(conn, plan_code=str(plan["code"])):
-        raise StateError(
-            f"power plan {plan['code']} cannot be assessed: no loads to assess",
-            code="power_plan_not_assessable",
-        )
     with mutate(conn):
+        plan = _plan_record(conn, code)
+        if plan["status"] == "assessed":
+            raise StateError(f"power plan {plan['code']} is already assessed", code="no_change")
+        _refuse_frozen_plan(plan, "assessment")
+        if not list_loads(conn, plan_code=str(plan["code"])):
+            raise StateError(
+                f"power plan {plan['code']} cannot be assessed: no loads to assess",
+                code="power_plan_not_assessable",
+            )
         conn.execute("UPDATE power_plans SET status = 'assessed' WHERE id = ?", (plan["id"],))
         audit.record(
             conn,
@@ -1377,29 +1377,29 @@ def approve_plan(
     actor = require_actor(actor)
     day = parse_date(as_of, "as_of")
     signer = clean_text(approver, "approver") if approver is not None else actor
-    plan = _plan_record(conn, code)
-    if plan["status"] == "approved":
-        raise StateError(f"power plan {plan['code']} is already approved", code="no_change")
-    if plan["status"] != "assessed":
-        raise StateError(
-            f"power plan {plan['code']} is {plan['status']};"
-            " only an assessed plan can be approved",
-            code="power_plan_not_assessed",
-        )
-    if signer.casefold() == str(plan["planner"]).casefold():
-        raise StateError(
-            f"approver {signer} is the planner of {plan['code']};"
-            " approval needs a second person",
-            code="approver_is_planner",
-        )
-    report = readiness(conn, str(plan["code"]), as_of=day.isoformat())
-    if report["blockers"]:
-        reasons = "; ".join(blocker["message"] for blocker in report["blockers"])
-        raise StateError(
-            f"power plan {plan['code']} is not ready to approve: {reasons}",
-            code="power_plan_not_ready",
-        )
     with mutate(conn):
+        plan = _plan_record(conn, code)
+        if plan["status"] == "approved":
+            raise StateError(f"power plan {plan['code']} is already approved", code="no_change")
+        if plan["status"] != "assessed":
+            raise StateError(
+                f"power plan {plan['code']} is {plan['status']};"
+                " only an assessed plan can be approved",
+                code="power_plan_not_assessed",
+            )
+        if signer.casefold() == str(plan["planner"]).casefold():
+            raise StateError(
+                f"approver {signer} is the planner of {plan['code']};"
+                " approval needs a second person",
+                code="approver_is_planner",
+            )
+        report = readiness(conn, str(plan["code"]), as_of=day.isoformat())
+        if report["blockers"]:
+            reasons = "; ".join(blocker["message"] for blocker in report["blockers"])
+            raise StateError(
+                f"power plan {plan['code']} is not ready to approve: {reasons}",
+                code="power_plan_not_ready",
+            )
         conn.execute(
             "UPDATE power_plans SET status = 'approved', approved_by = ? WHERE id = ?",
             (signer, plan["id"]),
@@ -1418,10 +1418,10 @@ def approve_plan(
 def retire_plan(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Retire a plan from any live state; retirement is terminal."""
     actor = require_actor(actor)
-    plan = _plan_record(conn, code)
-    if plan["status"] == "retired":
-        raise StateError(f"power plan {plan['code']} is already retired", code="no_change")
     with mutate(conn):
+        plan = _plan_record(conn, code)
+        if plan["status"] == "retired":
+            raise StateError(f"power plan {plan['code']} is already retired", code="no_change")
         conn.execute(
             "UPDATE power_plans SET status = 'retired', approved_by = '' WHERE id = ?",
             (plan["id"],),
@@ -1468,21 +1468,21 @@ def add_load(
     bounded_int(watts, "watts", minimum=1, maximum=10_000_000)
     bounded_int(pf_x100, "pf_x100", minimum=10, maximum=100)
     bounded_int(quantity, "quantity", minimum=1, maximum=10_000)
-    plan = _plan_record(conn, plan_code)
-    _refuse_frozen_plan(plan, "loads")
-    circuit = _circuit_record(conn, circuit_code)
-    board = _board_record(conn, str(circuit["board_code"]))
-    if board["status"] == "retired":
-        raise StateError(f"board {board['code']} is retired", code="power_board_retired")
-    if performance_id is not None:
-        performance = performance_record(conn, performance_id)
-        if int(performance["production_id"]) != int(plan["production_id"]):
-            raise ValidationError(
-                f"performance #{performance_id} belongs to"
-                f" {performance['production_code']}, not {plan['production_code']}",
-                code="performance_plan_mismatch",
-            )
     with mutate(conn):
+        plan = _plan_record(conn, plan_code)
+        _refuse_frozen_plan(plan, "loads")
+        circuit = _circuit_record(conn, circuit_code)
+        board = _board_record(conn, str(circuit["board_code"]))
+        if board["status"] == "retired":
+            raise StateError(f"board {board['code']} is retired", code="power_board_retired")
+        if performance_id is not None:
+            performance = performance_record(conn, performance_id)
+            if int(performance["production_id"]) != int(plan["production_id"]):
+                raise ValidationError(
+                    f"performance #{performance_id} belongs to"
+                    f" {performance['production_code']}, not {plan['production_code']}",
+                    code="performance_plan_mismatch",
+                )
         unique_code(conn, "power_loads", load_code, "power load", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO power_loads (code, plan_id, circuit_id, performance_id,"
@@ -1593,12 +1593,12 @@ def add_inspection(
     expires = parse_date(expires_on, "expires_on")
     if expires <= tested:
         raise ValidationError("expires_on must be after tested_on", code="inspection_window")
-    equip_kind, item = _resolve_equipment(
-        conn, generator_code=generator_code, board_code=board_code, cable_code=cable_code
-    )
-    ids: dict[str, int | None] = {name: None for name in EQUIPMENT_KINDS}
-    ids[equip_kind] = int(item["id"])
     with mutate(conn):
+        equip_kind, item = _resolve_equipment(
+            conn, generator_code=generator_code, board_code=board_code, cable_code=cable_code
+        )
+        ids: dict[str, int | None] = {name: None for name in EQUIPMENT_KINDS}
+        ids[equip_kind] = int(item["id"])
         unique_code(conn, "power_inspections", inspection_code, "inspection", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO power_inspections (code, generator_id, board_id,"
@@ -1725,8 +1725,8 @@ def add_test(
         if earth_ohms_x100 is None or rcd_trip_ms is not None or rcd_trip_ma is not None:
             raise ValidationError("an earth test needs earth_ohms_x100 only", code="test_fields")
         bounded_int(earth_ohms_x100, "earth_ohms_x100", minimum=0, maximum=100_000_000)
-    board = _board_record(conn, board_code)
     with mutate(conn):
+        board = _board_record(conn, board_code)
         unique_code(conn, "power_tests", test_code, "power test", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO power_tests (code, board_id, kind, tested_on,"
@@ -1831,24 +1831,24 @@ def add_fuel(
     bounded_int(litres_x10, "litres_x10", minimum=1, maximum=10_000_000)
     bounded_int(hours_run_x10, "hours_run_x10", minimum=0, maximum=1_000_000)
     bounded_cents(cost_cents, "cost_cents", maximum=MAX_VALUE_CENTS)
-    generator = _generator_record(conn, generator_code)
-    if generator["status"] == "retired":
-        raise StateError(
-            f"generator {generator['code']} is retired; no new fuel logs",
-            code="power_generator_retired",
-        )
-    tank = int(generator["tank_litres_x10"])
-    level = int(generator["fuel_litres_x10"]) + litres_x10
-    if tank and level > tank:
-        raise ValidationError(
-            f"refuel of {litres_x10 / 10:.1f} L would take generator"
-            f" {generator['code']} to {level / 10:.1f} L over its"
-            f" {tank / 10:.1f} L tank",
-            code="fuel_over_tank",
-        )
-    if performance_id is not None:
-        performance_record(conn, performance_id)
     with mutate(conn):
+        generator = _generator_record(conn, generator_code)
+        if generator["status"] == "retired":
+            raise StateError(
+                f"generator {generator['code']} is retired; no new fuel logs",
+                code="power_generator_retired",
+            )
+        tank = int(generator["tank_litres_x10"])
+        level = int(generator["fuel_litres_x10"]) + litres_x10
+        if tank and level > tank:
+            raise ValidationError(
+                f"refuel of {litres_x10 / 10:.1f} L would take generator"
+                f" {generator['code']} to {level / 10:.1f} L over its"
+                f" {tank / 10:.1f} L tank",
+                code="fuel_over_tank",
+            )
+        if performance_id is not None:
+            performance_record(conn, performance_id)
         unique_code(conn, "power_fuel", fuel_code, "fuel log", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO power_fuel (code, generator_id, performance_id,"
@@ -1950,17 +1950,17 @@ def add_check(
     choice(kind, CHECK_KINDS, "kind")
     choice(result, CHECK_RESULTS, "result")
     checked = parse_datetime(checked_at, "checked_at")
-    plan = _plan_record(conn, plan_code)
-    _refuse_retired_plan(plan, "checks")
-    if performance_id is not None:
-        performance = performance_record(conn, performance_id)
-        if int(performance["production_id"]) != int(plan["production_id"]):
-            raise ValidationError(
-                f"performance #{performance_id} belongs to"
-                f" {performance['production_code']}, not {plan['production_code']}",
-                code="performance_plan_mismatch",
-            )
     with mutate(conn):
+        plan = _plan_record(conn, plan_code)
+        _refuse_retired_plan(plan, "checks")
+        if performance_id is not None:
+            performance = performance_record(conn, performance_id)
+            if int(performance["production_id"]) != int(plan["production_id"]):
+                raise ValidationError(
+                    f"performance #{performance_id} belongs to"
+                    f" {performance['production_code']}, not {plan['production_code']}",
+                    code="performance_plan_mismatch",
+                )
         unique_code(conn, "power_checks", check_code, "power check", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO power_checks (code, plan_id, performance_id, kind,"
@@ -2126,15 +2126,15 @@ def add_incident(
             "an incident needs a plan, a generator, a board or a cable",
             code="incident_unattached",
         )
-    plan = _plan_record(conn, plan_code) if plan_code is not None else None
-    equipment: dict[str, dict[str, Any] | None] = {}
-    for kind, equip_code in (
-        ("generator", generator_code),
-        ("board", board_code),
-        ("cable", cable_code),
-    ):
-        equipment[kind] = _record(conn, kind, equip_code) if equip_code is not None else None
     with mutate(conn):
+        plan = _plan_record(conn, plan_code) if plan_code is not None else None
+        equipment: dict[str, dict[str, Any] | None] = {}
+        for kind, equip_code in (
+            ("generator", generator_code),
+            ("board", board_code),
+            ("cable", cable_code),
+        ):
+            equipment[kind] = _record(conn, kind, equip_code) if equip_code is not None else None
         unique_code(conn, "power_incidents", incident_code, "power incident", _EXISTS_CODES)
         _insert_incident(
             conn,
@@ -2224,17 +2224,17 @@ def list_incidents(
 def review_incident(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Move an open incident under review."""
     actor = require_actor(actor)
-    incident = _incident_record(conn, code)
-    if incident["status"] == "under_review":
-        raise StateError(
-            f"power incident {incident['code']} is already under review", code="no_change"
-        )
-    if incident["status"] == "resolved":
-        raise StateError(
-            f"power incident {incident['code']} is resolved",
-            code="power_incident_resolved",
-        )
     with mutate(conn):
+        incident = _incident_record(conn, code)
+        if incident["status"] == "under_review":
+            raise StateError(
+                f"power incident {incident['code']} is already under review", code="no_change"
+            )
+        if incident["status"] == "resolved":
+            raise StateError(
+                f"power incident {incident['code']} is resolved",
+                code="power_incident_resolved",
+            )
         conn.execute(
             "UPDATE power_incidents SET status = 'under_review' WHERE id = ?",
             (incident["id"],),
@@ -2261,15 +2261,18 @@ def resolve_incident(
     """Resolve an incident; the resolver is not the reporter."""
     actor = require_actor(actor)
     resolver = clean_text(resolved_by, "resolved_by") if resolved_by is not None else actor
-    incident = _incident_record(conn, code)
-    if incident["status"] == "resolved":
-        raise StateError(f"power incident {incident['code']} is already resolved", code="no_change")
-    if resolver.casefold() == str(incident["reported_by"]).casefold():
-        raise StateError(
-            f"resolver {resolver} reported {incident['code']};" " resolution needs a second person",
-            code="resolver_is_reporter",
-        )
     with mutate(conn):
+        incident = _incident_record(conn, code)
+        if incident["status"] == "resolved":
+            raise StateError(
+                f"power incident {incident['code']} is already resolved", code="no_change"
+            )
+        if resolver.casefold() == str(incident["reported_by"]).casefold():
+            raise StateError(
+                f"resolver {resolver} reported {incident['code']};"
+                " resolution needs a second person",
+                code="resolver_is_reporter",
+            )
         conn.execute(
             "UPDATE power_incidents SET status = 'resolved', resolution = ?,"
             " resolved_by = ? WHERE id = ?",
@@ -2423,19 +2426,20 @@ def start_maintenance(conn: sqlite3.Connection, actor: str, code: str) -> dict[s
     testing are bench work that does not change the item's status.
     """
     actor = require_actor(actor)
-    job = _maintenance_record(conn, code)
-    if job["status"] != "scheduled":
-        raise StateError(
-            f"power maintenance {job['code']} is {job['status']};" " only scheduled work can start",
-            code="power_maintenance_not_scheduled",
-        )
-    kind, equipment_id = _job_equipment(job)
-    if job["equipment_status"] == "retired":
-        raise StateError(
-            f"{_LABELS[kind]} {job['equipment_code']} is retired",
-            code=f"power_{kind}_retired",
-        )
     with mutate(conn):
+        job = _maintenance_record(conn, code)
+        if job["status"] != "scheduled":
+            raise StateError(
+                f"power maintenance {job['code']} is {job['status']};"
+                " only scheduled work can start",
+                code="power_maintenance_not_scheduled",
+            )
+        kind, equipment_id = _job_equipment(job)
+        if job["equipment_status"] == "retired":
+            raise StateError(
+                f"{_LABELS[kind]} {job['equipment_code']} is retired",
+                code=f"power_{kind}_retired",
+            )
         conn.execute(
             "UPDATE power_maintenance SET status = 'in_progress' WHERE id = ?", (job["id"],)
         )
@@ -2479,22 +2483,22 @@ def complete_maintenance(
     completed = parse_date(completed_on, "completed_on")
     if cost_cents is not None:
         bounded_cents(cost_cents, "cost_cents", maximum=MAX_VALUE_CENTS)
-    job = _maintenance_record(conn, code)
-    if job["status"] != "in_progress":
-        raise StateError(
-            f"power maintenance {job['code']} is {job['status']};"
-            " only in-progress work can complete",
-            code="power_maintenance_not_in_progress",
-        )
-    if completed < parse_date(str(job["scheduled_on"])):
-        raise ValidationError(
-            f"completed_on {completed.isoformat()} is before scheduled_on"
-            f" {job['scheduled_on']}",
-            code="maintenance_completed_early",
-        )
-    final_cost = int(job["cost_cents"]) if cost_cents is None else cost_cents
-    kind, equipment_id = _job_equipment(job)
     with mutate(conn):
+        job = _maintenance_record(conn, code)
+        if job["status"] != "in_progress":
+            raise StateError(
+                f"power maintenance {job['code']} is {job['status']};"
+                " only in-progress work can complete",
+                code="power_maintenance_not_in_progress",
+            )
+        if completed < parse_date(str(job["scheduled_on"])):
+            raise ValidationError(
+                f"completed_on {completed.isoformat()} is before scheduled_on"
+                f" {job['scheduled_on']}",
+                code="maintenance_completed_early",
+            )
+        final_cost = int(job["cost_cents"]) if cost_cents is None else cost_cents
+        kind, equipment_id = _job_equipment(job)
         conn.execute(
             "UPDATE power_maintenance SET status = 'done', completed_on = ?,"
             " cost_cents = ? WHERE id = ?",
@@ -2534,14 +2538,14 @@ def cancel_maintenance(conn: sqlite3.Connection, actor: str, code: str) -> dict[
     item is down because work is running, not as a punishment.
     """
     actor = require_actor(actor)
-    job = _maintenance_record(conn, code)
-    if job["status"] not in ("scheduled", "in_progress"):
-        raise StateError(
-            f"power maintenance {job['code']} is {job['status']} and cannot be cancelled",
-            code="power_maintenance_not_cancellable",
-        )
-    kind, equipment_id = _job_equipment(job)
     with mutate(conn):
+        job = _maintenance_record(conn, code)
+        if job["status"] not in ("scheduled", "in_progress"):
+            raise StateError(
+                f"power maintenance {job['code']} is {job['status']} and cannot be cancelled",
+                code="power_maintenance_not_cancellable",
+            )
+        kind, equipment_id = _job_equipment(job)
         conn.execute("UPDATE power_maintenance SET status = 'cancelled' WHERE id = ?", (job["id"],))
         released = release_asset_if_idle(
             conn,
@@ -2601,18 +2605,18 @@ def add_hire(
         raise ValidationError("ends_on must not be before starts_on", code="hire_window")
     bounded_cents(fee_cents, "fee_cents", maximum=MAX_VALUE_CENTS)
     bounded_cents(deposit_cents, "deposit_cents", maximum=MAX_VALUE_CENTS)
-    equip_kind, item = _resolve_equipment(
-        conn, generator_code=generator_code, board_code=board_code, cable_code=cable_code
-    )
-    if item["status"] != "active":
-        raise StateError(
-            f"{_LABELS[equip_kind]} {item['code']} is {item['status']};"
-            " hires need an active item",
-            code=f"power_{equip_kind}_not_active",
-        )
-    ids: dict[str, int | None] = {name: None for name in EQUIPMENT_KINDS}
-    ids[equip_kind] = int(item["id"])
     with mutate(conn):
+        equip_kind, item = _resolve_equipment(
+            conn, generator_code=generator_code, board_code=board_code, cable_code=cable_code
+        )
+        if item["status"] != "active":
+            raise StateError(
+                f"{_LABELS[equip_kind]} {item['code']} is {item['status']};"
+                " hires need an active item",
+                code=f"power_{equip_kind}_not_active",
+            )
+        ids: dict[str, int | None] = {name: None for name in EQUIPMENT_KINDS}
+        ids[equip_kind] = int(item["id"])
         unique_code(conn, "power_hires", hire_code, "power hire", _EXISTS_CODES)
         clash = conn.execute(
             "SELECT code, starts_on, ends_on FROM power_hires"
@@ -2705,19 +2709,19 @@ def list_hires(
 def hire_out(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Send a booked item out; it must still be active to leave."""
     actor = require_actor(actor)
-    hire = _hire_record(conn, code)
-    if hire["status"] != "booked":
-        raise StateError(
-            f"power hire {hire['code']} is {hire['status']}; only a booked hire can go out",
-            code="power_hire_not_booked",
-        )
-    if hire["equipment_status"] != "active":
-        raise StateError(
-            f"{_LABELS[str(hire['equipment_kind'])]} {hire['equipment_code']}"
-            f" is {hire['equipment_status']}; it cannot go out",
-            code=f"power_{hire['equipment_kind']}_not_active",
-        )
     with mutate(conn):
+        hire = _hire_record(conn, code)
+        if hire["status"] != "booked":
+            raise StateError(
+                f"power hire {hire['code']} is {hire['status']}; only a booked hire can go out",
+                code="power_hire_not_booked",
+            )
+        if hire["equipment_status"] != "active":
+            raise StateError(
+                f"{_LABELS[str(hire['equipment_kind'])]} {hire['equipment_code']}"
+                f" is {hire['equipment_status']}; it cannot go out",
+                code=f"power_{hire['equipment_kind']}_not_active",
+            )
         conn.execute("UPDATE power_hires SET status = 'out' WHERE id = ?", (hire["id"],))
         audit.record(
             conn,
@@ -2797,13 +2801,13 @@ def hire_return(
 def hire_cancel(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Cancel a booked hire; an item already out must come back."""
     actor = require_actor(actor)
-    hire = _hire_record(conn, code)
-    if hire["status"] != "booked":
-        raise StateError(
-            f"power hire {hire['code']} is {hire['status']}; only a booked hire can cancel",
-            code="power_hire_not_booked",
-        )
     with mutate(conn):
+        hire = _hire_record(conn, code)
+        if hire["status"] != "booked":
+            raise StateError(
+                f"power hire {hire['code']} is {hire['status']}; only a booked hire can cancel",
+                code="power_hire_not_booked",
+            )
         conn.execute("UPDATE power_hires SET status = 'cancelled' WHERE id = ?", (hire["id"],))
         audit.record(
             conn,

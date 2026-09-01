@@ -110,14 +110,14 @@ def set_season_status(
     """Advance a season; a closed season stays closed, and a season with
     live productions cannot close."""
     _choice(status, SEASON_STATUSES, "status")
-    season = get_season(conn, code)
-    order = SEASON_STATUSES
-    if order.index(status) <= order.index(str(season["status"])):
-        raise StateError(
-            f"season {season['code']} cannot move from {season['status']} to {status}",
-            code="bad_transition",
-        )
     with mutate(conn):
+        season = get_season(conn, code)
+        order = SEASON_STATUSES
+        if order.index(status) <= order.index(str(season["status"])):
+            raise StateError(
+                f"season {season['code']} cannot move from {season['status']} to {status}",
+                code="bad_transition",
+            )
         if status == "closed":
             live = conn.execute(
                 "SELECT COUNT(*) AS n FROM productions WHERE season_id = ?"
@@ -211,11 +211,11 @@ def add_production(
     closes = parse_date(closes_on, "closes_on").isoformat() if closes_on else None
     if opens and closes and closes < opens:
         raise ValidationError("closes_on is before opens_on", code="bad_date_range")
-    season = get_season(conn, season_code) if season_code else None
-    if season is not None and season["status"] == "closed":
-        raise StateError(f"season {season['code']} is closed", code="season_closed")
-    _check_dates_within_season(season, opens, closes)
     with mutate(conn):
+        season = get_season(conn, season_code) if season_code else None
+        if season is not None and season["status"] == "closed":
+            raise StateError(f"season {season['code']} is closed", code="season_closed")
+        _check_dates_within_season(season, opens, closes)
         if conn.execute("SELECT id FROM productions WHERE code = ?", (production_code,)).fetchone():
             raise ConflictError(
                 f"production {production_code} already exists", code="production_exists"
@@ -256,20 +256,20 @@ def assign_stage(
     stage_code: str,
 ) -> dict[str, Any]:
     """Place a production on a stage (before it starts running)."""
-    production = get_production(conn, production_code)
-    if production["status"] in FROZEN or production["status"] == "running":
-        raise StateError(
-            f"production {production['code']} is {production['status']}; "
-            "its stage can no longer change",
-            code="production_frozen",
-        )
-    venue = venues.get_venue(conn, venue_code)
-    if venue["status"] != "open":
-        raise StateError(f"venue {venue['code']} is {venue['status']}", code="venue_not_open")
-    stage = venues.get_stage(conn, venue_code, stage_code)
-    if stage["status"] != "active":
-        raise StateError(f"stage {stage['code']} is {stage['status']}", code="stage_not_active")
     with mutate(conn):
+        production = get_production(conn, production_code)
+        if production["status"] in FROZEN or production["status"] == "running":
+            raise StateError(
+                f"production {production['code']} is {production['status']}; "
+                "its stage can no longer change",
+                code="production_frozen",
+            )
+        venue = venues.get_venue(conn, venue_code)
+        if venue["status"] != "open":
+            raise StateError(f"venue {venue['code']} is {venue['status']}", code="venue_not_open")
+        stage = venues.get_stage(conn, venue_code, stage_code)
+        if stage["status"] != "active":
+            raise StateError(f"stage {stage['code']} is {stage['status']}", code="stage_not_active")
         conn.execute(
             "UPDATE productions SET stage_id = ? WHERE id = ?",
             (stage["id"], production["id"]),
@@ -295,25 +295,25 @@ def set_production_status(
     cannot open nowhere.
     """
     _choice(status, PRODUCTION_STATUSES, "status")
-    production = get_production(conn, code)
-    allowed = TRANSITIONS[str(production["status"])]
-    if status not in allowed:
-        raise StateError(
-            f"production {production['code']} cannot move from "
-            f"{production['status']} to {status}"
-            + (f" (allowed: {', '.join(allowed)})" if allowed else " (terminal)"),
-            code="bad_transition",
-        )
-    if status == "casting":
-        roles = conn.execute(
-            "SELECT COUNT(*) AS n FROM roles WHERE production_id = ? AND status = 'active'",
-            (production["id"],),
-        ).fetchone()["n"]
-        if not roles:
-            raise StateError("add at least one role before casting", code="no_roles")
-    if status in ("previews", "running") and production["stage_id"] is None:
-        raise StateError("assign a stage before previews", code="no_stage")
     with mutate(conn):
+        production = get_production(conn, code)
+        allowed = TRANSITIONS[str(production["status"])]
+        if status not in allowed:
+            raise StateError(
+                f"production {production['code']} cannot move from "
+                f"{production['status']} to {status}"
+                + (f" (allowed: {', '.join(allowed)})" if allowed else " (terminal)"),
+                code="bad_transition",
+            )
+        if status == "casting":
+            roles = conn.execute(
+                "SELECT COUNT(*) AS n FROM roles WHERE production_id = ? AND status = 'active'",
+                (production["id"],),
+            ).fetchone()["n"]
+            if not roles:
+                raise StateError("add at least one role before casting", code="no_roles")
+        if status in ("previews", "running") and production["stage_id"] is None:
+            raise StateError("assign a stage before previews", code="no_stage")
         conn.execute("UPDATE productions SET status = ? WHERE id = ?", (status, production["id"]))
         audit.record(
             conn,
@@ -380,9 +380,9 @@ def add_act(
 ) -> dict[str, Any]:
     """Add an act to a production's script."""
     bounded_int(act_number, "act_number", minimum=1, maximum=20)
-    production = get_production(conn, production_code)
-    _require_editable(production)
     with mutate(conn):
+        production = get_production(conn, production_code)
+        _require_editable(production)
         if conn.execute(
             "SELECT id FROM acts WHERE production_id = ? AND act_number = ?",
             (production["id"], act_number),
@@ -424,17 +424,17 @@ def add_scene(
     bounded_int(scene_number, "scene_number", minimum=1, maximum=200)
     bounded_int(pages, "pages", minimum=0, maximum=2000)
     bounded_int(est_minutes, "est_minutes", minimum=0, maximum=24 * 60)
-    production = get_production(conn, production_code)
-    _require_editable(production)
-    act = conn.execute(
-        "SELECT * FROM acts WHERE production_id = ? AND act_number = ?",
-        (production["id"], act_number),
-    ).fetchone()
-    if act is None:
-        raise NotFoundError(
-            f"act {act_number} not found in {production['code']}", code="act_not_found"
-        )
     with mutate(conn):
+        production = get_production(conn, production_code)
+        _require_editable(production)
+        act = conn.execute(
+            "SELECT * FROM acts WHERE production_id = ? AND act_number = ?",
+            (production["id"], act_number),
+        ).fetchone()
+        if act is None:
+            raise NotFoundError(
+                f"act {act_number} not found in {production['code']}", code="act_not_found"
+            )
         if conn.execute(
             "SELECT id FROM scenes WHERE act_id = ? AND scene_number = ?",
             (act["id"], scene_number),
@@ -529,15 +529,15 @@ def add_role(
     understudy_required: bool = False,
 ) -> dict[str, Any]:
     """Add a character/role to a production."""
-    production = get_production(conn, production_code)
-    _require_editable(production)
-    role_code = clean_code(code, "role code")
-    for field, value in (("age_min", age_min), ("age_max", age_max)):
-        if value is not None:
-            bounded_int(value, field, minimum=0, maximum=120)
-    if age_min is not None and age_max is not None and age_max < age_min:
-        raise ValidationError("age_max is below age_min", code="bad_age_range")
     with mutate(conn):
+        production = get_production(conn, production_code)
+        _require_editable(production)
+        role_code = clean_code(code, "role code")
+        for field, value in (("age_min", age_min), ("age_max", age_max)):
+            if value is not None:
+                bounded_int(value, field, minimum=0, maximum=120)
+        if age_min is not None and age_max is not None and age_max < age_min:
+            raise ValidationError("age_max is below age_min", code="bad_age_range")
         if conn.execute(
             "SELECT id FROM roles WHERE production_id = ? AND code = ?",
             (production["id"], role_code),
@@ -595,12 +595,12 @@ def cut_role(
     conn: sqlite3.Connection, actor: str, production_code: str, role_code: str
 ) -> dict[str, Any]:
     """Cut a role from the production (kept for history, never deleted)."""
-    production = get_production(conn, production_code)
-    _require_editable(production)
-    role = get_role(conn, production_code, role_code)
-    if role["status"] == "cut":
-        raise StateError(f"role {role['code']} is already cut", code="no_change")
     with mutate(conn):
+        production = get_production(conn, production_code)
+        _require_editable(production)
+        role = get_role(conn, production_code, role_code)
+        if role["status"] == "cut":
+            raise StateError(f"role {role['code']} is already cut", code="no_change")
         conn.execute("UPDATE roles SET status = 'cut' WHERE id = ?", (role["id"],))
         audit.record(
             conn,

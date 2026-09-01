@@ -159,20 +159,20 @@ def add_surface(
     height_cm: int,
 ) -> dict[str, Any]:
     """Register a projection surface on a stage."""
-    stage = venues.get_stage(conn, venue_code, stage_code)
-    if stage["status"] == "retired":
-        raise StateError(f"stage {stage['code']} is retired", code="stage_retired")
-    code = clean_code(code, "surface code")
-    kind = _choice(kind, SURFACE_KINDS, "kind")
-    width_cm = bounded_int(width_cm, "width_cm", minimum=10, maximum=10_000)
-    height_cm = bounded_int(height_cm, "height_cm", minimum=10, maximum=10_000)
-    if conn.execute(
-        "SELECT 1 FROM projection_surfaces WHERE stage_id = ? AND code = ?", (stage["id"], code)
-    ).fetchone():
-        raise ConflictError(
-            f"surface {code} already exists on {stage['code']}", code="duplicate_surface"
-        )
     with mutate(conn):
+        stage = venues.get_stage(conn, venue_code, stage_code)
+        if stage["status"] == "retired":
+            raise StateError(f"stage {stage['code']} is retired", code="stage_retired")
+        code = clean_code(code, "surface code")
+        kind = _choice(kind, SURFACE_KINDS, "kind")
+        width_cm = bounded_int(width_cm, "width_cm", minimum=10, maximum=10_000)
+        height_cm = bounded_int(height_cm, "height_cm", minimum=10, maximum=10_000)
+        if conn.execute(
+            "SELECT 1 FROM projection_surfaces WHERE stage_id = ? AND code = ?", (stage["id"], code)
+        ).fetchone():
+            raise ConflictError(
+                f"surface {code} already exists on {stage['code']}", code="duplicate_surface"
+            )
         cursor = conn.execute(
             "INSERT INTO projection_surfaces (stage_id, code, name, kind, width_cm, height_cm)"
             " VALUES (?, ?, ?, ?, ?, ?)",
@@ -196,17 +196,19 @@ def set_surface_status(
 ) -> dict[str, Any]:
     """Maintain or retire a surface; fed surfaces stay put."""
     status = _choice(status, SURFACE_STATUSES, "status")
-    surface = get_surface(conn, venue_code, stage_code, surface_code)
-    if surface["status"] == status:
-        raise StateError(f"surface {surface['code']} is already {status}", code="bad_transition")
-    if surface["status"] == "retired":
-        raise StateError(f"surface {surface['code']} is retired", code="bad_transition")
-    if status != "active" and int(surface["live_outputs"]) > 0:
-        raise StateError(
-            f"surface {surface['code']} still has {surface['live_outputs']} live output(s)",
-            code="surface_in_use",
-        )
     with mutate(conn):
+        surface = get_surface(conn, venue_code, stage_code, surface_code)
+        if surface["status"] == status:
+            raise StateError(
+                f"surface {surface['code']} is already {status}", code="bad_transition"
+            )
+        if surface["status"] == "retired":
+            raise StateError(f"surface {surface['code']} is retired", code="bad_transition")
+        if status != "active" and int(surface["live_outputs"]) > 0:
+            raise StateError(
+                f"surface {surface['code']} still has {surface['live_outputs']} live output(s)",
+                code="surface_in_use",
+            )
         conn.execute(
             "UPDATE projection_surfaces SET status = ? WHERE id = ?", (status, surface["id"])
         )
@@ -298,19 +300,19 @@ def add_server(
     hire_cents_per_week: int = 0,
 ) -> dict[str, Any]:
     """Register a playback server with its physical output count."""
-    venue = venues.get_venue(conn, venue_code)
-    code = clean_code(code, "server code")
-    output_capacity = bounded_int(output_capacity, "output_capacity", minimum=1, maximum=64)
-    hire_cents_per_week = bounded_int(
-        hire_cents_per_week, "hire_cents_per_week", minimum=0, maximum=10_000_000
-    )
-    if conn.execute(
-        "SELECT 1 FROM projection_servers WHERE venue_id = ? AND code = ?", (venue["id"], code)
-    ).fetchone():
-        raise ConflictError(
-            f"server {code} already exists at {venue['code']}", code="duplicate_server"
-        )
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
+        code = clean_code(code, "server code")
+        output_capacity = bounded_int(output_capacity, "output_capacity", minimum=1, maximum=64)
+        hire_cents_per_week = bounded_int(
+            hire_cents_per_week, "hire_cents_per_week", minimum=0, maximum=10_000_000
+        )
+        if conn.execute(
+            "SELECT 1 FROM projection_servers WHERE venue_id = ? AND code = ?", (venue["id"], code)
+        ).fetchone():
+            raise ConflictError(
+                f"server {code} already exists at {venue['code']}", code="duplicate_server"
+            )
         cursor = conn.execute(
             "INSERT INTO projection_servers (venue_id, code, name, output_capacity,"
             " hire_cents_per_week) VALUES (?, ?, ?, ?, ?)",
@@ -328,17 +330,17 @@ def set_server_status(
 ) -> dict[str, Any]:
     """Maintain or retire a server; servers feeding outputs stay put."""
     status = _choice(status, SERVER_STATUSES, "status")
-    server = get_server(conn, venue_code, server_code)
-    if server["status"] == status:
-        raise StateError(f"server {server['code']} is already {status}", code="bad_transition")
-    if server["status"] == "retired":
-        raise StateError(f"server {server['code']} is retired", code="bad_transition")
-    if status != "active" and int(server["outputs_used"]) > 0:
-        raise StateError(
-            f"server {server['code']} still feeds {server['outputs_used']} output(s)",
-            code="server_in_use",
-        )
     with mutate(conn):
+        server = get_server(conn, venue_code, server_code)
+        if server["status"] == status:
+            raise StateError(f"server {server['code']} is already {status}", code="bad_transition")
+        if server["status"] == "retired":
+            raise StateError(f"server {server['code']} is retired", code="bad_transition")
+        if status != "active" and int(server["outputs_used"]) > 0:
+            raise StateError(
+                f"server {server['code']} still feeds {server['outputs_used']} output(s)",
+                code="server_in_use",
+            )
         conn.execute(
             "UPDATE projection_servers SET status = ? WHERE id = ?", (status, server["id"])
         )
@@ -487,22 +489,22 @@ def add_asset(
     licence_cents: int = 0,
 ) -> dict[str, Any]:
     """Register version 1 of a media asset (draft until approved)."""
-    production = productions.get_production(conn, production_code)
-    if production["status"] in productions.FROZEN:
-        raise StateError(
-            f"production {production['code']} is {production['status']}",
-            code="production_frozen",
-        )
-    code = clean_code(code, "asset code")
-    if conn.execute(
-        "SELECT 1 FROM projection_assets WHERE production_id = ? AND code = ?",
-        (production["id"], code),
-    ).fetchone():
-        raise ConflictError(
-            f"asset {code} already exists on {production['code']}; revise it instead",
-            code="duplicate_asset",
-        )
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        if production["status"] in productions.FROZEN:
+            raise StateError(
+                f"production {production['code']} is {production['status']}",
+                code="production_frozen",
+            )
+        code = clean_code(code, "asset code")
+        if conn.execute(
+            "SELECT 1 FROM projection_assets WHERE production_id = ? AND code = ?",
+            (production["id"], code),
+        ).fetchone():
+            raise ConflictError(
+                f"asset {code} already exists on {production['code']}; revise it instead",
+                code="duplicate_asset",
+            )
         asset_id = _insert_asset(
             conn,
             production,
@@ -551,15 +553,15 @@ def revise_asset(
     keep pointing at the version they were plotted against, so a
     superseded asset with live cues is named in the plan report.
     """
-    current = get_asset(conn, production_code, asset_code)
-    if current["status"] == "withdrawn":
-        raise StateError(f"asset {current['code']} is withdrawn", code="asset_withdrawn")
-    if _clean_checksum(checksum) == current["checksum"]:
-        raise ValidationError(
-            "the new version's checksum matches the current one", code="checksum_unchanged"
-        )
-    production = productions.get_production(conn, production_code)
     with mutate(conn):
+        current = get_asset(conn, production_code, asset_code)
+        if current["status"] == "withdrawn":
+            raise StateError(f"asset {current['code']} is withdrawn", code="asset_withdrawn")
+        if _clean_checksum(checksum) == current["checksum"]:
+            raise ValidationError(
+                "the new version's checksum matches the current one", code="checksum_unchanged"
+            )
+        production = productions.get_production(conn, production_code)
         conn.execute(
             "UPDATE projection_assets SET status = 'superseded' WHERE id = ?", (current["id"],)
         )
@@ -599,24 +601,24 @@ def approve_asset(
     approved_on: str,
 ) -> dict[str, Any]:
     """Sign off the newest asset version, inside its rights window."""
-    asset = get_asset(conn, production_code, asset_code)
-    if asset["status"] != "draft":
-        raise StateError(
-            f"asset {asset['code']} v{asset['version']} is {asset['status']};"
-            " only a draft approves",
-            code="bad_transition",
-        )
-    approver = people.get_person(conn, approver_code)
-    if approver["status"] != "active":
-        raise StateError(f"{approver['code']} is inactive", code="person_inactive")
-    day = _day(approved_on, "approved_on")
-    if not str(asset["rights_from"]) <= day <= str(asset["rights_until"]):
-        raise StateError(
-            f"approval on {day} falls outside the rights window"
-            f" {asset['rights_from']} to {asset['rights_until']}",
-            code="rights_window",
-        )
     with mutate(conn):
+        asset = get_asset(conn, production_code, asset_code)
+        if asset["status"] != "draft":
+            raise StateError(
+                f"asset {asset['code']} v{asset['version']} is {asset['status']};"
+                " only a draft approves",
+                code="bad_transition",
+            )
+        approver = people.get_person(conn, approver_code)
+        if approver["status"] != "active":
+            raise StateError(f"{approver['code']} is inactive", code="person_inactive")
+        day = _day(approved_on, "approved_on")
+        if not str(asset["rights_from"]) <= day <= str(asset["rights_until"]):
+            raise StateError(
+                f"approval on {day} falls outside the rights window"
+                f" {asset['rights_from']} to {asset['rights_until']}",
+                code="rights_window",
+            )
         conn.execute(
             "UPDATE projection_assets SET status = 'approved', approver_person_id = ?,"
             " approved_on = ? WHERE id = ?",
@@ -637,15 +639,15 @@ def withdraw_asset(
     conn: sqlite3.Connection, actor: str, production_code: str, asset_code: str
 ) -> dict[str, Any]:
     """Withdraw the newest version; plotted cues keep it honest."""
-    asset = get_asset(conn, production_code, asset_code)
-    if asset["status"] == "withdrawn":
-        raise StateError(f"asset {asset['code']} is already withdrawn", code="bad_transition")
-    if int(asset["cues"]) > 0:
-        raise StateError(
-            f"asset {asset['code']} v{asset['version']} still has {asset['cues']} cue(s)",
-            code="asset_in_use",
-        )
     with mutate(conn):
+        asset = get_asset(conn, production_code, asset_code)
+        if asset["status"] == "withdrawn":
+            raise StateError(f"asset {asset['code']} is already withdrawn", code="bad_transition")
+        if int(asset["cues"]) > 0:
+            raise StateError(
+                f"asset {asset['code']} v{asset['version']} still has {asset['cues']} cue(s)",
+                code="asset_in_use",
+            )
         conn.execute(
             "UPDATE projection_assets SET status = 'withdrawn' WHERE id = ?", (asset["id"],)
         )
@@ -755,76 +757,76 @@ def add_output(
     the production's stage when one is assigned, and the projector
     must be bright enough for the surface.
     """
-    production = productions.get_production(conn, production_code)
-    if production["status"] in productions.FROZEN:
-        raise StateError(
-            f"production {production['code']} is {production['status']}",
-            code="production_frozen",
-        )
-    code = clean_code(code, "output code")
-    surface = get_surface(conn, venue_code, stage_code, surface_code)
-    if surface["status"] != "active":
-        raise StateError(
-            f"surface {surface['code']} is {surface['status']}", code="surface_unavailable"
-        )
-    if production["stage_id"] is not None and int(production["stage_id"]) != int(
-        surface["stage_id"]
-    ):
-        raise ValidationError(
-            f"surface {surface['code']} is not on {production['code']}'s stage",
-            code="stage_mismatch",
-        )
-    server = get_server(conn, venue_code, server_code)
-    if server["status"] != "active":
-        raise StateError(
-            f"server {server['code']} is {server['status']}", code="server_unavailable"
-        )
-    output_number = bounded_int(output_number, "output_number", minimum=1, maximum=64)
-    if output_number > int(server["output_capacity"]):
-        raise ValidationError(
-            f"server {server['code']} has {server['output_capacity']} output(s),"
-            f" not {output_number}",
-            code="output_out_of_range",
-        )
-    projector_lumens = bounded_int(
-        projector_lumens, "projector_lumens", minimum=100, maximum=200_000
-    )
-    needed = required_lumens(int(surface["width_cm"]), int(surface["height_cm"]))
-    if projector_lumens < needed:
-        raise ConflictError(
-            f"{projector_lumens} lumens will not light {surface['code']}"
-            f" ({surface['width_cm']}x{surface['height_cm']} cm needs {needed})",
-            code="projector_dim",
-        )
-    if conn.execute(
-        "SELECT 1 FROM projection_outputs WHERE production_id = ? AND code = ?",
-        (production["id"], code),
-    ).fetchone():
-        raise ConflictError(
-            f"output {code} already exists on {production['code']}", code="duplicate_output"
-        )
-    if conn.execute(
-        "SELECT 1 FROM projection_outputs WHERE production_id = ? AND surface_id = ?"
-        " AND status != 'retired'",
-        (production["id"], surface["id"]),
-    ).fetchone():
-        raise ConflictError(
-            f"surface {surface['code']} already has a feed on {production['code']}",
-            code="surface_already_fed",
-        )
-    clash = conn.execute(
-        "SELECT o.code, pr.code AS production_code FROM projection_outputs o"
-        " JOIN productions pr ON pr.id = o.production_id"
-        " WHERE o.server_id = ? AND o.output_number = ? AND o.status != 'retired'",
-        (server["id"], output_number),
-    ).fetchone()
-    if clash is not None:
-        raise ConflictError(
-            f"server {server['code']} output {output_number} already feeds"
-            f" {clash['code']} on {clash['production_code']}",
-            code="output_assigned",
-        )
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        if production["status"] in productions.FROZEN:
+            raise StateError(
+                f"production {production['code']} is {production['status']}",
+                code="production_frozen",
+            )
+        code = clean_code(code, "output code")
+        surface = get_surface(conn, venue_code, stage_code, surface_code)
+        if surface["status"] != "active":
+            raise StateError(
+                f"surface {surface['code']} is {surface['status']}", code="surface_unavailable"
+            )
+        if production["stage_id"] is not None and int(production["stage_id"]) != int(
+            surface["stage_id"]
+        ):
+            raise ValidationError(
+                f"surface {surface['code']} is not on {production['code']}'s stage",
+                code="stage_mismatch",
+            )
+        server = get_server(conn, venue_code, server_code)
+        if server["status"] != "active":
+            raise StateError(
+                f"server {server['code']} is {server['status']}", code="server_unavailable"
+            )
+        output_number = bounded_int(output_number, "output_number", minimum=1, maximum=64)
+        if output_number > int(server["output_capacity"]):
+            raise ValidationError(
+                f"server {server['code']} has {server['output_capacity']} output(s),"
+                f" not {output_number}",
+                code="output_out_of_range",
+            )
+        projector_lumens = bounded_int(
+            projector_lumens, "projector_lumens", minimum=100, maximum=200_000
+        )
+        needed = required_lumens(int(surface["width_cm"]), int(surface["height_cm"]))
+        if projector_lumens < needed:
+            raise ConflictError(
+                f"{projector_lumens} lumens will not light {surface['code']}"
+                f" ({surface['width_cm']}x{surface['height_cm']} cm needs {needed})",
+                code="projector_dim",
+            )
+        if conn.execute(
+            "SELECT 1 FROM projection_outputs WHERE production_id = ? AND code = ?",
+            (production["id"], code),
+        ).fetchone():
+            raise ConflictError(
+                f"output {code} already exists on {production['code']}", code="duplicate_output"
+            )
+        if conn.execute(
+            "SELECT 1 FROM projection_outputs WHERE production_id = ? AND surface_id = ?"
+            " AND status != 'retired'",
+            (production["id"], surface["id"]),
+        ).fetchone():
+            raise ConflictError(
+                f"surface {surface['code']} already has a feed on {production['code']}",
+                code="surface_already_fed",
+            )
+        clash = conn.execute(
+            "SELECT o.code, pr.code AS production_code FROM projection_outputs o"
+            " JOIN productions pr ON pr.id = o.production_id"
+            " WHERE o.server_id = ? AND o.output_number = ? AND o.status != 'retired'",
+            (server["id"], output_number),
+        ).fetchone()
+        if clash is not None:
+            raise ConflictError(
+                f"server {server['code']} output {output_number} already feeds"
+                f" {clash['code']} on {clash['production_code']}",
+                code="output_assigned",
+            )
         cursor = conn.execute(
             "INSERT INTO projection_outputs (production_id, code, surface_id, server_id,"
             " output_number, projector_lumens) VALUES (?, ?, ?, ?, ?, ?)",
@@ -851,23 +853,23 @@ def set_output_status(
     and an open fault keeps an output off the air.
     """
     status = _choice(status, OUTPUT_STATUSES, "status")
-    output = get_output(conn, production_code, output_code)
-    if status == "aligned":
-        raise StateError(
-            "aligned is earned by a passing calibration; record one instead",
-            code="bad_transition",
-        )
-    if status not in OUTPUT_TRANSITIONS[str(output["status"])]:
-        raise StateError(
-            f"output {output['code']} is {output['status']}; it cannot become {status}",
-            code="bad_transition",
-        )
-    if status == "live" and int(output["open_faults"]) > 0:
-        raise StateError(
-            f"output {output['code']} has {output['open_faults']} open fault(s)",
-            code="fault_open",
-        )
     with mutate(conn):
+        output = get_output(conn, production_code, output_code)
+        if status == "aligned":
+            raise StateError(
+                "aligned is earned by a passing calibration; record one instead",
+                code="bad_transition",
+            )
+        if status not in OUTPUT_TRANSITIONS[str(output["status"])]:
+            raise StateError(
+                f"output {output['code']} is {output['status']}; it cannot become {status}",
+                code="bad_transition",
+            )
+        if status == "live" and int(output["open_faults"]) > 0:
+            raise StateError(
+                f"output {output['code']} has {output['open_faults']} open fault(s)",
+                code="fault_open",
+            )
         conn.execute(
             "UPDATE projection_outputs SET status = ? WHERE id = ?", (status, output["id"])
         )
@@ -995,80 +997,82 @@ def add_cue(
     layer of one output plays one thing at a time (fade included),
     and no moment composites more than four layers.
     """
-    production = productions.get_production(conn, production_code)
-    if production["status"] in productions.FROZEN:
-        raise StateError(
-            f"production {production['code']} is {production['status']}",
-            code="production_frozen",
-        )
-    code = clean_code(code, "cue code")
-    output = get_output(conn, production_code, output_code)
-    if output["status"] == "retired":
-        raise StateError(f"output {output['code']} is retired", code="bad_transition")
-    asset = get_asset(conn, production_code, asset_code, version=asset_version)
-    if asset["status"] != "approved":
-        raise StateError(
-            f"asset {asset['code']} v{asset['version']} is {asset['status']};"
-            " only approved media is plotted",
-            code="asset_not_approved",
-        )
-    if production["opens_on"] is not None and str(asset["rights_from"]) > str(
-        production["opens_on"]
-    ):
-        raise StateError(
-            f"asset {asset['code']} rights start {asset['rights_from']}, after opening"
-            f" {production['opens_on']}",
-            code="rights_window",
-        )
-    if production["closes_on"] is not None and str(asset["rights_until"]) < str(
-        production["closes_on"]
-    ):
-        raise StateError(
-            f"asset {asset['code']} rights end {asset['rights_until']}, before closing"
-            f" {production['closes_on']}",
-            code="rights_window",
-        )
-    _check_asset_fits(asset, output)
-    start_second = bounded_int(start_second, "start_second", minimum=0, maximum=86_400)
-    duration_seconds = bounded_int(duration_seconds, "duration_seconds", minimum=1, maximum=86_400)
-    fade_seconds = bounded_int(fade_seconds, "fade_seconds", minimum=0, maximum=600)
-    layer = bounded_int(layer, "layer", minimum=1, maximum=MAX_LAYERS)
-    if asset["kind"] in ("video", "animation") and duration_seconds > int(
-        asset["duration_seconds"]
-    ):
-        raise ValidationError(
-            f"cue runs {duration_seconds}s but asset {asset['code']}"
-            f" is only {asset['duration_seconds']}s long",
-            code="cue_longer_than_asset",
-        )
-    ends = start_second + duration_seconds + fade_seconds
-    if conn.execute(
-        "SELECT 1 FROM projection_cues WHERE production_id = ? AND code = ?",
-        (production["id"], code),
-    ).fetchone():
-        raise ConflictError(
-            f"cue {code} already exists on {production['code']}", code="duplicate_cue"
-        )
-    overlapping = rows_list(
-        conn.execute(
-            "SELECT * FROM projection_cues WHERE output_id = ? AND status != 'cancelled'"
-            " AND start_second < ? AND ? < start_second + duration_seconds + fade_seconds",
-            (output["id"], ends, start_second),
-        ).fetchall()
-    )
-    same_layer = [c for c in overlapping if int(c["layer"]) == layer]
-    if same_layer:
-        raise ConflictError(
-            f"layer {layer} of output {output['code']} already plays cue"
-            f" {same_layer[0]['code']} at that point in the show",
-            code="cue_overlap",
-        )
-    if len(overlapping) >= MAX_LAYERS:
-        raise ConflictError(
-            f"output {output['code']} already composites {MAX_LAYERS} layers there",
-            code="layer_capacity",
-        )
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        if production["status"] in productions.FROZEN:
+            raise StateError(
+                f"production {production['code']} is {production['status']}",
+                code="production_frozen",
+            )
+        code = clean_code(code, "cue code")
+        output = get_output(conn, production_code, output_code)
+        if output["status"] == "retired":
+            raise StateError(f"output {output['code']} is retired", code="bad_transition")
+        asset = get_asset(conn, production_code, asset_code, version=asset_version)
+        if asset["status"] != "approved":
+            raise StateError(
+                f"asset {asset['code']} v{asset['version']} is {asset['status']};"
+                " only approved media is plotted",
+                code="asset_not_approved",
+            )
+        if production["opens_on"] is not None and str(asset["rights_from"]) > str(
+            production["opens_on"]
+        ):
+            raise StateError(
+                f"asset {asset['code']} rights start {asset['rights_from']}, after opening"
+                f" {production['opens_on']}",
+                code="rights_window",
+            )
+        if production["closes_on"] is not None and str(asset["rights_until"]) < str(
+            production["closes_on"]
+        ):
+            raise StateError(
+                f"asset {asset['code']} rights end {asset['rights_until']}, before closing"
+                f" {production['closes_on']}",
+                code="rights_window",
+            )
+        _check_asset_fits(asset, output)
+        start_second = bounded_int(start_second, "start_second", minimum=0, maximum=86_400)
+        duration_seconds = bounded_int(
+            duration_seconds, "duration_seconds", minimum=1, maximum=86_400
+        )
+        fade_seconds = bounded_int(fade_seconds, "fade_seconds", minimum=0, maximum=600)
+        layer = bounded_int(layer, "layer", minimum=1, maximum=MAX_LAYERS)
+        if asset["kind"] in ("video", "animation") and duration_seconds > int(
+            asset["duration_seconds"]
+        ):
+            raise ValidationError(
+                f"cue runs {duration_seconds}s but asset {asset['code']}"
+                f" is only {asset['duration_seconds']}s long",
+                code="cue_longer_than_asset",
+            )
+        ends = start_second + duration_seconds + fade_seconds
+        if conn.execute(
+            "SELECT 1 FROM projection_cues WHERE production_id = ? AND code = ?",
+            (production["id"], code),
+        ).fetchone():
+            raise ConflictError(
+                f"cue {code} already exists on {production['code']}", code="duplicate_cue"
+            )
+        overlapping = rows_list(
+            conn.execute(
+                "SELECT * FROM projection_cues WHERE output_id = ? AND status != 'cancelled'"
+                " AND start_second < ? AND ? < start_second + duration_seconds + fade_seconds",
+                (output["id"], ends, start_second),
+            ).fetchall()
+        )
+        same_layer = [c for c in overlapping if int(c["layer"]) == layer]
+        if same_layer:
+            raise ConflictError(
+                f"layer {layer} of output {output['code']} already plays cue"
+                f" {same_layer[0]['code']} at that point in the show",
+                code="cue_overlap",
+            )
+        if len(overlapping) >= MAX_LAYERS:
+            raise ConflictError(
+                f"output {output['code']} already composites {MAX_LAYERS} layers there",
+                code="layer_capacity",
+            )
         cursor = conn.execute(
             "INSERT INTO projection_cues (production_id, code, output_id, asset_id,"
             " start_second, duration_seconds, fade_seconds, layer, cue_reference)"
@@ -1102,14 +1106,14 @@ def set_cue_status(
 ) -> dict[str, Any]:
     """Lock a cue for the run, or cancel a planned one."""
     status = _choice(status, CUE_STATUSES, "status")
-    cue = get_cue(conn, production_code, cue_code)
-    allowed = {"planned": ("locked", "cancelled"), "locked": (), "cancelled": ()}
-    if status not in allowed[str(cue["status"])]:
-        raise StateError(
-            f"cue {cue['code']} is {cue['status']}; it cannot become {status}",
-            code="bad_transition",
-        )
     with mutate(conn):
+        cue = get_cue(conn, production_code, cue_code)
+        allowed = {"planned": ("locked", "cancelled"), "locked": (), "cancelled": ()}
+        if status not in allowed[str(cue["status"])]:
+            raise StateError(
+                f"cue {cue['code']} is {cue['status']}; it cannot become {status}",
+                code="bad_transition",
+            )
         conn.execute("UPDATE projection_cues SET status = ? WHERE id = ?", (status, cue["id"]))
         audit.record(
             conn,
@@ -1192,37 +1196,37 @@ def record_calibration(
     A pass needs every score at the gate and no open fault; it
     earns ``aligned``. A fail knocks the output to ``failed``.
     """
-    output = get_output(conn, production_code, output_code)
-    if output["status"] == "retired":
-        raise StateError(f"output {output['code']} is retired", code="bad_transition")
-    result = _choice(result, CALIBRATION_RESULTS, "result")
-    scores = {
-        "brightness_percent": bounded_int(
-            brightness_percent, "brightness_percent", minimum=0, maximum=100
-        ),
-        "focus_percent": bounded_int(focus_percent, "focus_percent", minimum=0, maximum=100),
-        "alignment_percent": bounded_int(
-            alignment_percent, "alignment_percent", minimum=0, maximum=100
-        ),
-    }
-    if result == "pass":
-        weak = [name for name, score in scores.items() if score < MIN_CALIBRATION_SCORE]
-        if weak:
-            raise StateError(
-                f"calibration cannot pass with {', '.join(weak)} below"
-                f" {MIN_CALIBRATION_SCORE}%",
-                code="calibration_weak",
-            )
-        if int(output["open_faults"]) > 0:
-            raise StateError(
-                f"output {output['code']} has open faults; resolve them first",
-                code="fault_open",
-            )
-    calibrator = people.get_person(conn, calibrated_by_code)
-    if calibrator["status"] != "active":
-        raise StateError(f"{calibrator['code']} is inactive", code="person_inactive")
-    moment = parse_datetime(calibrated_at, "calibrated_at")
     with mutate(conn):
+        output = get_output(conn, production_code, output_code)
+        if output["status"] == "retired":
+            raise StateError(f"output {output['code']} is retired", code="bad_transition")
+        result = _choice(result, CALIBRATION_RESULTS, "result")
+        scores = {
+            "brightness_percent": bounded_int(
+                brightness_percent, "brightness_percent", minimum=0, maximum=100
+            ),
+            "focus_percent": bounded_int(focus_percent, "focus_percent", minimum=0, maximum=100),
+            "alignment_percent": bounded_int(
+                alignment_percent, "alignment_percent", minimum=0, maximum=100
+            ),
+        }
+        if result == "pass":
+            weak = [name for name, score in scores.items() if score < MIN_CALIBRATION_SCORE]
+            if weak:
+                raise StateError(
+                    f"calibration cannot pass with {', '.join(weak)} below"
+                    f" {MIN_CALIBRATION_SCORE}%",
+                    code="calibration_weak",
+                )
+            if int(output["open_faults"]) > 0:
+                raise StateError(
+                    f"output {output['code']} has open faults; resolve them first",
+                    code="fault_open",
+                )
+        calibrator = people.get_person(conn, calibrated_by_code)
+        if calibrator["status"] != "active":
+            raise StateError(f"{calibrator['code']} is inactive", code="person_inactive")
+        moment = parse_datetime(calibrated_at, "calibrated_at")
         cursor = conn.execute(
             "INSERT INTO projection_calibrations (output_id, calibrated_by_person_id,"
             " calibrated_at, result, brightness_percent, focus_percent, alignment_percent, notes)"
@@ -1313,19 +1317,19 @@ def report_fault(
     performance_id: int | None = None,
 ) -> dict[str, Any]:
     """Open a fault; high and critical faults fail the output."""
-    output = get_output(conn, production_code, output_code)
-    if output["status"] == "retired":
-        raise StateError(f"output {output['code']} is retired", code="bad_transition")
-    severity = _choice(severity, FAULT_SEVERITIES, "severity")
-    if performance_id is not None:
-        performance = _performance(conn, performance_id)
-        if int(performance["production_id"]) != int(output["production_id"]):
-            raise ValidationError(
-                "the performance belongs to a different production",
-                code="performance_mismatch",
-            )
-    moment = parse_datetime(reported_at, "reported_at")
     with mutate(conn):
+        output = get_output(conn, production_code, output_code)
+        if output["status"] == "retired":
+            raise StateError(f"output {output['code']} is retired", code="bad_transition")
+        severity = _choice(severity, FAULT_SEVERITIES, "severity")
+        if performance_id is not None:
+            performance = _performance(conn, performance_id)
+            if int(performance["production_id"]) != int(output["production_id"]):
+                raise ValidationError(
+                    "the performance belongs to a different production",
+                    code="performance_mismatch",
+                )
+        moment = parse_datetime(reported_at, "reported_at")
         cursor = conn.execute(
             "INSERT INTO projection_faults (output_id, performance_id, severity,"
             " description, reported_at) VALUES (?, ?, ?, ?, ?)",
@@ -1357,13 +1361,13 @@ def resolve_fault(
     conn: sqlite3.Connection, actor: str, fault_id: int, *, resolved_at: str, resolution: str
 ) -> dict[str, Any]:
     """Resolve a fault in writing, unblocking the output."""
-    fault = _fault_view(conn, fault_id)
-    if fault["resolved_at"] is not None:
-        raise StateError(f"fault #{fault_id} is already resolved", code="bad_transition")
-    moment = parse_datetime(resolved_at, "resolved_at")
-    if format_datetime(moment) < str(fault["reported_at"]):
-        raise ValidationError("resolution cannot predate the report", code="bad_time")
     with mutate(conn):
+        fault = _fault_view(conn, fault_id)
+        if fault["resolved_at"] is not None:
+            raise StateError(f"fault #{fault_id} is already resolved", code="bad_transition")
+        moment = parse_datetime(resolved_at, "resolved_at")
+        if format_datetime(moment) < str(fault["reported_at"]):
+            raise ValidationError("resolution cannot predate the report", code="bad_time")
         conn.execute(
             "UPDATE projection_faults SET resolved_at = ?, resolution = ? WHERE id = ?",
             (
@@ -1442,44 +1446,44 @@ def log_execution(
     cover the performance date, and a failed execution opens a
     fault on the output automatically.
     """
-    cue = get_cue(conn, production_code, cue_code)
-    if cue["status"] == "cancelled":
-        raise StateError(f"cue {cue['code']} is cancelled", code="bad_transition")
-    outcome = _choice(outcome, EXECUTION_OUTCOMES, "outcome")
-    performance = _performance(conn, performance_id)
-    if int(performance["production_id"]) != int(cue["production_id"]):
-        raise ValidationError(
-            "the performance belongs to a different production", code="performance_mismatch"
-        )
-    if performance["status"] in ("cancelled", "postponed"):
-        raise StateError(
-            f"performance #{performance_id} is {performance['status']}",
-            code="performance_final",
-        )
-    output = _output_view(conn, int(cue["output_id"]))
-    if output["status"] not in ("aligned", "live"):
-        raise StateError(
-            f"output {output['code']} is {output['status']}; calibrate it before the show",
-            code="output_not_aligned",
-        )
-    asset = _asset_view(conn, int(cue["asset_id"]))
-    show_day = str(performance["starts_at"])[:10]
-    if not str(asset["rights_from"]) <= show_day <= str(asset["rights_until"]):
-        raise StateError(
-            f"asset {asset['code']} rights {asset['rights_from']} to {asset['rights_until']}"
-            f" do not cover {show_day}",
-            code="rights_window",
-        )
-    if conn.execute(
-        "SELECT 1 FROM projection_show_log WHERE cue_id = ? AND performance_id = ?",
-        (cue["id"], performance_id),
-    ).fetchone():
-        raise ConflictError(
-            f"cue {cue['code']} is already logged for performance #{performance_id}",
-            code="execution_already_logged",
-        )
-    moment = parse_datetime(executed_at, "executed_at")
     with mutate(conn):
+        cue = get_cue(conn, production_code, cue_code)
+        if cue["status"] == "cancelled":
+            raise StateError(f"cue {cue['code']} is cancelled", code="bad_transition")
+        outcome = _choice(outcome, EXECUTION_OUTCOMES, "outcome")
+        performance = _performance(conn, performance_id)
+        if int(performance["production_id"]) != int(cue["production_id"]):
+            raise ValidationError(
+                "the performance belongs to a different production", code="performance_mismatch"
+            )
+        if performance["status"] in ("cancelled", "postponed"):
+            raise StateError(
+                f"performance #{performance_id} is {performance['status']}",
+                code="performance_final",
+            )
+        output = _output_view(conn, int(cue["output_id"]))
+        if output["status"] not in ("aligned", "live"):
+            raise StateError(
+                f"output {output['code']} is {output['status']}; calibrate it before the show",
+                code="output_not_aligned",
+            )
+        asset = _asset_view(conn, int(cue["asset_id"]))
+        show_day = str(performance["starts_at"])[:10]
+        if not str(asset["rights_from"]) <= show_day <= str(asset["rights_until"]):
+            raise StateError(
+                f"asset {asset['code']} rights {asset['rights_from']} to {asset['rights_until']}"
+                f" do not cover {show_day}",
+                code="rights_window",
+            )
+        if conn.execute(
+            "SELECT 1 FROM projection_show_log WHERE cue_id = ? AND performance_id = ?",
+            (cue["id"], performance_id),
+        ).fetchone():
+            raise ConflictError(
+                f"cue {cue['code']} is already logged for performance #{performance_id}",
+                code="execution_already_logged",
+            )
+        moment = parse_datetime(executed_at, "executed_at")
         cursor = conn.execute(
             "INSERT INTO projection_show_log (cue_id, performance_id, outcome, executed_at, notes)"
             " VALUES (?, ?, ?, ?, ?)",
