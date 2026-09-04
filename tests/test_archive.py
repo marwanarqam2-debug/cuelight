@@ -444,6 +444,34 @@ def test_access_requests_rules_and_seats(house: sqlite3.Connection) -> None:
         archive.decide_access(house, ACTOR, int(extra["id"]), approved=True)
 
 
+def test_deaccession_live_check_refuses_unlisted_table(
+    house: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The live-work checks interpolate only the table name, checked
+    # against the module allowlist; statuses are bound parameters.
+    # A table outside the allowlist is refused before any SQL runs
+    # and leaves the item untouched.
+    item = add_item(house, title="Spare programme", kind="programme")
+    accession = str(item["accession_number"])
+    monkeypatch.setattr(
+        archive,
+        "_LIVE_CHECKS",
+        (("archive_items; DROP TABLE archive_items", ("held",), "anything"),),
+    )
+    with pytest.raises(ValidationError) as caught:
+        archive.propose_deaccession(
+            house,
+            ACTOR,
+            accession,
+            reason_kind="duplicate",
+            reason="Third copy",
+            proposed_on="2026-10-02",
+        )
+    assert caught.value.code == "bad_identifier"
+    assert archive.get_item(house, accession)["status"] == "held"
+    assert archive.list_deaccessions(house) == []
+
+
 def test_deaccession_workflow(house: sqlite3.Connection) -> None:
     item = add_item(house, title="Duplicate programme", kind="programme")
     accession = str(item["accession_number"])

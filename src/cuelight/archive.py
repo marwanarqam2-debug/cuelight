@@ -136,13 +136,14 @@ _CHECKSUM_RE = re.compile(r"^[0-9a-f]{64}$")
 _LIVE_CHECK_TABLES = frozenset(
     {"archive_access_requests", "archive_conservation", "archive_digitisation", "archive_loans"}
 )
-_LIVE_CHECK_CONDITIONS = frozenset(
-    {
-        "status = 'approved'",
-        "status IN ('proposed', 'approved', 'in_progress')",
-        "status IN ('queued', 'in_progress')",
-        "status IN ('requested', 'approved', 'out')",
-    }
+#: Work that blocks deaccession, per table: the live statuses (bound
+#: as parameters, never interpolated) and the refusal wording. Only
+#: the table name is an interpolated identifier, allowlisted above.
+_LIVE_CHECKS: tuple[tuple[str, tuple[str, ...], str], ...] = (
+    ("archive_loans", ("requested", "approved", "out"), "a live loan"),
+    ("archive_conservation", ("proposed", "approved", "in_progress"), "a live treatment"),
+    ("archive_digitisation", ("queued", "in_progress"), "a live digitisation job"),
+    ("archive_access_requests", ("approved",), "an approved visit"),
 )
 
 # Explicit allowlists for the SQL identifiers this
@@ -1785,26 +1786,12 @@ def propose_deaccession(
         proposed = _date_not_before(
             proposed_on, "proposed_on", str(item["acquired_on"]), "acquisition"
         )
-        live_checks = (
-            ("archive_loans", "status IN ('requested', 'approved', 'out')", "a live loan"),
-            (
-                "archive_conservation",
-                "status IN ('proposed', 'approved', 'in_progress')",
-                "a live treatment",
-            ),
-            (
-                "archive_digitisation",
-                "status IN ('queued', 'in_progress')",
-                "a live digitisation job",
-            ),
-            ("archive_access_requests", "status = 'approved'", "an approved visit"),
-        )
-        for table, condition, label in live_checks:
+        for table, statuses, label in _LIVE_CHECKS:
             records.require_identifier(table, _LIVE_CHECK_TABLES, "table")
-            records.require_identifier(condition, _LIVE_CHECK_CONDITIONS, "condition")
+            placeholders = ", ".join("?" for _ in statuses)
             live = conn.execute(
-                f"SELECT id FROM {table} WHERE item_id = ? AND {condition}",
-                (item["id"],),
+                f"SELECT id FROM {table} WHERE item_id = ?" f" AND status IN ({placeholders})",
+                (item["id"], *statuses),
             ).fetchone()
             if live:
                 raise ConflictError(
