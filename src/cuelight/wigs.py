@@ -131,8 +131,8 @@ def add_piece(
             code="cleaning_interval_too_long",
         )
     acquired = parse_date(acquired_on, "acquired_on").isoformat()
-    production = productions.get_production(conn, production_code) if production_code else None
     with mutate(conn):
+        production = productions.get_production(conn, production_code) if production_code else None
         if conn.execute("SELECT id FROM wig_pieces WHERE code = ?", (piece_code,)).fetchone():
             raise ConflictError(f"piece {piece_code} already exists", code="piece_exists")
         cursor = conn.execute(
@@ -204,15 +204,15 @@ def set_piece_status(
 ) -> dict[str, Any]:
     """Move a piece to cleaning/repair/stock/retired with guards."""
     _choice(status, PIECE_STATUSES, "status")
-    piece = _piece_row(conn, code)
-    if piece["status"] == status:
-        raise StateError(f"piece {piece['code']} is already {status}", code="no_change")
-    if status in ("fitting", "assigned", "in_use"):
-        raise StateError(
-            f"{status} is reached through an assignment, not directly",
-            code="use_assignment",
-        )
     with mutate(conn):
+        piece = _piece_row(conn, code)
+        if piece["status"] == status:
+            raise StateError(f"piece {piece['code']} is already {status}", code="no_change")
+        if status in ("fitting", "assigned", "in_use"):
+            raise StateError(
+                f"{status} is reached through an assignment, not directly",
+                code="use_assignment",
+            )
         live = conn.execute(
             "SELECT COUNT(*) AS n FROM wig_assignments WHERE piece_id = ?"
             " AND status IN ('reserved', 'fitted', 'active')",
@@ -266,23 +266,26 @@ def assign_piece(
     ends_on: str,
 ) -> dict[str, Any]:
     """Reserve a piece for a performer on a production."""
-    piece = _piece_row(conn, piece_code)
-    person = people.get_person(conn, person_code)
-    production = productions.get_production(conn, production_code)
-    start = parse_date(starts_on, "starts_on")
-    end = parse_date(ends_on, "ends_on")
-    if end < start:
-        raise ValidationError("ends_on is before starts_on", code="bad_date_range")
-    if piece["status"] in ("retired", "cleaning", "repair"):
-        raise StateError(f"piece {piece['code']} is {piece['status']}", code="piece_unavailable")
-    if int(piece["uses_count"]) >= int(piece["lifespan_uses"]):
-        raise StateError(
-            f"piece {piece['code']} has reached its lifespan of" f" {piece['lifespan_uses']} uses",
-            code="piece_worn_out",
-        )
-    if person["status"] != "active":
-        raise StateError(f"person {person['code']} is not active", code="person_inactive")
     with mutate(conn):
+        piece = _piece_row(conn, piece_code)
+        person = people.get_person(conn, person_code)
+        production = productions.get_production(conn, production_code)
+        start = parse_date(starts_on, "starts_on")
+        end = parse_date(ends_on, "ends_on")
+        if end < start:
+            raise ValidationError("ends_on is before starts_on", code="bad_date_range")
+        if piece["status"] in ("retired", "cleaning", "repair"):
+            raise StateError(
+                f"piece {piece['code']} is {piece['status']}", code="piece_unavailable"
+            )
+        if int(piece["uses_count"]) >= int(piece["lifespan_uses"]):
+            raise StateError(
+                f"piece {piece['code']} has reached its lifespan of"
+                f" {piece['lifespan_uses']} uses",
+                code="piece_worn_out",
+            )
+        if person["status"] != "active":
+            raise StateError(f"person {person['code']} is not active", code="person_inactive")
         clash = conn.execute(
             "SELECT id FROM wig_assignments WHERE piece_id = ?"
             " AND status IN ('reserved', 'fitted', 'active')"
@@ -346,15 +349,15 @@ def record_fitting(
     """Record the fitting that must precede activation."""
     bounded_int(head_circumference_mm, "head_circumference_mm", minimum=300, maximum=800)
     fitted = parse_date(fitted_on, "fitted_on")
-    assignment = _assignment_view(conn, assignment_id)
-    if assignment["status"] != "reserved":
-        raise StateError(
-            f"assignment {assignment_id} is {assignment['status']}, not reserved",
-            code="assignment_not_reserved",
-        )
-    if fitted.isoformat() > assignment["ends_on"]:
-        raise ValidationError("fitting is after the assignment ends", code="fitting_too_late")
     with mutate(conn):
+        assignment = _assignment_view(conn, assignment_id)
+        if assignment["status"] != "reserved":
+            raise StateError(
+                f"assignment {assignment_id} is {assignment['status']}, not reserved",
+                code="assignment_not_reserved",
+            )
+        if fitted.isoformat() > assignment["ends_on"]:
+            raise ValidationError("fitting is after the assignment ends", code="fitting_too_late")
         conn.execute(
             "UPDATE wig_assignments SET status = 'fitted', fitted_on = ?,"
             " head_circumference_mm = ?, fit_notes = ? WHERE id = ?",
@@ -381,20 +384,20 @@ def record_fitting(
 
 def activate_assignment(conn: sqlite3.Connection, actor: str, assignment_id: int) -> dict[str, Any]:
     """Put a fitted piece into use, enforcing the hygiene gate."""
-    assignment = _assignment_view(conn, assignment_id)
-    if assignment["status"] != "fitted":
-        raise StateError(
-            f"assignment {assignment_id} is {assignment['status']}; fit it first",
-            code="assignment_not_fitted",
-        )
-    piece = _piece_row(conn, str(assignment["piece_code"]))
-    if int(piece["uses_since_clean"]) >= int(piece["cleaning_interval_uses"]):
-        raise StateError(
-            f"piece {piece['code']} is due a clean"
-            f" ({piece['uses_since_clean']} uses since last clean)",
-            code="clean_due",
-        )
     with mutate(conn):
+        assignment = _assignment_view(conn, assignment_id)
+        if assignment["status"] != "fitted":
+            raise StateError(
+                f"assignment {assignment_id} is {assignment['status']}; fit it first",
+                code="assignment_not_fitted",
+            )
+        piece = _piece_row(conn, str(assignment["piece_code"]))
+        if int(piece["uses_since_clean"]) >= int(piece["cleaning_interval_uses"]):
+            raise StateError(
+                f"piece {piece['code']} is due a clean"
+                f" ({piece['uses_since_clean']} uses since last clean)",
+                code="clean_due",
+            )
         conn.execute("UPDATE wig_assignments SET status = 'active' WHERE id = ?", (assignment_id,))
         conn.execute(
             "UPDATE wig_pieces SET status = 'in_use' WHERE id = ?", (assignment["piece_id"],)
@@ -422,21 +425,23 @@ def return_piece(
     """Return a piece: count uses, charge hire by started week, route to cleaning."""
     bounded_int(uses, "uses", minimum=0, maximum=1000)
     returned = parse_date(returned_on, "returned_on")
-    assignment = _assignment_view(conn, assignment_id)
-    if assignment["status"] not in ("fitted", "active"):
-        raise StateError(
-            f"assignment {assignment_id} is {assignment['status']}",
-            code="assignment_not_live",
-        )
-    if returned.isoformat() < assignment["starts_on"]:
-        raise ValidationError("returned before the assignment starts", code="bad_date_range")
-    piece = _piece_row(conn, str(assignment["piece_code"]))
-    days = (returned - date.fromisoformat(str(assignment["starts_on"]))).days + 1
-    weeks = (days + 6) // 7
-    hire_cents = weeks * int(piece["hire_fee_cents_per_week"])
-    uses_since = int(piece["uses_since_clean"]) + uses
-    next_status = "cleaning" if uses_since >= int(piece["cleaning_interval_uses"]) else "in_stock"
     with mutate(conn):
+        assignment = _assignment_view(conn, assignment_id)
+        if assignment["status"] not in ("fitted", "active"):
+            raise StateError(
+                f"assignment {assignment_id} is {assignment['status']}",
+                code="assignment_not_live",
+            )
+        if returned.isoformat() < assignment["starts_on"]:
+            raise ValidationError("returned before the assignment starts", code="bad_date_range")
+        piece = _piece_row(conn, str(assignment["piece_code"]))
+        days = (returned - date.fromisoformat(str(assignment["starts_on"]))).days + 1
+        weeks = (days + 6) // 7
+        hire_cents = weeks * int(piece["hire_fee_cents_per_week"])
+        uses_since = int(piece["uses_since_clean"]) + uses
+        next_status = (
+            "cleaning" if uses_since >= int(piece["cleaning_interval_uses"]) else "in_stock"
+        )
         conn.execute(
             "UPDATE wig_assignments SET status = 'returned', returned_on = ?,"
             " uses_recorded = ?, hire_fee_cents = ?, condition_note = ? WHERE id = ?",
@@ -474,13 +479,13 @@ def return_piece(
 
 def cancel_assignment(conn: sqlite3.Connection, actor: str, assignment_id: int) -> dict[str, Any]:
     """Cancel a reserved/fitted assignment and free the piece."""
-    assignment = _assignment_view(conn, assignment_id)
-    if assignment["status"] not in ("reserved", "fitted"):
-        raise StateError(
-            f"assignment {assignment_id} is {assignment['status']}",
-            code="assignment_not_cancellable",
-        )
     with mutate(conn):
+        assignment = _assignment_view(conn, assignment_id)
+        if assignment["status"] not in ("reserved", "fitted"):
+            raise StateError(
+                f"assignment {assignment_id} is {assignment['status']}",
+                code="assignment_not_cancellable",
+            )
         conn.execute(
             "UPDATE wig_assignments SET status = 'cancelled' WHERE id = ?", (assignment_id,)
         )
@@ -554,11 +559,11 @@ def add_design(
     products: str = "",
 ) -> dict[str, Any]:
     """Draft a makeup design for a performer in a role."""
-    production = productions.get_production(conn, production_code)
-    person = people.get_person(conn, person_code)
-    bounded_int(application_minutes, "application_minutes", minimum=1, maximum=600)
-    bounded_int(removal_minutes, "removal_minutes", minimum=0, maximum=600)
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        person = people.get_person(conn, person_code)
+        bounded_int(application_minutes, "application_minutes", minimum=1, maximum=600)
+        bounded_int(removal_minutes, "removal_minutes", minimum=0, maximum=600)
         live = conn.execute(
             "SELECT id FROM makeup_designs WHERE production_id = ? AND person_id = ?"
             " AND role_name = ? AND status IN ('draft', 'approved')",
@@ -606,14 +611,14 @@ def decide_design(
     decided_by: str,
 ) -> dict[str, Any]:
     """Approve or archive a design; the designer cannot approve their own."""
-    design = _design_view(conn, design_id)
-    if design["status"] != "draft":
-        raise StateError(f"design {design_id} is {design['status']}", code="design_not_draft")
-    decider = clean_text(decided_by, "decided_by")
-    if approve and decider.lower() == str(design["designer"]).lower():
-        raise StateError("the designer cannot approve their own design", code="self_approval")
-    new_status = "approved" if approve else "archived"
     with mutate(conn):
+        design = _design_view(conn, design_id)
+        if design["status"] != "draft":
+            raise StateError(f"design {design_id} is {design['status']}", code="design_not_draft")
+        decider = clean_text(decided_by, "decided_by")
+        if approve and decider.lower() == str(design["designer"]).lower():
+            raise StateError("the designer cannot approve their own design", code="self_approval")
+        new_status = "approved" if approve else "archived"
         conn.execute(
             "UPDATE makeup_designs SET status = ?, approved_by = ? WHERE id = ?",
             (new_status, decider if approve else "", design_id),
@@ -631,10 +636,10 @@ def decide_design(
 
 def archive_design(conn: sqlite3.Connection, actor: str, design_id: int) -> dict[str, Any]:
     """Archive an approved design (e.g. recast)."""
-    design = _design_view(conn, design_id)
-    if design["status"] == "archived":
-        raise StateError(f"design {design_id} is already archived", code="no_change")
     with mutate(conn):
+        design = _design_view(conn, design_id)
+        if design["status"] == "archived":
+            raise StateError(f"design {design_id} is already archived", code="no_change")
         conn.execute("UPDATE makeup_designs SET status = 'archived' WHERE id = ?", (design_id,))
         audit.record(conn, actor, "wigs.design_archive", "makeup_design", design_id, {})
     return _design_view(conn, design_id)
@@ -754,11 +759,11 @@ def record_patch_test(
 ) -> dict[str, Any]:
     """Record a patch test; a pass is valid for a fixed window."""
     _choice(result, PATCH_RESULTS, "result")
-    stock = _stock_row(conn, stock_code)
-    person = people.get_person(conn, person_code)
-    tested = parse_date(tested_on, "tested_on")
-    valid_until = tested + timedelta(days=PATCH_TEST_VALID_DAYS)
     with mutate(conn):
+        stock = _stock_row(conn, stock_code)
+        person = people.get_person(conn, person_code)
+        tested = parse_date(tested_on, "tested_on")
+        valid_until = tested + timedelta(days=PATCH_TEST_VALID_DAYS)
         cursor = conn.execute(
             "INSERT INTO makeup_patch_tests (stock_id, person_id, tested_on, result,"
             " tested_by, valid_until) VALUES (?, ?, ?, ?, ?, ?)",
@@ -824,36 +829,36 @@ def move_stock(
     """Ledger one stock movement, enforcing expiry and patch-test gates."""
     _choice(kind, MOVEMENT_KINDS, "kind")
     bounded_int(units, "units", minimum=1, maximum=100_000)
-    stock = _stock_row(conn, stock_code)
-    moved = parse_date(moved_on, "moved_on")
-    person = people.get_person(conn, person_code) if person_code else None
-    production = productions.get_production(conn, production_code) if production_code else None
-    if kind == "issue":
-        if stock["expiry_on"] and stock["expiry_on"] < moved.isoformat():
-            raise StateError(
-                f"{stock['code']} expired {stock['expiry_on']}; waste it, do not issue it",
-                code="stock_expired",
-            )
-        if int(stock["quantity_units"]) < units:
+    with mutate(conn):
+        stock = _stock_row(conn, stock_code)
+        moved = parse_date(moved_on, "moved_on")
+        person = people.get_person(conn, person_code) if person_code else None
+        production = productions.get_production(conn, production_code) if production_code else None
+        if kind == "issue":
+            if stock["expiry_on"] and stock["expiry_on"] < moved.isoformat():
+                raise StateError(
+                    f"{stock['code']} expired {stock['expiry_on']}; waste it, do not issue it",
+                    code="stock_expired",
+                )
+            if int(stock["quantity_units"]) < units:
+                raise ConflictError(
+                    f"only {stock['quantity_units']} unit(s) of {stock['code']} on the shelf",
+                    code="insufficient_stock",
+                )
+            if stock["requires_patch_test"]:
+                if person is None:
+                    raise ValidationError(
+                        f"{stock['code']} requires a patch test; name the person",
+                        code="patch_test_required",
+                    )
+                _patch_gate(conn, stock, int(person["id"]), moved)
+        if kind in ("return", "waste") and int(stock["quantity_units"]) < units and kind == "waste":
             raise ConflictError(
-                f"only {stock['quantity_units']} unit(s) of {stock['code']} on the shelf",
+                f"only {stock['quantity_units']} unit(s) of {stock['code']} to waste",
                 code="insufficient_stock",
             )
-        if stock["requires_patch_test"]:
-            if person is None:
-                raise ValidationError(
-                    f"{stock['code']} requires a patch test; name the person",
-                    code="patch_test_required",
-                )
-            _patch_gate(conn, stock, int(person["id"]), moved)
-    if kind in ("return", "waste") and int(stock["quantity_units"]) < units and kind == "waste":
-        raise ConflictError(
-            f"only {stock['quantity_units']} unit(s) of {stock['code']} to waste",
-            code="insufficient_stock",
-        )
-    delta = units if kind in ("restock", "return") else -units
-    value_cents = units * int(stock["unit_cost_cents"])
-    with mutate(conn):
+        delta = units if kind in ("restock", "return") else -units
+        value_cents = units * int(stock["unit_cost_cents"])
         cursor = conn.execute(
             "INSERT INTO makeup_movements (stock_id, kind, units, moved_on, person_id,"
             " production_id, value_cents, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -940,11 +945,11 @@ def schedule_care(
     """Schedule a clean/restyle/repair for a piece."""
     _choice(kind, CARE_KINDS, "kind")
     bounded_int(cost_cents, "cost_cents", minimum=0, maximum=10_000_000)
-    piece = _piece_row(conn, piece_code)
-    if piece["status"] == "retired":
-        raise StateError(f"piece {piece['code']} is retired", code="piece_retired")
-    due = parse_date(due_on, "due_on").isoformat()
     with mutate(conn):
+        piece = _piece_row(conn, piece_code)
+        if piece["status"] == "retired":
+            raise StateError(f"piece {piece['code']} is retired", code="piece_retired")
+        due = parse_date(due_on, "due_on").isoformat()
         open_job = conn.execute(
             "SELECT id FROM wig_care_jobs WHERE piece_id = ? AND kind = ?"
             " AND status = 'scheduled'",
@@ -988,16 +993,16 @@ def complete_care(
 ) -> dict[str, Any]:
     """Complete a care job; a clean resets hygiene, repair may extend life."""
     bounded_int(lifespan_extension_uses, "lifespan_extension_uses", minimum=0, maximum=100_000)
-    job = _care_view(conn, care_id)
-    if job["status"] != "scheduled":
-        raise StateError(f"care job {care_id} is {job['status']}", code="care_not_scheduled")
-    if lifespan_extension_uses and job["kind"] != "repair":
-        raise ValidationError(
-            "only a repair can extend a piece lifespan", code="extension_needs_repair"
-        )
-    done = parse_date(done_on, "done_on").isoformat()
-    piece = _piece_row(conn, str(job["piece_code"]))
     with mutate(conn):
+        job = _care_view(conn, care_id)
+        if job["status"] != "scheduled":
+            raise StateError(f"care job {care_id} is {job['status']}", code="care_not_scheduled")
+        if lifespan_extension_uses and job["kind"] != "repair":
+            raise ValidationError(
+                "only a repair can extend a piece lifespan", code="extension_needs_repair"
+            )
+        done = parse_date(done_on, "done_on").isoformat()
+        piece = _piece_row(conn, str(job["piece_code"]))
         conn.execute(
             "UPDATE wig_care_jobs SET status = 'done', done_on = ? WHERE id = ?",
             (done, care_id),
@@ -1029,10 +1034,10 @@ def complete_care(
 
 def cancel_care(conn: sqlite3.Connection, actor: str, care_id: int) -> dict[str, Any]:
     """Cancel a scheduled care job."""
-    job = _care_view(conn, care_id)
-    if job["status"] != "scheduled":
-        raise StateError(f"care job {care_id} is {job['status']}", code="care_not_scheduled")
     with mutate(conn):
+        job = _care_view(conn, care_id)
+        if job["status"] != "scheduled":
+            raise StateError(f"care job {care_id} is {job['status']}", code="care_not_scheduled")
         conn.execute("UPDATE wig_care_jobs SET status = 'cancelled' WHERE id = ?", (care_id,))
         audit.record(conn, actor, "wigs.care_cancel", "wig_care_job", care_id, {})
     return _care_view(conn, care_id)

@@ -123,15 +123,15 @@ def set_policy(
     Offers already made keep the expiry they were given; only new
     offers and new returns price from the new policy.
     """
-    production = productions.get_production(conn, production_code)
-    if production["status"] in productions.FROZEN:
-        raise StateError(
-            f"production {production['code']} is {production['status']}",
-            code="production_frozen",
-        )
-    bounded_int(offer_window_minutes, "offer_window_minutes", minimum=5, maximum=10_080)
-    bounded_int(return_fee_bp, "return_fee_bp", minimum=0, maximum=5_000)
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        if production["status"] in productions.FROZEN:
+            raise StateError(
+                f"production {production['code']} is {production['status']}",
+                code="production_frozen",
+            )
+        bounded_int(offer_window_minutes, "offer_window_minutes", minimum=5, maximum=10_080)
+        bounded_int(return_fee_bp, "return_fee_bp", minimum=0, maximum=5_000)
         conn.execute(
             "INSERT INTO waitlist_policies (production_id,"
             " offer_window_minutes, return_fee_bp) VALUES (?, ?, ?)"
@@ -204,28 +204,28 @@ def return_ticket(
     policy handling fee) and the seat is immediately offered to the
     waitlist by the allocation engine.
     """
-    ticket_row = conn.execute(
-        "SELECT t.*, o.status AS order_status FROM tickets t"
-        " JOIN orders o ON o.id = t.order_id WHERE t.id = ?",
-        (ticket_id,),
-    ).fetchone()
-    if ticket_row is None:
-        raise NotFoundError(f"ticket #{ticket_id} not found", code="ticket_not_found")
-    ticket = row_dict(ticket_row)
-    ticket = require_not_none(ticket, "ticket")
-    if ticket["status"] != "sold":
-        raise StateError(
-            f"ticket #{ticket_id} is {ticket['status']}; only a sold ticket can be returned",
-            code="ticket_not_sold",
-        )
-    performance = _performance(conn, int(ticket["performance_id"]))
-    moment = _moment(now)
-    _require_open(performance, moment)
-    policy = get_policy(conn, str(performance["production_code"]))
-    paid = int(ticket["price_cents"]) - int(ticket["discount_cents"])
-    fee = apply_bp(paid, int(policy["return_fee_bp"]))
-    credit = paid - fee
     with mutate(conn):
+        ticket_row = conn.execute(
+            "SELECT t.*, o.status AS order_status FROM tickets t"
+            " JOIN orders o ON o.id = t.order_id WHERE t.id = ?",
+            (ticket_id,),
+        ).fetchone()
+        if ticket_row is None:
+            raise NotFoundError(f"ticket #{ticket_id} not found", code="ticket_not_found")
+        ticket = row_dict(ticket_row)
+        ticket = require_not_none(ticket, "ticket")
+        if ticket["status"] != "sold":
+            raise StateError(
+                f"ticket #{ticket_id} is {ticket['status']}; only a sold ticket can be returned",
+                code="ticket_not_sold",
+            )
+        performance = _performance(conn, int(ticket["performance_id"]))
+        moment = _moment(now)
+        _require_open(performance, moment)
+        policy = get_policy(conn, str(performance["production_code"]))
+        paid = int(ticket["price_cents"]) - int(ticket["discount_cents"])
+        fee = apply_bp(paid, int(policy["return_fee_bp"]))
+        credit = paid - fee
         already = conn.execute(
             "SELECT id FROM ticket_returns WHERE source_ticket_id = ?", (ticket_id,)
         ).fetchone()
@@ -290,13 +290,13 @@ def return_ticket(
 
 def withdraw_return(conn: sqlite3.Connection, actor: str, return_id: int) -> dict[str, Any]:
     """Pull a pooled return out of the pool back to general sale."""
-    pooled = _return_view(conn, return_id)
-    if pooled["status"] != "pooled":
-        raise StateError(
-            f"return #{return_id} is {pooled['status']}; only a pooled return can be withdrawn",
-            code="return_not_pooled",
-        )
     with mutate(conn):
+        pooled = _return_view(conn, return_id)
+        if pooled["status"] != "pooled":
+            raise StateError(
+                f"return #{return_id} is {pooled['status']}; only a pooled return can be withdrawn",
+                code="return_not_pooled",
+            )
         conn.execute("UPDATE ticket_returns SET status = 'withdrawn' WHERE id = ?", (return_id,))
         audit.record(
             conn,
@@ -384,17 +384,17 @@ def join(
     bounded_int(party_size, "party_size", minimum=1, maximum=20)
     if max_price_cents is not None:
         bounded_int(max_price_cents, "max_price", minimum=0, maximum=MAX_CENTS)
-    performance = _performance(conn, performance_id)
-    moment = _moment(joined_at, "joined_at")
-    _require_open(performance, moment)
-    ticket_class_id: int | None = None
-    if ticket_class_code is not None:
-        ticket_class = boxoffice.get_ticket_class(
-            conn, str(performance["production_code"]), ticket_class_code
-        )
-        ticket_class_id = int(ticket_class["id"])
-    email = clean_email(patron_email, "patron_email") if patron_email else ""
     with mutate(conn):
+        performance = _performance(conn, performance_id)
+        moment = _moment(joined_at, "joined_at")
+        _require_open(performance, moment)
+        ticket_class_id: int | None = None
+        if ticket_class_code is not None:
+            ticket_class = boxoffice.get_ticket_class(
+                conn, str(performance["production_code"]), ticket_class_code
+            )
+            ticket_class_id = int(ticket_class["id"])
+        email = clean_email(patron_email, "patron_email") if patron_email else ""
         if email:
             duplicate = conn.execute(
                 "SELECT id FROM waitlist_entries WHERE performance_id = ?"
@@ -446,12 +446,14 @@ def join(
 
 def cancel_entry(conn: sqlite3.Connection, actor: str, entry_id: int) -> dict[str, Any]:
     """Leave the waitlist; an entry holding an offer must decline it."""
-    entry = _entry_view(conn, entry_id)
-    if entry["status"] == "offered":
-        raise StateError("entry holds a live offer; decline the offer first", code="entry_offered")
-    if entry["status"] != "waiting":
-        raise StateError(f"entry #{entry_id} is {entry['status']}", code="entry_final")
     with mutate(conn):
+        entry = _entry_view(conn, entry_id)
+        if entry["status"] == "offered":
+            raise StateError(
+                "entry holds a live offer; decline the offer first", code="entry_offered"
+            )
+        if entry["status"] != "waiting":
+            raise StateError(f"entry #{entry_id} is {entry['status']}", code="entry_final")
         conn.execute("UPDATE waitlist_entries SET status = 'cancelled' WHERE id = ?", (entry_id,))
         audit.record(conn, actor, "waitlist.cancel", "waitlist_entry", entry_id, {})
     return _entry_view(conn, entry_id)
@@ -681,9 +683,9 @@ def allocate(
     conn: sqlite3.Connection, actor: str, performance_id: int, *, now: str | None = None
 ) -> int:
     """Run the allocation engine for one performance; offers made."""
-    _performance(conn, performance_id)
-    moment = _moment(now)
     with mutate(conn):
+        _performance(conn, performance_id)
+        moment = _moment(now)
         return _allocate(conn, actor, performance_id, moment)
 
 
@@ -725,11 +727,11 @@ def decline_offer(
     conn: sqlite3.Connection, actor: str, offer_id: int, *, now: str | None = None
 ) -> dict[str, Any]:
     """Decline a live offer; the seats cascade to the next party."""
-    offer = _offer_view(conn, offer_id)
-    if offer["status"] != "offered":
-        raise StateError(f"offer #{offer_id} is {offer['status']}", code="offer_final")
-    moment = _moment(now)
     with mutate(conn):
+        offer = _offer_view(conn, offer_id)
+        if offer["status"] != "offered":
+            raise StateError(f"offer #{offer_id} is {offer['status']}", code="offer_final")
+        moment = _moment(now)
         _release_offer(conn, actor, offer, "declined", moment)
         made = _allocate(conn, actor, int(offer["performance_id"]), moment)
     result = _offer_view(conn, offer_id)
@@ -748,18 +750,18 @@ def expire_offers(
     moment = _moment(now)
     clauses = ["status = 'offered'", "expires_at <= ?"]
     params: list[Any] = [format_datetime(moment)]
-    if performance_id is not None:
-        _performance(conn, performance_id)
-        clauses.append("performance_id = ?")
-        params.append(performance_id)
-    rows = conn.execute(
-        f"SELECT id, performance_id FROM waitlist_offers"
-        f" WHERE {' AND '.join(clauses)} ORDER BY expires_at, id",
-        params,
-    ).fetchall()
-    expired: list[int] = []
-    made = 0
     with mutate(conn):
+        if performance_id is not None:
+            _performance(conn, performance_id)
+            clauses.append("performance_id = ?")
+            params.append(performance_id)
+        rows = conn.execute(
+            f"SELECT id, performance_id FROM waitlist_offers"
+            f" WHERE {' AND '.join(clauses)} ORDER BY expires_at, id",
+            params,
+        ).fetchall()
+        expired: list[int] = []
+        made = 0
         performances: set[int] = set()
         for row in rows:
             offer = _offer_view(conn, int(row["id"]))

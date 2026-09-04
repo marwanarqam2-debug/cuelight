@@ -368,10 +368,10 @@ def add_source(
     """Register a weather station/source at a venue."""
     source_code = clean_code(code, "source code")
     _choice(kind, SOURCE_KINDS, "kind")
-    venue = venues.get_venue(conn, venue_code)
-    if venue["status"] == "closed":
-        raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
+        if venue["status"] == "closed":
+            raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
         _check_unique(conn, "weather_sources", source_code, "source")
         cursor = conn.execute(
             "INSERT INTO weather_sources (code, name, venue_id, kind, provider,"
@@ -437,20 +437,20 @@ def set_source_status(
     the evidence trail stays honest.
     """
     _choice(status, SOURCE_STATUSES, "status")
-    source = get_source(conn, code)
-    stamp = parse_date(on, "on").isoformat()
-    if source["status"] == status:
-        raise StateError(f"{source['code']} is already {status}", code="no_change")
-    if source["status"] == "retired":
-        raise StateError(f"{source['code']} is retired", code="source_retired")
-    if status == "active" and source["status"] == "maintenance":
-        raise StateError(
-            "a source in maintenance returns via a passing check, not a status flip",
-            code="needs_check",
-        )
-    if status == "retired" and not note.strip():
-        raise ValidationError("retiring a source needs a note", code="note_required")
     with mutate(conn):
+        source = get_source(conn, code)
+        stamp = parse_date(on, "on").isoformat()
+        if source["status"] == status:
+            raise StateError(f"{source['code']} is already {status}", code="no_change")
+        if source["status"] == "retired":
+            raise StateError(f"{source['code']} is retired", code="source_retired")
+        if status == "active" and source["status"] == "maintenance":
+            raise StateError(
+                "a source in maintenance returns via a passing check, not a status flip",
+                code="needs_check",
+            )
+        if status == "retired" and not note.strip():
+            raise ValidationError("retiring a source needs a note", code="note_required")
         conn.execute(
             "UPDATE weather_sources SET status = ?, status_on = ?, status_note = ?" " WHERE id = ?",
             (
@@ -482,13 +482,13 @@ def check_source(
 ) -> dict[str, Any]:
     """Record a source check; fail sends it to maintenance, pass restores."""
     _choice(outcome, CHECK_OUTCOMES, "outcome")
-    source = get_source(conn, code)
-    if source["status"] == "retired":
-        raise StateError(f"{source['code']} is retired", code="source_retired")
-    moment = parse_datetime(checked_at, "checked_at")
-    if outcome == "fail" and not findings.strip():
-        raise ValidationError("a failed check needs findings", code="findings_required")
     with mutate(conn):
+        source = get_source(conn, code)
+        if source["status"] == "retired":
+            raise StateError(f"{source['code']} is retired", code="source_retired")
+        moment = parse_datetime(checked_at, "checked_at")
+        if outcome == "fail" and not findings.strip():
+            raise ValidationError("a failed check needs findings", code="findings_required")
         cursor = conn.execute(
             "INSERT INTO weather_source_checks (source_id, checked_at, checked_by,"
             " outcome, findings) VALUES (?, ?, ?, ?, ?)",
@@ -611,17 +611,17 @@ def record_forecast(
             "forecast rain amount with zero rain probability is inconsistent",
             code="rain_inconsistent",
         )
-    source = _require_source(conn, source_code, FORECAST_SOURCES, "forecasts")
-    issued = parse_datetime(issued_at, "issued_at")
-    starts = parse_datetime(valid_from, "valid_from")
-    ends = parse_datetime(valid_to, "valid_to")
-    if ends <= starts:
-        raise ValidationError("valid_to must follow valid_from", code="bad_window")
-    if ends - starts > timedelta(days=14):
-        raise ValidationError("a forecast window may span at most 14 days", code="bad_window")
-    if issued > ends:
-        raise ValidationError("a forecast cannot be issued after its window", code="bad_window")
     with mutate(conn):
+        source = _require_source(conn, source_code, FORECAST_SOURCES, "forecasts")
+        issued = parse_datetime(issued_at, "issued_at")
+        starts = parse_datetime(valid_from, "valid_from")
+        ends = parse_datetime(valid_to, "valid_to")
+        if ends <= starts:
+            raise ValidationError("valid_to must follow valid_from", code="bad_window")
+        if ends - starts > timedelta(days=14):
+            raise ValidationError("a forecast window may span at most 14 days", code="bad_window")
+        if issued > ends:
+            raise ValidationError("a forecast cannot be issued after its window", code="bad_window")
         previous = conn.execute(
             "SELECT id, issued_at FROM weather_forecasts"
             " WHERE source_id = ? AND valid_from = ? AND valid_to = ?"
@@ -759,10 +759,10 @@ def record_observation(
         aqi=aqi,
     )
     _scaled(temp_c_x10, "temp_c_x10", -600, 600)
-    source = _require_source(conn, source_code, OBSERVATION_SOURCES, "observations")
-    moment = parse_datetime(observed_at, "observed_at")
-    holds_started: list[int] = []
     with mutate(conn):
+        source = _require_source(conn, source_code, OBSERVATION_SOURCES, "observations")
+        moment = parse_datetime(observed_at, "observed_at")
+        holds_started: list[int] = []
         duplicate = conn.execute(
             "SELECT id FROM weather_observations WHERE source_id = ? AND observed_at = ?",
             (source["id"], format_datetime(moment)),
@@ -990,22 +990,22 @@ def set_limits(
         raise ValidationError(
             f"unknown limit field(s): {', '.join(sorted(unknown))}", code="bad_field"
         )
-    stage, production = _resolve_limit_target(conn, venue_code, stage_code, production_code)
-    stage_id = int(stage["id"]) if stage else None
-    production_id = int(production["id"]) if production else None
-    existing = _find_limits(conn, stage_id, production_id)
-    if existing is not None:
-        values = {field: int(existing[field]) for field in LIMIT_FIELDS}
-    elif stage is not None:
-        values = default_limits(str(stage["stage_type"]))
-    else:
-        values = default_limits("outdoor")
-    for field, value in overrides.items():
-        if value is not None:
-            values[field] = value
-    _validate_limits(values)
-    columns = records.column_list(LIMIT_FIELDS, frozenset(LIMIT_FIELDS))
     with mutate(conn):
+        stage, production = _resolve_limit_target(conn, venue_code, stage_code, production_code)
+        stage_id = int(stage["id"]) if stage else None
+        production_id = int(production["id"]) if production else None
+        existing = _find_limits(conn, stage_id, production_id)
+        if existing is not None:
+            values = {field: int(existing[field]) for field in LIMIT_FIELDS}
+        elif stage is not None:
+            values = default_limits(str(stage["stage_type"]))
+        else:
+            values = default_limits("outdoor")
+        for field, value in overrides.items():
+            if value is not None:
+                values[field] = value
+        _validate_limits(values)
+        columns = records.column_list(LIMIT_FIELDS, frozenset(LIMIT_FIELDS))
         if existing is not None:
             assignments = records.assignments_sql(LIMIT_FIELDS, frozenset(LIMIT_FIELDS))
             conn.execute(
@@ -1055,16 +1055,16 @@ def clear_limits(
     production_code: str | None = None,
 ) -> dict[str, Any]:
     """Remove a limits row, falling back to the next scope/defaults."""
-    stage, production = _resolve_limit_target(conn, venue_code, stage_code, production_code)
-    existing = _find_limits(
-        conn,
-        int(stage["id"]) if stage else None,
-        int(production["id"]) if production else None,
-    )
-    if existing is None:
-        raise NotFoundError("no limits are set for that scope", code="limits_not_found")
-    view = _limits_view(conn, int(existing["id"]))
     with mutate(conn):
+        stage, production = _resolve_limit_target(conn, venue_code, stage_code, production_code)
+        existing = _find_limits(
+            conn,
+            int(stage["id"]) if stage else None,
+            int(production["id"]) if production else None,
+        )
+        if existing is None:
+            raise NotFoundError("no limits are set for that scope", code="limits_not_found")
+        view = _limits_view(conn, int(existing["id"]))
         conn.execute("DELETE FROM weather_limits WHERE id = ?", (existing["id"],))
         audit.record(conn, actor, "weather.limits_clear", "weather_limits", int(existing["id"]), {})
     view["cleared"] = True
@@ -1483,9 +1483,9 @@ def record_assessment(
     conn: sqlite3.Connection, actor: str, performance_id: int, *, at: str
 ) -> dict[str, Any]:
     """Assess a performance and store the verdict with its reasons."""
-    performance = _performance(conn, performance_id)
-    assessment = _assess(conn, performance, parse_datetime(at, "at"))
     with mutate(conn):
+        performance = _performance(conn, performance_id)
+        assessment = _assess(conn, performance, parse_datetime(at, "at"))
         assessment_id = _store_assessment(conn, actor, assessment)
     return _assessment_view(conn, assessment_id)
 
@@ -1617,14 +1617,14 @@ def start_hold(
 ) -> dict[str, Any]:
     """Put a live performance on a weather hold."""
     _choice(kind, HOLD_KINDS, "kind")
-    performance = _performance(conn, performance_id)
-    if performance["status"] not in ("scheduled", "on_sale"):
-        raise StateError(
-            f"performance #{performance_id} is {performance['status']} and cannot be held",
-            code="performance_not_live",
-        )
-    moment = parse_datetime(started_at, "started_at")
     with mutate(conn):
+        performance = _performance(conn, performance_id)
+        if performance["status"] not in ("scheduled", "on_sale"):
+            raise StateError(
+                f"performance #{performance_id} is {performance['status']} and cannot be held",
+                code="performance_not_live",
+            )
+        moment = parse_datetime(started_at, "started_at")
         if active_hold(conn, performance_id) is not None:
             raise ConflictError(
                 f"performance #{performance_id} is already on hold", code="hold_active"
@@ -1667,53 +1667,53 @@ def clear_hold(
     later observation confirms lightning beyond the radius (or none
     detected). Other holds clear on the note alone.
     """
-    hold = _hold_view(conn, hold_id)
-    if hold["status"] != "active":
-        raise StateError(f"hold #{hold_id} is already cleared", code="hold_cleared")
-    moment = parse_datetime(cleared_at, "cleared_at")
-    if moment < parse_datetime(str(hold["started_at"])):
-        raise ValidationError("cleared_at precedes the hold start", code="bad_time")
-    performance = _performance(conn, int(hold["performance_id"]))
-    if hold["kind"] == "lightning":
-        limits = _effective_limits(conn, performance)
-        radius = int(limits["lightning_radius_km_x10"])
-        clear_minutes = int(limits["clear_period_minutes"])
-        strikes = conn.execute(
-            "SELECT MAX(observed_at) AS last_at FROM weather_observations"
-            " WHERE venue_id = ? AND lightning_km_x10 IS NOT NULL"
-            " AND lightning_km_x10 <= ? AND observed_at <= ?",
-            (performance["venue_id"], radius, format_datetime(moment)),
-        ).fetchone()["last_at"]
-        last_strike = (
-            parse_datetime(str(strikes)) if strikes else parse_datetime(str(hold["started_at"]))
-        )
-        earliest = last_strike + timedelta(minutes=clear_minutes)
-        if moment < earliest:
-            raise StateError(
-                f"lightning was inside the {_fmt_x10(radius, 'km')} radius at"
-                f" {format_datetime(last_strike)}; the {clear_minutes}-minute clear"
-                f" period runs until {format_datetime(earliest)}",
-                code="clear_period",
-            )
-        confirming = conn.execute(
-            "SELECT id FROM weather_observations WHERE venue_id = ?"
-            " AND observed_at > ? AND observed_at <= ?"
-            " AND (lightning_km_x10 IS NULL OR lightning_km_x10 > ?)"
-            " ORDER BY observed_at DESC LIMIT 1",
-            (
-                performance["venue_id"],
-                format_datetime(last_strike),
-                format_datetime(moment),
-                radius,
-            ),
-        ).fetchone()
-        if confirming is None:
-            raise StateError(
-                "no observation after the last within-radius lightning confirms"
-                " it has moved beyond the radius",
-                code="no_all_clear_evidence",
-            )
     with mutate(conn):
+        hold = _hold_view(conn, hold_id)
+        if hold["status"] != "active":
+            raise StateError(f"hold #{hold_id} is already cleared", code="hold_cleared")
+        moment = parse_datetime(cleared_at, "cleared_at")
+        if moment < parse_datetime(str(hold["started_at"])):
+            raise ValidationError("cleared_at precedes the hold start", code="bad_time")
+        performance = _performance(conn, int(hold["performance_id"]))
+        if hold["kind"] == "lightning":
+            limits = _effective_limits(conn, performance)
+            radius = int(limits["lightning_radius_km_x10"])
+            clear_minutes = int(limits["clear_period_minutes"])
+            strikes = conn.execute(
+                "SELECT MAX(observed_at) AS last_at FROM weather_observations"
+                " WHERE venue_id = ? AND lightning_km_x10 IS NOT NULL"
+                " AND lightning_km_x10 <= ? AND observed_at <= ?",
+                (performance["venue_id"], radius, format_datetime(moment)),
+            ).fetchone()["last_at"]
+            last_strike = (
+                parse_datetime(str(strikes)) if strikes else parse_datetime(str(hold["started_at"]))
+            )
+            earliest = last_strike + timedelta(minutes=clear_minutes)
+            if moment < earliest:
+                raise StateError(
+                    f"lightning was inside the {_fmt_x10(radius, 'km')} radius at"
+                    f" {format_datetime(last_strike)}; the {clear_minutes}-minute clear"
+                    f" period runs until {format_datetime(earliest)}",
+                    code="clear_period",
+                )
+            confirming = conn.execute(
+                "SELECT id FROM weather_observations WHERE venue_id = ?"
+                " AND observed_at > ? AND observed_at <= ?"
+                " AND (lightning_km_x10 IS NULL OR lightning_km_x10 > ?)"
+                " ORDER BY observed_at DESC LIMIT 1",
+                (
+                    performance["venue_id"],
+                    format_datetime(last_strike),
+                    format_datetime(moment),
+                    radius,
+                ),
+            ).fetchone()
+            if confirming is None:
+                raise StateError(
+                    "no observation after the last within-radius lightning confirms"
+                    " it has moved beyond the radius",
+                    code="no_all_clear_evidence",
+                )
         conn.execute(
             "UPDATE weather_holds SET status = 'cleared', cleared_at = ?,"
             " cleared_by = ?, clear_note = ? WHERE id = ?",
@@ -1936,68 +1936,68 @@ def decide(
     _choice(decision, DECISIONS, "decision")
     if decision == "reschedule":
         raise ValidationError("rescheduling goes through an accepted proposal", code="use_proposal")
-    performance = _performance(conn, performance_id)
-    if performance["status"] not in ("scheduled", "on_sale"):
-        raise StateError(
-            f"performance #{performance_id} is {performance['status']};"
-            " weather decisions need a live performance",
-            code="performance_not_live",
-        )
-    decided = parse_datetime(decided_at, "decided_at")
-    starts = parse_datetime(str(performance["starts_at"]))
-    ends = parse_datetime(str(performance["ends_at"]))
-    if decided >= ends:
-        raise StateError(
-            f"performance #{performance_id} ended at {performance['ends_at']}",
-            code="performance_over",
-        )
-    if decision == "interval_extension" and decided < starts:
-        raise StateError(
-            "an interval extension is decided during the performance",
-            code="not_started",
-        )
-    if decision in ("delay", "interval_extension"):
-        bounded_int(delay_minutes, "delay_minutes", minimum=5, maximum=240)
-    elif delay_minutes:
-        raise ValidationError(
-            "delay_minutes only applies to delay/interval_extension", code="bad_field"
-        )
-    if bool(override_by.strip()) != bool(override_reason.strip()):
-        raise ValidationError(
-            "an override needs both a name and a reason", code="override_incomplete"
-        )
-    chosen_channels = DECISION_CHANNELS[decision] if channels is None else channels
-    for channel in chosen_channels:
-        _choice(channel, CHANNELS, "channel")
-    if len(set(chosen_channels)) != len(chosen_channels):
-        raise ValidationError("channels must not repeat", code="duplicate_channel")
-    target_stage = None
-    if decision == "move_indoors":
-        if not target_venue_code or not target_stage_code:
-            raise ValidationError(
-                "move_indoors needs a target venue and stage", code="target_required"
-            )
-        target_stage = venues.get_stage(conn, target_venue_code, target_stage_code)
-        if int(target_stage["id"]) == int(performance["stage_id"]):
-            raise StateError("the performance is already on that stage", code="no_change")
-        if target_stage["stage_type"] == "outdoor":
-            raise StateError(
-                f"stage {target_stage['code']} is outdoor; moving there changes nothing",
-                code="target_outdoor",
-            )
-        if target_stage["status"] != "active":
-            raise StateError(
-                f"stage {target_stage['code']} is {target_stage['status']}",
-                code="stage_not_active",
-            )
-    elif target_venue_code or target_stage_code:
-        raise ValidationError("a target stage only applies to move_indoors", code="bad_field")
-
-    exposure = refund_exposure(conn, performance_id)
-    refunded = 0
-    new_starts: datetime | None = None
-    extra = ""
     with mutate(conn):
+        performance = _performance(conn, performance_id)
+        if performance["status"] not in ("scheduled", "on_sale"):
+            raise StateError(
+                f"performance #{performance_id} is {performance['status']};"
+                " weather decisions need a live performance",
+                code="performance_not_live",
+            )
+        decided = parse_datetime(decided_at, "decided_at")
+        starts = parse_datetime(str(performance["starts_at"]))
+        ends = parse_datetime(str(performance["ends_at"]))
+        if decided >= ends:
+            raise StateError(
+                f"performance #{performance_id} ended at {performance['ends_at']}",
+                code="performance_over",
+            )
+        if decision == "interval_extension" and decided < starts:
+            raise StateError(
+                "an interval extension is decided during the performance",
+                code="not_started",
+            )
+        if decision in ("delay", "interval_extension"):
+            bounded_int(delay_minutes, "delay_minutes", minimum=5, maximum=240)
+        elif delay_minutes:
+            raise ValidationError(
+                "delay_minutes only applies to delay/interval_extension", code="bad_field"
+            )
+        if bool(override_by.strip()) != bool(override_reason.strip()):
+            raise ValidationError(
+                "an override needs both a name and a reason", code="override_incomplete"
+            )
+        chosen_channels = DECISION_CHANNELS[decision] if channels is None else channels
+        for channel in chosen_channels:
+            _choice(channel, CHANNELS, "channel")
+        if len(set(chosen_channels)) != len(chosen_channels):
+            raise ValidationError("channels must not repeat", code="duplicate_channel")
+        target_stage = None
+        if decision == "move_indoors":
+            if not target_venue_code or not target_stage_code:
+                raise ValidationError(
+                    "move_indoors needs a target venue and stage", code="target_required"
+                )
+            target_stage = venues.get_stage(conn, target_venue_code, target_stage_code)
+            if int(target_stage["id"]) == int(performance["stage_id"]):
+                raise StateError("the performance is already on that stage", code="no_change")
+            if target_stage["stage_type"] == "outdoor":
+                raise StateError(
+                    f"stage {target_stage['code']} is outdoor; moving there changes nothing",
+                    code="target_outdoor",
+                )
+            if target_stage["status"] != "active":
+                raise StateError(
+                    f"stage {target_stage['code']} is {target_stage['status']}",
+                    code="stage_not_active",
+                )
+        elif target_venue_code or target_stage_code:
+            raise ValidationError("a target stage only applies to move_indoors", code="bad_field")
+
+        exposure = refund_exposure(conn, performance_id)
+        refunded = 0
+        new_starts: datetime | None = None
+        extra = ""
         if assessment_id is not None:
             stored = _assessment_view(conn, assessment_id)
             if int(stored["performance_id"]) != performance_id:
@@ -2219,68 +2219,69 @@ def generate_proposals(
     """
     bounded_int(search_days, "search_days", minimum=1, maximum=60)
     bounded_int(max_results, "max_results", minimum=1, maximum=20)
-    performance = _performance(conn, performance_id)
-    if performance["status"] != "postponed":
-        raise StateError(
-            f"performance #{performance_id} is {performance['status']};"
-            " proposals are for postponed performances",
-            code="not_postponed",
-        )
-    generated = parse_datetime(at, "at")
-    starts = parse_datetime(str(performance["starts_at"]))
-    duration = parse_datetime(str(performance["ends_at"])) - starts
-    candidates: list[datetime] = []
-    for offset in range(1, search_days + 1):
-        day = (starts + timedelta(days=offset)).date()
-        for hour, minute in ((starts.hour, starts.minute), (14, 0), (19, 30)):
-            candidate = datetime(day.year, day.month, day.day, hour, minute)
-            if candidate > generated and candidate not in candidates:
-                candidates.append(candidate)
-    candidates.sort()
-    chosen: list[datetime] = []
-    rejected: list[dict[str, str]] = []
-    for candidate in candidates:
-        if len(chosen) >= max_results:
-            break
-        duplicate = conn.execute(
-            "SELECT id FROM performances WHERE production_id = ? AND starts_at = ?" " AND id != ?",
-            (performance["production_id"], format_datetime(candidate), performance_id),
-        ).fetchone()
-        if duplicate is not None:
-            rejected.append(
-                {
-                    "starts_at": format_datetime(candidate),
-                    "reason_code": "duplicate_performance",
-                    "reason": "the production already has a performance at this time",
-                }
-            )
-            continue
-        try:
-            _check_stage_window(
-                conn,
-                performance,
-                stage_id=int(performance["stage_id"]),
-                stage_code=str(performance["stage_code"]),
-                start=candidate,
-                end=candidate + duration,
-            )
-        except ConflictError as exc:
-            # Only a genuine stage clash rejects a candidate; any
-            # other conflict is a bug and must surface, not be
-            # absorbed into the skipped list. Rejections are kept
-            # with their reasons in the audit row below.
-            if exc.code not in ("stage_double_booked", "diary_hold"):
-                raise
-            rejected.append(
-                {
-                    "starts_at": format_datetime(candidate),
-                    "reason_code": exc.code,
-                    "reason": str(exc),
-                }
-            )
-            continue
-        chosen.append(candidate)
     with mutate(conn):
+        performance = _performance(conn, performance_id)
+        if performance["status"] != "postponed":
+            raise StateError(
+                f"performance #{performance_id} is {performance['status']};"
+                " proposals are for postponed performances",
+                code="not_postponed",
+            )
+        generated = parse_datetime(at, "at")
+        starts = parse_datetime(str(performance["starts_at"]))
+        duration = parse_datetime(str(performance["ends_at"])) - starts
+        candidates: list[datetime] = []
+        for offset in range(1, search_days + 1):
+            day = (starts + timedelta(days=offset)).date()
+            for hour, minute in ((starts.hour, starts.minute), (14, 0), (19, 30)):
+                candidate = datetime(day.year, day.month, day.day, hour, minute)
+                if candidate > generated and candidate not in candidates:
+                    candidates.append(candidate)
+        candidates.sort()
+        chosen: list[datetime] = []
+        rejected: list[dict[str, str]] = []
+        for candidate in candidates:
+            if len(chosen) >= max_results:
+                break
+            duplicate = conn.execute(
+                "SELECT id FROM performances WHERE production_id = ? AND starts_at = ?"
+                " AND id != ?",
+                (performance["production_id"], format_datetime(candidate), performance_id),
+            ).fetchone()
+            if duplicate is not None:
+                rejected.append(
+                    {
+                        "starts_at": format_datetime(candidate),
+                        "reason_code": "duplicate_performance",
+                        "reason": "the production already has a performance at this time",
+                    }
+                )
+                continue
+            try:
+                _check_stage_window(
+                    conn,
+                    performance,
+                    stage_id=int(performance["stage_id"]),
+                    stage_code=str(performance["stage_code"]),
+                    start=candidate,
+                    end=candidate + duration,
+                )
+            except ConflictError as exc:
+                # Only a genuine stage clash rejects a candidate; any
+                # other conflict is a bug and must surface, not be
+                # absorbed into the skipped list. Rejections are kept
+                # with their reasons in the audit row below.
+                if exc.code not in ("stage_double_booked", "diary_hold"):
+                    raise
+                rejected.append(
+                    {
+                        "starts_at": format_datetime(candidate),
+                        "reason_code": exc.code,
+                        "reason": str(exc),
+                    }
+                )
+                continue
+            chosen.append(candidate)
         conn.execute(
             "UPDATE weather_reschedule_proposals SET status = 'superseded'"
             " WHERE performance_id = ? AND status = 'proposed'",
@@ -2354,30 +2355,32 @@ def accept_proposal(
     tickets travel with the performance, and it returns on sale if
     tickets were sold, otherwise to scheduled.
     """
-    proposal = _proposal_view(conn, proposal_id)
-    if proposal["status"] != "proposed":
-        raise StateError(f"proposal #{proposal_id} is {proposal['status']}", code="not_proposed")
-    performance = _performance(conn, int(proposal["performance_id"]))
-    if performance["status"] != "postponed":
-        raise StateError(
-            f"performance #{performance['id']} is {performance['status']}, not postponed",
-            code="not_postponed",
-        )
-    decided = parse_datetime(decided_at, "decided_at")
-    new_starts = parse_datetime(str(proposal["proposed_starts_at"]))
-    if new_starts <= decided:
-        raise StateError(
-            f"the proposed slot {proposal['proposed_starts_at']} has passed",
-            code="proposal_expired",
-        )
-    chosen_channels = DECISION_CHANNELS["reschedule"] if channels is None else channels
-    for channel in chosen_channels:
-        _choice(channel, CHANNELS, "channel")
-    exposure = refund_exposure(conn, int(performance["id"]))
-    duration = parse_datetime(str(performance["ends_at"])) - parse_datetime(
-        str(performance["starts_at"])
-    )
     with mutate(conn):
+        proposal = _proposal_view(conn, proposal_id)
+        if proposal["status"] != "proposed":
+            raise StateError(
+                f"proposal #{proposal_id} is {proposal['status']}", code="not_proposed"
+            )
+        performance = _performance(conn, int(proposal["performance_id"]))
+        if performance["status"] != "postponed":
+            raise StateError(
+                f"performance #{performance['id']} is {performance['status']}, not postponed",
+                code="not_postponed",
+            )
+        decided = parse_datetime(decided_at, "decided_at")
+        new_starts = parse_datetime(str(proposal["proposed_starts_at"]))
+        if new_starts <= decided:
+            raise StateError(
+                f"the proposed slot {proposal['proposed_starts_at']} has passed",
+                code="proposal_expired",
+            )
+        chosen_channels = DECISION_CHANNELS["reschedule"] if channels is None else channels
+        for channel in chosen_channels:
+            _choice(channel, CHANNELS, "channel")
+        exposure = refund_exposure(conn, int(performance["id"]))
+        duration = parse_datetime(str(performance["ends_at"])) - parse_datetime(
+            str(performance["starts_at"])
+        )
         _check_stage_window(
             conn,
             performance,
@@ -2462,11 +2465,13 @@ def reject_proposal(
     note: str,
 ) -> dict[str, Any]:
     """Reject one reschedule proposal, keeping the others open."""
-    proposal = _proposal_view(conn, proposal_id)
-    if proposal["status"] != "proposed":
-        raise StateError(f"proposal #{proposal_id} is {proposal['status']}", code="not_proposed")
-    decided = parse_datetime(decided_at, "decided_at")
     with mutate(conn):
+        proposal = _proposal_view(conn, proposal_id)
+        if proposal["status"] != "proposed":
+            raise StateError(
+                f"proposal #{proposal_id} is {proposal['status']}", code="not_proposed"
+            )
+        decided = parse_datetime(decided_at, "decided_at")
         conn.execute(
             "UPDATE weather_reschedule_proposals SET status = 'rejected',"
             " decided_at = ?, decided_by = ?, decision_note = ? WHERE id = ?",
@@ -2529,11 +2534,11 @@ def _settle_task(
     at: str,
     note: str,
 ) -> dict[str, Any]:
-    task = _task_view(conn, task_id)
-    if task["status"] != "pending":
-        raise StateError(f"task #{task_id} is already {task['status']}", code="task_settled")
-    moment = parse_datetime(at, "at")
     with mutate(conn):
+        task = _task_view(conn, task_id)
+        if task["status"] != "pending":
+            raise StateError(f"task #{task_id} is already {task['status']}", code="task_settled")
+        moment = parse_datetime(at, "at")
         conn.execute(
             "UPDATE weather_comm_tasks SET status = ?, completed_at = ?,"
             " completed_by = ?, completion_note = ? WHERE id = ?",

@@ -839,30 +839,30 @@ def _change_tank_level(
 ) -> dict[str, Any]:
     actor = require_actor(actor)
     bounded_int(litres, "litres", minimum=1, maximum=10_000_000)
-    tank = _tank_record(conn, code)
-    if filling and tank["status"] != "active":
-        raise StateError(
-            f"water tank {tank['code']} is {tank['status']}; fills need an active tank",
-            code="water_tank_not_active",
-        )
-    if tank["status"] == "retired":
-        raise StateError(f"water tank {tank['code']} is retired", code="water_tank_retired")
-    level = int(tank["level_litres"])
-    capacity = int(tank["capacity_litres"])
-    new_level = level + litres if filling else level - litres
-    if new_level > capacity:
-        raise StateError(
-            f"filling {litres} litres would take tank {tank['code']} to"
-            f" {new_level} of {capacity} litres",
-            code="water_tank_overfill",
-        )
-    if new_level < 0:
-        raise StateError(
-            f"draining {litres} litres from tank {tank['code']} holding"
-            f" {level} litres would empty it past zero",
-            code="water_tank_underflow",
-        )
     with mutate(conn):
+        tank = _tank_record(conn, code)
+        if filling and tank["status"] != "active":
+            raise StateError(
+                f"water tank {tank['code']} is {tank['status']}; fills need an active tank",
+                code="water_tank_not_active",
+            )
+        if tank["status"] == "retired":
+            raise StateError(f"water tank {tank['code']} is retired", code="water_tank_retired")
+        level = int(tank["level_litres"])
+        capacity = int(tank["capacity_litres"])
+        new_level = level + litres if filling else level - litres
+        if new_level > capacity:
+            raise StateError(
+                f"filling {litres} litres would take tank {tank['code']} to"
+                f" {new_level} of {capacity} litres",
+                code="water_tank_overfill",
+            )
+        if new_level < 0:
+            raise StateError(
+                f"draining {litres} litres from tank {tank['code']} holding"
+                f" {level} litres would empty it past zero",
+                code="water_tank_underflow",
+            )
         conn.execute(
             "UPDATE water_tanks SET level_litres = ? WHERE id = ?",
             (new_level, tank["id"]),
@@ -892,32 +892,32 @@ def _retire_asset(
     conn: sqlite3.Connection, actor: str, asset_kind: str, code: str
 ) -> dict[str, Any]:
     actor = require_actor(actor)
-    asset = _asset_record(conn, asset_kind, code)
-    label = f"water {asset_kind}"
-    if asset["status"] == "retired":
-        raise StateError(f"{label} {asset['code']} is already retired", code="no_change")
-    column = asset_column(_ASSET_COLUMNS, asset_kind)
-    out = conn.execute(
-        f"SELECT code FROM water_hires WHERE {column} = ? AND status = 'out'" " ORDER BY code",
-        (asset["id"],),
-    ).fetchone()
-    if out is not None:
-        raise StateError(
-            f"{label} {asset['code']} is out on hire {out['code']}",
-            code=f"water_{asset_kind}_on_hire",
-        )
-    working = conn.execute(
-        f"SELECT code FROM water_maintenance WHERE {column} = ?"
-        " AND status = 'in_progress' ORDER BY code",
-        (asset["id"],),
-    ).fetchone()
-    if working is not None:
-        raise StateError(
-            f"{label} {asset['code']} has maintenance {working['code']} in progress",
-            code=f"water_{asset_kind}_in_maintenance",
-        )
-    table = asset_column(_ASSET_TABLES, asset_kind)
     with mutate(conn):
+        asset = _asset_record(conn, asset_kind, code)
+        label = f"water {asset_kind}"
+        if asset["status"] == "retired":
+            raise StateError(f"{label} {asset['code']} is already retired", code="no_change")
+        column = asset_column(_ASSET_COLUMNS, asset_kind)
+        out = conn.execute(
+            f"SELECT code FROM water_hires WHERE {column} = ? AND status = 'out'" " ORDER BY code",
+            (asset["id"],),
+        ).fetchone()
+        if out is not None:
+            raise StateError(
+                f"{label} {asset['code']} is out on hire {out['code']}",
+                code=f"water_{asset_kind}_on_hire",
+            )
+        working = conn.execute(
+            f"SELECT code FROM water_maintenance WHERE {column} = ?"
+            " AND status = 'in_progress' ORDER BY code",
+            (asset["id"],),
+        ).fetchone()
+        if working is not None:
+            raise StateError(
+                f"{label} {asset['code']} has maintenance {working['code']} in progress",
+                code=f"water_{asset_kind}_in_maintenance",
+            )
+        table = asset_column(_ASSET_TABLES, asset_kind)
         conn.execute(f"UPDATE {table} SET status = 'retired' WHERE id = ?", (asset["id"],))
         audit.record(
             conn,
@@ -981,13 +981,13 @@ def add_pump(
     bounded_int(flow_l_min, "flow_l_min", minimum=1, maximum=100_000)
     bounded_int(pressure_bar_x10, "pressure_bar_x10", minimum=1, maximum=1000)
     bounded_cents(purchase_cost_cents, "purchase_cost_cents", maximum=MAX_VALUE_CENTS)
-    tank = _tank_record(conn, tank_code)
-    if tank["status"] == "retired":
-        raise StateError(
-            f"water tank {tank['code']} is retired; no new pumps",
-            code="water_tank_retired",
-        )
     with mutate(conn):
+        tank = _tank_record(conn, tank_code)
+        if tank["status"] == "retired":
+            raise StateError(
+                f"water tank {tank['code']} is retired; no new pumps",
+                code="water_tank_retired",
+            )
         unique_code(conn, "water_pumps", pump_code, "water pump", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO water_pumps (code, name, tank_id, flow_l_min,"
@@ -1068,8 +1068,8 @@ def add_operator(
     expires = parse_date(expires_on, "expires_on")
     if expires <= certified:
         raise ValidationError("expires_on must be after certified_on", code="certification_window")
-    person = active_person(conn, person_code, "operator")
     with mutate(conn):
+        person = active_person(conn, person_code, "operator")
         unique_code(conn, "water_operators", operator_code, "water operator", _EXISTS_CODES)
         clash = conn.execute(
             "SELECT code FROM water_operators WHERE person_id = ? AND role = ?",
@@ -1144,17 +1144,17 @@ def list_operators(
 def suspend_operator(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Suspend a certification at once; it counts for nothing."""
     actor = require_actor(actor)
-    operator = _operator_record(conn, code)
-    if operator["status"] == "suspended":
-        raise StateError(
-            f"water operator {operator['code']} is already suspended", code="no_change"
-        )
-    if operator["status"] == "expired":
-        raise StateError(
-            f"water operator {operator['code']} is expired",
-            code="water_operator_expired",
-        )
     with mutate(conn):
+        operator = _operator_record(conn, code)
+        if operator["status"] == "suspended":
+            raise StateError(
+                f"water operator {operator['code']} is already suspended", code="no_change"
+            )
+        if operator["status"] == "expired":
+            raise StateError(
+                f"water operator {operator['code']} is expired",
+                code="water_operator_expired",
+            )
         conn.execute(
             "UPDATE water_operators SET status = 'suspended' WHERE id = ?",
             (operator["id"],),
@@ -1291,19 +1291,19 @@ def add_plan(
         minimum=0,
         maximum=10_000,
     )
-    production = productions.get_production(conn, production_code)
-    if production["status"] in productions.FROZEN:
-        raise StateError(
-            f"production {production['code']} is {production['status']}",
-            code="production_frozen",
-        )
-    operator_id: int | None = None
-    operator_label: str | None = None
-    if operator_code is not None:
-        operator = active_person(conn, operator_code, "operator")
-        operator_id = int(operator["id"])
-        operator_label = str(operator["code"])
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        if production["status"] in productions.FROZEN:
+            raise StateError(
+                f"production {production['code']} is {production['status']}",
+                code="production_frozen",
+            )
+        operator_id: int | None = None
+        operator_label: str | None = None
+        if operator_code is not None:
+            operator = active_person(conn, operator_code, "operator")
+            operator_id = int(operator["id"])
+            operator_label = str(operator["code"])
         unique_code(conn, "water_plans", plan_code, "water plan", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO water_plans (code, production_id, title,"
@@ -1412,28 +1412,28 @@ def set_plan_operator(
     """
     actor = require_actor(actor)
     day = parse_date(as_of, "as_of") if as_of is not None else None
-    plan = _plan_record(conn, code)
-    _refuse_frozen_plan(plan, "operator changes")
-    person = active_person(conn, person_code, "operator")
-    record = _operator_certification(conn, int(person["id"]))
-    if record is None:
-        raise StateError(
-            f"{person['code']} holds no operator certification",
-            code="operator_uncertified",
-        )
-    if day is not None:
-        state = certification_state(record, day)
-        if state != "current":
-            raise StateError(
-                f"operator {person['code']} certification is {state} on"
-                f" {day.isoformat()} (expires {record['expires_on']})",
-                code=f"operator_{state}",
-            )
-    if plan["operator_person_id"] == person["id"]:
-        raise StateError(
-            f"{person['code']} is already operator of {plan['code']}", code="no_change"
-        )
     with mutate(conn):
+        plan = _plan_record(conn, code)
+        _refuse_frozen_plan(plan, "operator changes")
+        person = active_person(conn, person_code, "operator")
+        record = _operator_certification(conn, int(person["id"]))
+        if record is None:
+            raise StateError(
+                f"{person['code']} holds no operator certification",
+                code="operator_uncertified",
+            )
+        if day is not None:
+            state = certification_state(record, day)
+            if state != "current":
+                raise StateError(
+                    f"operator {person['code']} certification is {state} on"
+                    f" {day.isoformat()} (expires {record['expires_on']})",
+                    code=f"operator_{state}",
+                )
+        if plan["operator_person_id"] == person["id"]:
+            raise StateError(
+                f"{person['code']} is already operator of {plan['code']}", code="no_change"
+            )
         conn.execute(
             "UPDATE water_plans SET operator_person_id = ? WHERE id = ?",
             (person["id"], plan["id"]),
@@ -1459,22 +1459,24 @@ def assess_plan(conn: sqlite3.Connection, actor: str, code: str, *, as_of: str) 
     """
     actor = require_actor(actor)
     day = parse_date(as_of, "as_of")
-    plan = _plan_record(conn, code)
-    if plan["status"] == "risk_assessed":
-        raise StateError(f"water plan {plan['code']} is already risk assessed", code="no_change")
-    _refuse_frozen_plan(plan, "assessment")
-    blockers = _operator_blockers(conn, plan, day)
-    if not list_rigs(conn, plan_code=str(plan["code"])):
-        blockers.append({"code": "no_rigs", "message": "no rigs to assess"})
-    if not list_cues(conn, plan_code=str(plan["code"])):
-        blockers.append({"code": "no_cues", "message": "no cues to assess"})
-    if blockers:
-        reasons = "; ".join(blocker["message"] for blocker in blockers)
-        raise StateError(
-            f"water plan {plan['code']} cannot be risk assessed: {reasons}",
-            code="water_plan_not_assessable",
-        )
     with mutate(conn):
+        plan = _plan_record(conn, code)
+        if plan["status"] == "risk_assessed":
+            raise StateError(
+                f"water plan {plan['code']} is already risk assessed", code="no_change"
+            )
+        _refuse_frozen_plan(plan, "assessment")
+        blockers = _operator_blockers(conn, plan, day)
+        if not list_rigs(conn, plan_code=str(plan["code"])):
+            blockers.append({"code": "no_rigs", "message": "no rigs to assess"})
+        if not list_cues(conn, plan_code=str(plan["code"])):
+            blockers.append({"code": "no_cues", "message": "no cues to assess"})
+        if blockers:
+            reasons = "; ".join(blocker["message"] for blocker in blockers)
+            raise StateError(
+                f"water plan {plan['code']} cannot be risk assessed: {reasons}",
+                code="water_plan_not_assessable",
+            )
         conn.execute("UPDATE water_plans SET status = 'risk_assessed' WHERE id = ?", (plan["id"],))
         audit.record(
             conn,
@@ -1505,32 +1507,32 @@ def approve_plan(
     actor = require_actor(actor)
     day = parse_date(as_of, "as_of")
     signer = clean_text(approver, "approver") if approver is not None else actor
-    plan = _plan_record(conn, code)
-    if plan["status"] == "approved":
-        raise StateError(f"water plan {plan['code']} is already approved", code="no_change")
-    if plan["status"] != "risk_assessed":
-        raise StateError(
-            f"water plan {plan['code']} is {plan['status']};"
-            " only a risk-assessed plan can be approved",
-            code="water_plan_not_assessed",
-        )
-    if (
-        plan["operator_name"] is not None
-        and signer.casefold() == str(plan["operator_name"]).casefold()
-    ):
-        raise StateError(
-            f"approver {signer} is the operator of {plan['code']};"
-            " approval needs a second person",
-            code="approver_is_operator",
-        )
-    report = readiness(conn, str(plan["code"]), as_of=day.isoformat())
-    if report["blockers"]:
-        reasons = "; ".join(blocker["message"] for blocker in report["blockers"])
-        raise StateError(
-            f"water plan {plan['code']} is not ready to approve: {reasons}",
-            code="water_plan_not_ready",
-        )
     with mutate(conn):
+        plan = _plan_record(conn, code)
+        if plan["status"] == "approved":
+            raise StateError(f"water plan {plan['code']} is already approved", code="no_change")
+        if plan["status"] != "risk_assessed":
+            raise StateError(
+                f"water plan {plan['code']} is {plan['status']};"
+                " only a risk-assessed plan can be approved",
+                code="water_plan_not_assessed",
+            )
+        if (
+            plan["operator_name"] is not None
+            and signer.casefold() == str(plan["operator_name"]).casefold()
+        ):
+            raise StateError(
+                f"approver {signer} is the operator of {plan['code']};"
+                " approval needs a second person",
+                code="approver_is_operator",
+            )
+        report = readiness(conn, str(plan["code"]), as_of=day.isoformat())
+        if report["blockers"]:
+            reasons = "; ".join(blocker["message"] for blocker in report["blockers"])
+            raise StateError(
+                f"water plan {plan['code']} is not ready to approve: {reasons}",
+                code="water_plan_not_ready",
+            )
         conn.execute(
             "UPDATE water_plans SET status = 'approved', approved_by = ? WHERE id = ?",
             (signer, plan["id"]),
@@ -1549,10 +1551,10 @@ def approve_plan(
 def retire_plan(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Retire a plan from any live state; retirement is terminal."""
     actor = require_actor(actor)
-    plan = _plan_record(conn, code)
-    if plan["status"] == "retired":
-        raise StateError(f"water plan {plan['code']} is already retired", code="no_change")
     with mutate(conn):
+        plan = _plan_record(conn, code)
+        if plan["status"] == "retired":
+            raise StateError(f"water plan {plan['code']} is already retired", code="no_change")
         conn.execute(
             "UPDATE water_plans SET status = 'retired', approved_by = '' WHERE id = ?",
             (plan["id"],),
@@ -1614,29 +1616,30 @@ def add_rig(
     choice(kind, RIG_KINDS, "kind")
     bounded_int(max_flow_l_min, "max_flow_l_min", minimum=1, maximum=100_000)
     bounded_cents(purchase_cost_cents, "purchase_cost_cents", maximum=MAX_VALUE_CENTS)
-    plan = _plan_record(conn, plan_code)
-    _refuse_frozen_plan(plan, "rigs")
-    pump = _pump_record(conn, pump_code)
-    tank = _tank_record(conn, tank_code)
-    for asset_kind, asset in (("pump", pump), ("tank", tank)):
-        if asset["status"] != "active":
-            raise StateError(
-                f"water {asset_kind} {asset['code']} is {asset['status']};"
-                f" rigs need an active {asset_kind}",
-                code=f"water_{asset_kind}_not_active",
-            )
-    if int(pump["tank_id"]) != int(tank["id"]):
-        raise ValidationError(
-            f"pump {pump['code']} is plumbed to tank {pump['tank_code']}," f" not {tank['code']}",
-            code="pump_tank_mismatch",
-        )
-    if max_flow_l_min > int(pump["flow_l_min"]):
-        raise ValidationError(
-            f"max_flow_l_min {max_flow_l_min} exceeds pump {pump['code']}"
-            f" flow {pump['flow_l_min']} L/min",
-            code="rig_flow_over_pump",
-        )
     with mutate(conn):
+        plan = _plan_record(conn, plan_code)
+        _refuse_frozen_plan(plan, "rigs")
+        pump = _pump_record(conn, pump_code)
+        tank = _tank_record(conn, tank_code)
+        for asset_kind, asset in (("pump", pump), ("tank", tank)):
+            if asset["status"] != "active":
+                raise StateError(
+                    f"water {asset_kind} {asset['code']} is {asset['status']};"
+                    f" rigs need an active {asset_kind}",
+                    code=f"water_{asset_kind}_not_active",
+                )
+        if int(pump["tank_id"]) != int(tank["id"]):
+            raise ValidationError(
+                f"pump {pump['code']} is plumbed to tank {pump['tank_code']},"
+                f" not {tank['code']}",
+                code="pump_tank_mismatch",
+            )
+        if max_flow_l_min > int(pump["flow_l_min"]):
+            raise ValidationError(
+                f"max_flow_l_min {max_flow_l_min} exceeds pump {pump['code']}"
+                f" flow {pump['flow_l_min']} L/min",
+                code="rig_flow_over_pump",
+            )
         unique_code(conn, "water_rigs", rig_code, "water rig", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO water_rigs (code, plan_id, name, kind, pump_id, tank_id,"
@@ -1758,61 +1761,62 @@ def add_cue(
     bounded_int(flow_l_min, "flow_l_min", minimum=1, maximum=100_000)
     bounded_int(duration_seconds, "duration_seconds", minimum=1, maximum=86_400)
     bounded_int(start_offset_seconds, "start_offset_seconds", minimum=0, maximum=604_800)
-    plan = _plan_record(conn, plan_code)
-    _refuse_frozen_plan(plan, "cues")
-    rig = _rig_record(conn, rig_code)
-    if int(rig["plan_id"]) != int(plan["id"]):
-        raise ValidationError(
-            f"rig {rig['code']} belongs to plan {rig['plan_code']}, not {plan['code']}",
-            code="rig_plan_mismatch",
-        )
-    for asset_kind, status in (
-        ("rig", rig["status"]),
-        ("pump", rig["pump_status"]),
-        ("tank", rig["tank_status"]),
-    ):
-        if status != "active":
-            raise StateError(
-                f"water {asset_kind} for rig {rig['code']} is {status};" " cues need active assets",
-                code=f"water_{asset_kind}_not_active",
-            )
-    if flow_l_min > int(rig["max_flow_l_min"]):
-        raise ValidationError(
-            f"flow_l_min {flow_l_min} exceeds rig {rig['code']}"
-            f" maximum {rig['max_flow_l_min']} L/min",
-            code="cue_flow_over_rig_max",
-        )
-    existing = list_cues(conn, plan_code=str(plan["code"]))
-    for other in existing:
-        if (
-            int(other["sequence"]) < sequence
-            and int(other["start_offset_seconds"]) > start_offset_seconds
-        ):
-            raise ValidationError(
-                f"cue {sequence} starts at {start_offset_seconds}s, before"
-                f" cue {other['sequence']} at {other['start_offset_seconds']}s",
-                code="cue_timeline_order",
-            )
-        if (
-            int(other["sequence"]) > sequence
-            and int(other["start_offset_seconds"]) < start_offset_seconds
-        ):
-            raise ValidationError(
-                f"cue {sequence} starts at {start_offset_seconds}s, after"
-                f" cue {other['sequence']} at {other['start_offset_seconds']}s",
-                code="cue_timeline_order",
-            )
-        if int(other["rig_id"]) == int(rig["id"]) and (
-            int(other["start_offset_seconds"]) < start_offset_seconds + duration_seconds
-            and start_offset_seconds < int(other["end_offset_seconds"])
-        ):
-            raise ConflictError(
-                f"rig {rig['code']} already runs cue {other['sequence']}"
-                f" from {other['start_offset_seconds']}s to"
-                f" {other['end_offset_seconds']}s",
-                code="cue_rig_overlap",
-            )
     with mutate(conn):
+        plan = _plan_record(conn, plan_code)
+        _refuse_frozen_plan(plan, "cues")
+        rig = _rig_record(conn, rig_code)
+        if int(rig["plan_id"]) != int(plan["id"]):
+            raise ValidationError(
+                f"rig {rig['code']} belongs to plan {rig['plan_code']}, not {plan['code']}",
+                code="rig_plan_mismatch",
+            )
+        for asset_kind, status in (
+            ("rig", rig["status"]),
+            ("pump", rig["pump_status"]),
+            ("tank", rig["tank_status"]),
+        ):
+            if status != "active":
+                raise StateError(
+                    f"water {asset_kind} for rig {rig['code']} is {status};"
+                    " cues need active assets",
+                    code=f"water_{asset_kind}_not_active",
+                )
+        if flow_l_min > int(rig["max_flow_l_min"]):
+            raise ValidationError(
+                f"flow_l_min {flow_l_min} exceeds rig {rig['code']}"
+                f" maximum {rig['max_flow_l_min']} L/min",
+                code="cue_flow_over_rig_max",
+            )
+        existing = list_cues(conn, plan_code=str(plan["code"]))
+        for other in existing:
+            if (
+                int(other["sequence"]) < sequence
+                and int(other["start_offset_seconds"]) > start_offset_seconds
+            ):
+                raise ValidationError(
+                    f"cue {sequence} starts at {start_offset_seconds}s, before"
+                    f" cue {other['sequence']} at {other['start_offset_seconds']}s",
+                    code="cue_timeline_order",
+                )
+            if (
+                int(other["sequence"]) > sequence
+                and int(other["start_offset_seconds"]) < start_offset_seconds
+            ):
+                raise ValidationError(
+                    f"cue {sequence} starts at {start_offset_seconds}s, after"
+                    f" cue {other['sequence']} at {other['start_offset_seconds']}s",
+                    code="cue_timeline_order",
+                )
+            if int(other["rig_id"]) == int(rig["id"]) and (
+                int(other["start_offset_seconds"]) < start_offset_seconds + duration_seconds
+                and start_offset_seconds < int(other["end_offset_seconds"])
+            ):
+                raise ConflictError(
+                    f"rig {rig['code']} already runs cue {other['sequence']}"
+                    f" from {other['start_offset_seconds']}s to"
+                    f" {other['end_offset_seconds']}s",
+                    code="cue_rig_overlap",
+                )
         clash = conn.execute(
             "SELECT id FROM water_cues WHERE plan_id = ? AND sequence = ?",
             (plan["id"], sequence),
@@ -1922,14 +1926,14 @@ def add_quality_test(
     bounded_int(cfu_per_litre, "cfu_per_litre", minimum=0, maximum=10_000_000)
     bounded_int(temperature_c_x10, "temperature_c_x10", minimum=-500, maximum=1500)
     bounded_int(valid_days, "valid_days", minimum=1, maximum=365)
-    tank = _tank_record(conn, tank_code)
-    if tank["status"] == "retired":
-        raise StateError(
-            f"water tank {tank['code']} is retired; no new quality tests",
-            code="water_tank_retired",
-        )
-    expires = tested + timedelta(days=valid_days)
     with mutate(conn):
+        tank = _tank_record(conn, tank_code)
+        if tank["status"] == "retired":
+            raise StateError(
+                f"water tank {tank['code']} is retired; no new quality tests",
+                code="water_tank_retired",
+            )
+        expires = tested + timedelta(days=valid_days)
         unique_code(conn, "water_quality_tests", test_code, "water quality test", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO water_quality_tests (code, tank_id, tested_on, expires_on,"
@@ -2052,19 +2056,19 @@ def add_dosing(
     bounded_int(dose_ml, "dose_ml", minimum=1, maximum=1_000_000)
     dosed = parse_date(dosed_on, "dosed_on")
     bounded_cents(cost_cents, "cost_cents", maximum=MAX_VALUE_CENTS)
-    tank = _tank_record(conn, tank_code)
-    if tank["status"] == "retired":
-        raise StateError(
-            f"water tank {tank['code']} is retired; no new dosing",
-            code="water_tank_retired",
-        )
-    volume = int(tank["level_litres"])
-    if volume <= 0:
-        raise StateError(
-            f"water tank {tank['code']} is empty; nothing to dose",
-            code="water_tank_empty",
-        )
     with mutate(conn):
+        tank = _tank_record(conn, tank_code)
+        if tank["status"] == "retired":
+            raise StateError(
+                f"water tank {tank['code']} is retired; no new dosing",
+                code="water_tank_retired",
+            )
+        volume = int(tank["level_litres"])
+        if volume <= 0:
+            raise StateError(
+                f"water tank {tank['code']} is empty; nothing to dose",
+                code="water_tank_empty",
+            )
         unique_code(conn, "water_dosing", dosing_code, "water dosing", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO water_dosing (code, tank_id, chemical, dose_ml,"
@@ -2153,17 +2157,17 @@ def add_check(
     choice(kind, CHECK_KINDS, "kind")
     choice(result, CHECK_RESULTS, "result")
     checked = parse_datetime(checked_at, "checked_at")
-    plan = _plan_record(conn, plan_code)
-    _refuse_retired_plan(plan, "checks")
-    if performance_id is not None:
-        performance = performance_record(conn, performance_id)
-        if int(performance["production_id"]) != int(plan["production_id"]):
-            raise ValidationError(
-                f"performance #{performance_id} belongs to"
-                f" {performance['production_code']}, not {plan['production_code']}",
-                code="performance_plan_mismatch",
-            )
     with mutate(conn):
+        plan = _plan_record(conn, plan_code)
+        _refuse_retired_plan(plan, "checks")
+        if performance_id is not None:
+            performance = performance_record(conn, performance_id)
+            if int(performance["production_id"]) != int(plan["production_id"]):
+                raise ValidationError(
+                    f"performance #{performance_id} belongs to"
+                    f" {performance['production_code']}, not {plan['production_code']}",
+                    code="performance_plan_mismatch",
+                )
         unique_code(conn, "water_checks", check_code, "water check", _EXISTS_CODES)
         cursor = conn.execute(
             "INSERT INTO water_checks (code, plan_id, performance_id, kind,"
@@ -2282,39 +2286,40 @@ def record_usage(
     usage_code = clean_code(code, "usage code")
     bounded_int(litres_used, "litres_used", minimum=1, maximum=10_000_000)
     recorded = parse_date(recorded_on, "recorded_on")
-    plan = _plan_record(conn, plan_code)
-    if plan["status"] != "approved":
-        raise StateError(
-            f"water plan {plan['code']} is {plan['status']};" " usage needs an approved plan",
-            code="water_plan_not_approved",
-        )
-    performance = performance_record(conn, performance_id)
-    if int(performance["production_id"]) != int(plan["production_id"]):
-        raise ValidationError(
-            f"performance #{performance_id} belongs to"
-            f" {performance['production_code']}, not {plan['production_code']}",
-            code="performance_plan_mismatch",
-        )
-    if performance["status"] == "cancelled":
-        raise StateError(
-            f"performance #{performance_id} is cancelled",
-            code="performance_not_live",
-        )
-    tank = _tank_record(conn, tank_code)
-    rig_tanks = {int(rig["tank_id"]) for rig in list_rigs(conn, plan_code=str(plan["code"]))}
-    if int(tank["id"]) not in rig_tanks:
-        raise ValidationError(
-            f"tank {tank['code']} is not used by plan {plan['code']}",
-            code="usage_tank_not_in_plan",
-        )
-    level = int(tank["level_litres"])
-    if litres_used > level:
-        raise StateError(
-            f"usage of {litres_used} litres exceeds tank {tank['code']}" f" level {level} litres",
-            code="water_tank_underflow",
-        )
-    refill_cost = litres_used * int(plan["refill_cost_cents_per_litre"])
     with mutate(conn):
+        plan = _plan_record(conn, plan_code)
+        if plan["status"] != "approved":
+            raise StateError(
+                f"water plan {plan['code']} is {plan['status']};" " usage needs an approved plan",
+                code="water_plan_not_approved",
+            )
+        performance = performance_record(conn, performance_id)
+        if int(performance["production_id"]) != int(plan["production_id"]):
+            raise ValidationError(
+                f"performance #{performance_id} belongs to"
+                f" {performance['production_code']}, not {plan['production_code']}",
+                code="performance_plan_mismatch",
+            )
+        if performance["status"] == "cancelled":
+            raise StateError(
+                f"performance #{performance_id} is cancelled",
+                code="performance_not_live",
+            )
+        tank = _tank_record(conn, tank_code)
+        rig_tanks = {int(rig["tank_id"]) for rig in list_rigs(conn, plan_code=str(plan["code"]))}
+        if int(tank["id"]) not in rig_tanks:
+            raise ValidationError(
+                f"tank {tank['code']} is not used by plan {plan['code']}",
+                code="usage_tank_not_in_plan",
+            )
+        level = int(tank["level_litres"])
+        if litres_used > level:
+            raise StateError(
+                f"usage of {litres_used} litres exceeds tank {tank['code']}"
+                f" level {level} litres",
+                code="water_tank_underflow",
+            )
+        refill_cost = litres_used * int(plan["refill_cost_cents_per_litre"])
         unique_code(conn, "water_usage", usage_code, "water usage", _EXISTS_CODES)
         clash = conn.execute(
             "SELECT code FROM water_usage WHERE plan_id = ?"
@@ -2485,13 +2490,13 @@ def add_incident(
         raise ValidationError(
             "an incident needs a plan, an asset, or both", code="incident_unattached"
         )
-    plan = _plan_record(conn, plan_code) if plan_code is not None else None
-    asset = (
-        _asset_record(conn, str(asset_kind), str(asset_code))
-        if asset_kind is not None and asset_code is not None
-        else None
-    )
     with mutate(conn):
+        plan = _plan_record(conn, plan_code) if plan_code is not None else None
+        asset = (
+            _asset_record(conn, str(asset_kind), str(asset_code))
+            if asset_kind is not None and asset_code is not None
+            else None
+        )
         unique_code(conn, "water_incidents", incident_code, "water incident", _EXISTS_CODES)
         _insert_incident(
             conn,
@@ -2573,17 +2578,17 @@ def list_incidents(
 def review_incident(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Move an open incident under review."""
     actor = require_actor(actor)
-    incident = _incident_record(conn, code)
-    if incident["status"] == "under_review":
-        raise StateError(
-            f"water incident {incident['code']} is already under review", code="no_change"
-        )
-    if incident["status"] == "resolved":
-        raise StateError(
-            f"water incident {incident['code']} is resolved",
-            code="water_incident_resolved",
-        )
     with mutate(conn):
+        incident = _incident_record(conn, code)
+        if incident["status"] == "under_review":
+            raise StateError(
+                f"water incident {incident['code']} is already under review", code="no_change"
+            )
+        if incident["status"] == "resolved":
+            raise StateError(
+                f"water incident {incident['code']} is resolved",
+                code="water_incident_resolved",
+            )
         conn.execute(
             "UPDATE water_incidents SET status = 'under_review' WHERE id = ?",
             (incident["id"],),
@@ -2610,15 +2615,18 @@ def resolve_incident(
     """Resolve an incident; the resolver is not the reporter."""
     actor = require_actor(actor)
     resolver = clean_text(resolved_by, "resolved_by") if resolved_by is not None else actor
-    incident = _incident_record(conn, code)
-    if incident["status"] == "resolved":
-        raise StateError(f"water incident {incident['code']} is already resolved", code="no_change")
-    if resolver.casefold() == str(incident["reported_by"]).casefold():
-        raise StateError(
-            f"resolver {resolver} reported {incident['code']};" " resolution needs a second person",
-            code="resolver_is_reporter",
-        )
     with mutate(conn):
+        incident = _incident_record(conn, code)
+        if incident["status"] == "resolved":
+            raise StateError(
+                f"water incident {incident['code']} is already resolved", code="no_change"
+            )
+        if resolver.casefold() == str(incident["reported_by"]).casefold():
+            raise StateError(
+                f"resolver {resolver} reported {incident['code']};"
+                " resolution needs a second person",
+                code="resolver_is_reporter",
+            )
         conn.execute(
             "UPDATE water_incidents SET status = 'resolved', resolution = ?,"
             " resolved_by = ? WHERE id = ?",
@@ -2753,19 +2761,20 @@ def start_maintenance(conn: sqlite3.Connection, actor: str, code: str) -> dict[s
     asset's status.
     """
     actor = require_actor(actor)
-    job = _maintenance_record(conn, code)
-    if job["status"] != "scheduled":
-        raise StateError(
-            f"water maintenance {job['code']} is {job['status']};" " only scheduled work can start",
-            code="water_maintenance_not_scheduled",
-        )
-    asset_kind, asset_id, asset_status = _job_asset(job)
-    if asset_status == "retired":
-        raise StateError(
-            f"water {asset_kind} {job['asset_code']} is retired",
-            code=f"water_{asset_kind}_retired",
-        )
     with mutate(conn):
+        job = _maintenance_record(conn, code)
+        if job["status"] != "scheduled":
+            raise StateError(
+                f"water maintenance {job['code']} is {job['status']};"
+                " only scheduled work can start",
+                code="water_maintenance_not_scheduled",
+            )
+        asset_kind, asset_id, asset_status = _job_asset(job)
+        if asset_status == "retired":
+            raise StateError(
+                f"water {asset_kind} {job['asset_code']} is retired",
+                code=f"water_{asset_kind}_retired",
+            )
         conn.execute(
             "UPDATE water_maintenance SET status = 'in_progress' WHERE id = ?",
             (job["id"],),
@@ -2812,22 +2821,22 @@ def complete_maintenance(
     completed = parse_date(completed_on, "completed_on")
     if cost_cents is not None:
         bounded_cents(cost_cents, "cost_cents", maximum=MAX_VALUE_CENTS)
-    job = _maintenance_record(conn, code)
-    if job["status"] != "in_progress":
-        raise StateError(
-            f"water maintenance {job['code']} is {job['status']};"
-            " only in-progress work can complete",
-            code="water_maintenance_not_in_progress",
-        )
-    if completed < parse_date(str(job["scheduled_on"])):
-        raise ValidationError(
-            f"completed_on {completed.isoformat()} is before scheduled_on"
-            f" {job['scheduled_on']}",
-            code="maintenance_completed_early",
-        )
-    asset_kind, asset_id, _status = _job_asset(job)
-    final_cost = int(job["cost_cents"]) if cost_cents is None else cost_cents
     with mutate(conn):
+        job = _maintenance_record(conn, code)
+        if job["status"] != "in_progress":
+            raise StateError(
+                f"water maintenance {job['code']} is {job['status']};"
+                " only in-progress work can complete",
+                code="water_maintenance_not_in_progress",
+            )
+        if completed < parse_date(str(job["scheduled_on"])):
+            raise ValidationError(
+                f"completed_on {completed.isoformat()} is before scheduled_on"
+                f" {job['scheduled_on']}",
+                code="maintenance_completed_early",
+            )
+        asset_kind, asset_id, _status = _job_asset(job)
+        final_cost = int(job["cost_cents"]) if cost_cents is None else cost_cents
         conn.execute(
             "UPDATE water_maintenance SET status = 'done', completed_on = ?,"
             " cost_cents = ? WHERE id = ?",
@@ -2868,14 +2877,14 @@ def cancel_maintenance(conn: sqlite3.Connection, actor: str, code: str) -> dict[
     asset is down because work is running, not as a punishment.
     """
     actor = require_actor(actor)
-    job = _maintenance_record(conn, code)
-    if job["status"] not in ("scheduled", "in_progress"):
-        raise StateError(
-            f"water maintenance {job['code']} is {job['status']}" " and cannot be cancelled",
-            code="water_maintenance_not_cancellable",
-        )
-    asset_kind, asset_id, _status = _job_asset(job)
     with mutate(conn):
+        job = _maintenance_record(conn, code)
+        if job["status"] not in ("scheduled", "in_progress"):
+            raise StateError(
+                f"water maintenance {job['code']} is {job['status']}" " and cannot be cancelled",
+                code="water_maintenance_not_cancellable",
+            )
+        asset_kind, asset_id, _status = _job_asset(job)
         conn.execute("UPDATE water_maintenance SET status = 'cancelled' WHERE id = ?", (job["id"],))
         released = release_asset_if_idle(
             conn,
@@ -2935,17 +2944,17 @@ def add_hire(
         raise ValidationError("ends_on must not be before starts_on", code="hire_window")
     bounded_cents(fee_cents, "fee_cents", maximum=MAX_VALUE_CENTS)
     bounded_cents(deposit_cents, "deposit_cents", maximum=MAX_VALUE_CENTS)
-    asset = _asset_record(conn, asset_kind, asset_code)
-    if asset["status"] != "active":
-        raise StateError(
-            f"water {asset_kind} {asset['code']} is {asset['status']};"
-            " hires need an active asset",
-            code=f"water_{asset_kind}_not_active",
-        )
-    column = asset_column(_ASSET_COLUMNS, asset_kind)
-    columns: dict[str, int | None] = {"tank_id": None, "pump_id": None, "rig_id": None}
-    columns[column] = int(asset["id"])
     with mutate(conn):
+        asset = _asset_record(conn, asset_kind, asset_code)
+        if asset["status"] != "active":
+            raise StateError(
+                f"water {asset_kind} {asset['code']} is {asset['status']};"
+                " hires need an active asset",
+                code=f"water_{asset_kind}_not_active",
+            )
+        column = asset_column(_ASSET_COLUMNS, asset_kind)
+        columns: dict[str, int | None] = {"tank_id": None, "pump_id": None, "rig_id": None}
+        columns[column] = int(asset["id"])
         unique_code(conn, "water_hires", hire_code, "water hire", _EXISTS_CODES)
         clash = conn.execute(
             "SELECT code, starts_on, ends_on FROM water_hires"
@@ -3029,19 +3038,19 @@ def list_hires(
 def hire_out(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Send a booked asset out; it must still be active to leave."""
     actor = require_actor(actor)
-    hire = _hire_record(conn, code)
-    if hire["status"] != "booked":
-        raise StateError(
-            f"water hire {hire['code']} is {hire['status']};" " only a booked hire can go out",
-            code="water_hire_not_booked",
-        )
-    asset_kind, _asset_id, asset_status = _job_asset(hire)
-    if asset_status != "active":
-        raise StateError(
-            f"water {asset_kind} {hire['asset_code']} is {asset_status};" " it cannot go out",
-            code=f"water_{asset_kind}_not_active",
-        )
     with mutate(conn):
+        hire = _hire_record(conn, code)
+        if hire["status"] != "booked":
+            raise StateError(
+                f"water hire {hire['code']} is {hire['status']};" " only a booked hire can go out",
+                code="water_hire_not_booked",
+            )
+        asset_kind, _asset_id, asset_status = _job_asset(hire)
+        if asset_status != "active":
+            raise StateError(
+                f"water {asset_kind} {hire['asset_code']} is {asset_status};" " it cannot go out",
+                code=f"water_{asset_kind}_not_active",
+            )
         conn.execute("UPDATE water_hires SET status = 'out' WHERE id = ?", (hire["id"],))
         audit.record(
             conn,
@@ -3121,13 +3130,13 @@ def hire_return(
 def hire_cancel(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Cancel a booked hire; an asset already out must come back."""
     actor = require_actor(actor)
-    hire = _hire_record(conn, code)
-    if hire["status"] != "booked":
-        raise StateError(
-            f"water hire {hire['code']} is {hire['status']};" " only a booked hire can cancel",
-            code="water_hire_not_booked",
-        )
     with mutate(conn):
+        hire = _hire_record(conn, code)
+        if hire["status"] != "booked":
+            raise StateError(
+                f"water hire {hire['code']} is {hire['status']};" " only a booked hire can cancel",
+                code="water_hire_not_booked",
+            )
         conn.execute("UPDATE water_hires SET status = 'cancelled' WHERE id = ?", (hire["id"],))
         audit.record(
             conn,

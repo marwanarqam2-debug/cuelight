@@ -205,8 +205,8 @@ def set_design_status(
 ) -> dict[str, Any]:
     """Retire or reactivate a design; live vouchers keep working."""
     _choice(status, DESIGN_STATUSES, "status")
-    design = get_design(conn, code)
     with mutate(conn):
+        design = get_design(conn, code)
         conn.execute(
             "UPDATE voucher_designs SET status = ? WHERE id = ?",
             (status, int(design["id"])),
@@ -295,41 +295,41 @@ def issue(
 ) -> dict[str, Any]:
     """Issue a voucher: face value, what was paid, expiry from validity."""
     _choice(channel, CHANNELS, "channel")
-    design = get_design(conn, design_code)
-    if design["status"] != "active":
-        raise StateError(f"voucher design {design['code']} is retired", code="design_retired")
-    face = int(design["face_value_cents"])
-    if face:
-        if amount_cents is not None and amount_cents != face:
-            raise ValidationError(
-                f"design {design['code']} is fixed at {face} cents", code="fixed_value"
-            )
-        value = face
-    else:
-        if amount_cents is None:
-            raise ValidationError(
-                f"design {design['code']} is open-amount: give an amount",
-                code="amount_required",
-            )
-        value = bounded_int(amount_cents, "amount", minimum=1, maximum=MAX_VALUE_CENTS)
-        if value < int(design["min_value_cents"]) or value > int(design["max_value_cents"]):
-            raise ValidationError(
-                f"amount must be between {design['min_value_cents']} and"
-                f" {design['max_value_cents']} cents for design {design['code']}",
-                code="amount_out_of_band",
-            )
-    if paid_cents is None:
-        paid = 0 if channel == "comp" else value
-    else:
-        paid = bounded_int(paid_cents, "paid", minimum=0, maximum=MAX_VALUE_CENTS)
-    if paid > value:
-        raise ValidationError("paid more than the face value", code="overpaid")
-    if channel == "comp" and paid:
-        raise ValidationError("a comp voucher takes no payment", code="comp_paid")
-    issued = parse_date(issued_on, "issued_on")
-    expires = issued + timedelta(days=int(design["validity_days"]))
-    supplied = clean_code(code, "voucher code") if code else None
     with mutate(conn):
+        design = get_design(conn, design_code)
+        if design["status"] != "active":
+            raise StateError(f"voucher design {design['code']} is retired", code="design_retired")
+        face = int(design["face_value_cents"])
+        if face:
+            if amount_cents is not None and amount_cents != face:
+                raise ValidationError(
+                    f"design {design['code']} is fixed at {face} cents", code="fixed_value"
+                )
+            value = face
+        else:
+            if amount_cents is None:
+                raise ValidationError(
+                    f"design {design['code']} is open-amount: give an amount",
+                    code="amount_required",
+                )
+            value = bounded_int(amount_cents, "amount", minimum=1, maximum=MAX_VALUE_CENTS)
+            if value < int(design["min_value_cents"]) or value > int(design["max_value_cents"]):
+                raise ValidationError(
+                    f"amount must be between {design['min_value_cents']} and"
+                    f" {design['max_value_cents']} cents for design {design['code']}",
+                    code="amount_out_of_band",
+                )
+        if paid_cents is None:
+            paid = 0 if channel == "comp" else value
+        else:
+            paid = bounded_int(paid_cents, "paid", minimum=0, maximum=MAX_VALUE_CENTS)
+        if paid > value:
+            raise ValidationError("paid more than the face value", code="overpaid")
+        if channel == "comp" and paid:
+            raise ValidationError("a comp voucher takes no payment", code="comp_paid")
+        issued = parse_date(issued_on, "issued_on")
+        expires = issued + timedelta(days=int(design["validity_days"]))
+        supplied = clean_code(code, "voucher code") if code else None
         if supplied is not None:
             clash = conn.execute("SELECT id FROM vouchers WHERE code = ?", (supplied,)).fetchone()
             if clash is not None:
@@ -447,26 +447,26 @@ def redeem(
     """Spend some (or all) of a voucher's balance."""
     _choice(purpose, PURPOSES, "purpose")
     amount = bounded_int(amount_cents, "amount", minimum=1, maximum=MAX_VALUE_CENTS)
-    voucher = get_voucher(conn, code)
-    _require_live(voucher, redeemed_on, "redeem")
-    balance = int(voucher["balance_cents"])
-    if amount > balance:
-        raise StateError(
-            f"voucher {voucher['code']} holds {balance} cents, cannot redeem {amount}",
-            code="insufficient_balance",
-        )
-    if amount < balance and not voucher["design_allow_partial"]:
-        raise StateError(
-            f"design {voucher['design_code']} does not allow partial redemption;"
-            f" redeem the full {balance} cents",
-            code="partial_not_allowed",
-        )
-    if order_id is not None:
-        boxoffice.get_order(conn, order_id)
-    if performance_id is not None:
-        boxoffice.get_performance(conn, performance_id)
-    remaining = balance - amount
     with mutate(conn):
+        voucher = get_voucher(conn, code)
+        _require_live(voucher, redeemed_on, "redeem")
+        balance = int(voucher["balance_cents"])
+        if amount > balance:
+            raise StateError(
+                f"voucher {voucher['code']} holds {balance} cents, cannot redeem {amount}",
+                code="insufficient_balance",
+            )
+        if amount < balance and not voucher["design_allow_partial"]:
+            raise StateError(
+                f"design {voucher['design_code']} does not allow partial redemption;"
+                f" redeem the full {balance} cents",
+                code="partial_not_allowed",
+            )
+        if order_id is not None:
+            boxoffice.get_order(conn, order_id)
+        if performance_id is not None:
+            boxoffice.get_performance(conn, performance_id)
+        remaining = balance - amount
         cursor = conn.execute(
             "INSERT INTO voucher_redemptions (voucher_id, redeemed_on,"
             " amount_cents, purpose, order_id, performance_id, note)"
@@ -533,28 +533,30 @@ def reverse_redemption(
     reason: str = "",
 ) -> dict[str, Any]:
     """Undo a redemption, restoring the exact balance it took."""
-    row = conn.execute(
-        "SELECT * FROM voucher_redemptions WHERE id = ?", (redemption_id,)
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(f"redemption #{redemption_id} not found", code="redemption_not_found")
-    if row["status"] != "completed":
-        raise StateError(
-            f"redemption #{redemption_id} is already reversed", code="already_reversed"
-        )
-    day = parse_date(reversed_on, "reversed_on")
-    if day.isoformat() < str(row["redeemed_on"]):
-        raise ValidationError("reversal is before the redemption", code="before_redemption")
-    voucher = _voucher_view(conn, int(row["voucher_id"]))
-    if voucher["status"] in ("void", "refunded"):
-        raise StateError(
-            f"voucher {voucher['code']} is {voucher['status']}; its redemptions"
-            " cannot be reversed",
-            code="voucher_closed",
-        )
-    balance = int(voucher["balance_cents"]) + int(row["amount_cents"])
-    status = "expired" if day.isoformat() > str(voucher["expires_on"]) else "active"
     with mutate(conn):
+        row = conn.execute(
+            "SELECT * FROM voucher_redemptions WHERE id = ?", (redemption_id,)
+        ).fetchone()
+        if row is None:
+            raise NotFoundError(
+                f"redemption #{redemption_id} not found", code="redemption_not_found"
+            )
+        if row["status"] != "completed":
+            raise StateError(
+                f"redemption #{redemption_id} is already reversed", code="already_reversed"
+            )
+        day = parse_date(reversed_on, "reversed_on")
+        if day.isoformat() < str(row["redeemed_on"]):
+            raise ValidationError("reversal is before the redemption", code="before_redemption")
+        voucher = _voucher_view(conn, int(row["voucher_id"]))
+        if voucher["status"] in ("void", "refunded"):
+            raise StateError(
+                f"voucher {voucher['code']} is {voucher['status']}; its redemptions"
+                " cannot be reversed",
+                code="voucher_closed",
+            )
+        balance = int(voucher["balance_cents"]) + int(row["amount_cents"])
+        status = "expired" if day.isoformat() > str(voucher["expires_on"]) else "active"
         conn.execute(
             "UPDATE voucher_redemptions SET status = 'reversed', reversed_on = ?,"
             " reverse_reason = ? WHERE id = ?",
@@ -602,17 +604,17 @@ def topup(
         raise ValidationError("paid more than the top-up amount", code="overpaid")
     if payment_method == "comp" and paid:
         raise ValidationError("a comp top-up takes no payment", code="comp_paid")
-    voucher = get_voucher(conn, code)
-    _require_live(voucher, topped_on, "top up")
-    design = get_design(conn, str(voucher["design_code"]))
-    if not design["open_amount"] and int(voucher["loaded_cents"]) + amount > int(
-        design["max_value_cents"] or MAX_VALUE_CENTS
-    ):
-        raise StateError("top-up would exceed the design maximum", code="over_design_max")
-    day = parse_date(topped_on, "topped_on")
-    extended = day + timedelta(days=int(design["validity_days"]))
-    new_expiry = max(str(voucher["expires_on"]), extended.isoformat())
     with mutate(conn):
+        voucher = get_voucher(conn, code)
+        _require_live(voucher, topped_on, "top up")
+        design = get_design(conn, str(voucher["design_code"]))
+        if not design["open_amount"] and int(voucher["loaded_cents"]) + amount > int(
+            design["max_value_cents"] or MAX_VALUE_CENTS
+        ):
+            raise StateError("top-up would exceed the design maximum", code="over_design_max")
+        day = parse_date(topped_on, "topped_on")
+        extended = day + timedelta(days=int(design["validity_days"]))
+        new_expiry = max(str(voucher["expires_on"]), extended.isoformat())
         conn.execute(
             "INSERT INTO voucher_topups (voucher_id, topped_on, amount_cents,"
             " paid_cents, payment_method, previous_expires_on, new_expires_on)"
@@ -658,18 +660,18 @@ def transfer(
     recipient_email: str = "",
 ) -> dict[str, Any]:
     """Hand a live voucher to a new recipient, if the design allows."""
-    voucher = get_voucher(conn, code)
-    if voucher["status"] != "active":
-        raise StateError(
-            f"voucher {voucher['code']} is {voucher['status']}, cannot transfer",
-            code="voucher_not_active",
-        )
-    if not voucher["design_transferable"]:
-        raise StateError(
-            f"design {voucher['design_code']} vouchers are not transferable",
-            code="not_transferable",
-        )
     with mutate(conn):
+        voucher = get_voucher(conn, code)
+        if voucher["status"] != "active":
+            raise StateError(
+                f"voucher {voucher['code']} is {voucher['status']}, cannot transfer",
+                code="voucher_not_active",
+            )
+        if not voucher["design_transferable"]:
+            raise StateError(
+                f"design {voucher['design_code']} vouchers are not transferable",
+                code="not_transferable",
+            )
         conn.execute(
             "UPDATE vouchers SET recipient_name = ?, recipient_email = ?,"
             " transfers = transfers + 1 WHERE id = ?",
@@ -694,19 +696,19 @@ def void(
     conn: sqlite3.Connection, actor: str, code: str, *, voided_on: str, reason: str = ""
 ) -> dict[str, Any]:
     """Void a voucher that has never been spent (mistakes, fraud)."""
-    voucher = get_voucher(conn, code)
-    if voucher["status"] != "active":
-        raise StateError(
-            f"voucher {voucher['code']} is {voucher['status']}, cannot void",
-            code="voucher_not_active",
-        )
-    if int(voucher["redemptions"]):
-        raise StateError(
-            f"voucher {voucher['code']} has redemptions; refund it instead",
-            code="voucher_spent",
-        )
-    day = parse_date(voided_on, "voided_on")
     with mutate(conn):
+        voucher = get_voucher(conn, code)
+        if voucher["status"] != "active":
+            raise StateError(
+                f"voucher {voucher['code']} is {voucher['status']}, cannot void",
+                code="voucher_not_active",
+            )
+        if int(voucher["redemptions"]):
+            raise StateError(
+                f"voucher {voucher['code']} has redemptions; refund it instead",
+                code="voucher_spent",
+            )
+        day = parse_date(voided_on, "voided_on")
         conn.execute(
             "UPDATE vouchers SET status = 'void', balance_cents = 0,"
             " closed_on = ?, close_reason = ? WHERE id = ?",
@@ -727,20 +729,20 @@ def refund(
     conn: sqlite3.Connection, actor: str, code: str, *, refunded_on: str, reason: str = ""
 ) -> dict[str, Any]:
     """Refund the unspent share of what was paid, pro rata to balance."""
-    voucher = get_voucher(conn, code)
-    if voucher["status"] != "active":
-        raise StateError(
-            f"voucher {voucher['code']} is {voucher['status']}, cannot refund",
-            code="voucher_not_active",
-        )
-    loaded = int(voucher["loaded_cents"])
-    balance = int(voucher["balance_cents"])
-    paid = int(voucher["paid_cents"])
-    # Pro rata, rounded half up: spend half the value, get half the
-    # money back; a comp voucher refunds nothing.
-    refund_cents = (paid * balance * 2 + loaded) // (2 * loaded) if loaded else 0
-    day = parse_date(refunded_on, "refunded_on")
     with mutate(conn):
+        voucher = get_voucher(conn, code)
+        if voucher["status"] != "active":
+            raise StateError(
+                f"voucher {voucher['code']} is {voucher['status']}, cannot refund",
+                code="voucher_not_active",
+            )
+        loaded = int(voucher["loaded_cents"])
+        balance = int(voucher["balance_cents"])
+        paid = int(voucher["paid_cents"])
+        # Pro rata, rounded half up: spend half the value, get half the
+        # money back; a comp voucher refunds nothing.
+        refund_cents = (paid * balance * 2 + loaded) // (2 * loaded) if loaded else 0
+        day = parse_date(refunded_on, "refunded_on")
         conn.execute(
             "UPDATE vouchers SET status = 'refunded', balance_cents = 0,"
             " refunded_cents = ?, closed_on = ?, close_reason = ? WHERE id = ?",
@@ -767,13 +769,13 @@ def refund(
 def expire_sweep(conn: sqlite3.Connection, actor: str, *, as_of: str) -> dict[str, Any]:
     """Close lapsed vouchers, recognising unspent balance as breakage."""
     day = parse_date(as_of, "as_of")
-    rows = conn.execute(
-        "SELECT id, code, balance_cents FROM vouchers"
-        " WHERE status = 'active' AND expires_on < ? ORDER BY expires_on, id",
-        (day.isoformat(),),
-    ).fetchall()
-    breakage = sum(int(row["balance_cents"]) for row in rows)
     with mutate(conn):
+        rows = conn.execute(
+            "SELECT id, code, balance_cents FROM vouchers"
+            " WHERE status = 'active' AND expires_on < ? ORDER BY expires_on, id",
+            (day.isoformat(),),
+        ).fetchall()
+        breakage = sum(int(row["balance_cents"]) for row in rows)
         for row in rows:
             conn.execute(
                 "UPDATE vouchers SET status = 'expired', closed_on = ? WHERE id = ?",

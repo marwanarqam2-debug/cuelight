@@ -146,11 +146,11 @@ def register_young(
     medical_notes: str = "",
 ) -> dict[str, Any]:
     """Register a person as a young performer with guardian details."""
-    person = people.get_person(conn, person_code)
-    born = parse_date(date_of_birth, "date_of_birth")
-    if born >= date.today():
-        raise ValidationError("date_of_birth must be in the past", code="bad_dates")
     with mutate(conn):
+        person = people.get_person(conn, person_code)
+        born = parse_date(date_of_birth, "date_of_birth")
+        if born >= date.today():
+            raise ValidationError("date_of_birth must be in the past", code="bad_dates")
         clash = conn.execute(
             "SELECT id FROM young_performers WHERE person_id = ?", (int(person["id"]),)
         ).fetchone()
@@ -243,24 +243,24 @@ def apply_licence(
     conditions: str = "",
 ) -> dict[str, Any]:
     """Apply for a licence; the window may not pass the 18th birthday."""
-    young = get_young(conn, person_code)
-    production = productions.get_production(conn, production_code)
-    start = parse_date(valid_from, "valid_from")
-    end = parse_date(valid_to, "valid_to")
-    if end < start:
-        raise ValidationError("valid_to is before valid_from", code="bad_range")
-    bounded_int(max_performances, "max_performances", minimum=1, maximum=10_000)
-    bounded_int(max_hours_per_week, "max_hours_per_week", minimum=1, maximum=60)
-    born = parse_date(str(young["date_of_birth"]), "date_of_birth")
-    if age_on(born, start) >= 18:
-        raise ValidationError("performer is already 18 at the licence start", code="not_young")
-    if end >= eighteenth_birthday(born):
-        raise ValidationError(
-            "licence may not run past the eighteenth birthday"
-            f" ({eighteenth_birthday(born).isoformat()})",
-            code="licence_past_18",
-        )
     with mutate(conn):
+        young = get_young(conn, person_code)
+        production = productions.get_production(conn, production_code)
+        start = parse_date(valid_from, "valid_from")
+        end = parse_date(valid_to, "valid_to")
+        if end < start:
+            raise ValidationError("valid_to is before valid_from", code="bad_range")
+        bounded_int(max_performances, "max_performances", minimum=1, maximum=10_000)
+        bounded_int(max_hours_per_week, "max_hours_per_week", minimum=1, maximum=60)
+        born = parse_date(str(young["date_of_birth"]), "date_of_birth")
+        if age_on(born, start) >= 18:
+            raise ValidationError("performer is already 18 at the licence start", code="not_young")
+        if end >= eighteenth_birthday(born):
+            raise ValidationError(
+                "licence may not run past the eighteenth birthday"
+                f" ({eighteenth_birthday(born).isoformat()})",
+                code="licence_past_18",
+            )
         overlap = conn.execute(
             "SELECT id FROM performance_licences WHERE young_id = ?"
             " AND production_id = ? AND status IN ('applied', 'granted')"
@@ -311,16 +311,18 @@ def set_licence_status(
 ) -> dict[str, Any]:
     """Grant, refuse, revoke or expire a licence; granting needs a ref."""
     _choice(status, LICENCE_STATUSES, "status")
-    licence = _licence_view(conn, licence_id)
-    current = str(licence["status"])
-    if status not in LICENCE_TRANSITIONS[current]:
-        raise StateError(f"licence cannot go from {current} to {status}", code="bad_transition")
-    ref = clean_text(licence_ref, "licence_ref", allow_empty=True) or str(licence["licence_ref"])
-    if status == "granted" and not ref:
-        raise ValidationError(
-            "granting needs the authority's licence reference", code="ref_required"
-        )
     with mutate(conn):
+        licence = _licence_view(conn, licence_id)
+        current = str(licence["status"])
+        if status not in LICENCE_TRANSITIONS[current]:
+            raise StateError(f"licence cannot go from {current} to {status}", code="bad_transition")
+        ref = clean_text(licence_ref, "licence_ref", allow_empty=True) or str(
+            licence["licence_ref"]
+        )
+        if status == "granted" and not ref:
+            raise ValidationError(
+                "granting needs the authority's licence reference", code="ref_required"
+            )
         conn.execute(
             "UPDATE performance_licences SET status = ?, licence_ref = ? WHERE id = ?",
             (status, ref, licence_id),
@@ -413,13 +415,13 @@ def register_chaperone(
     max_children: int = 12,
 ) -> dict[str, Any]:
     """Register a licensed chaperone with a supervision ratio cap."""
-    person = people.get_person(conn, person_code)
-    start = parse_date(valid_from, "valid_from")
-    end = parse_date(valid_to, "valid_to")
-    if end < start:
-        raise ValidationError("valid_to is before valid_from", code="bad_range")
-    bounded_int(max_children, "max_children", minimum=1, maximum=100)
     with mutate(conn):
+        person = people.get_person(conn, person_code)
+        start = parse_date(valid_from, "valid_from")
+        end = parse_date(valid_to, "valid_to")
+        if end < start:
+            raise ValidationError("valid_to is before valid_from", code="bad_range")
+        bounded_int(max_children, "max_children", minimum=1, maximum=100)
         clash = conn.execute(
             "SELECT id FROM chaperones WHERE person_id = ?", (int(person["id"]),)
         ).fetchone()
@@ -453,8 +455,8 @@ def set_chaperone_status(
 ) -> dict[str, Any]:
     """Suspend, retire or reactivate a chaperone."""
     _choice(status, CHAPERONE_STATUSES, "status")
-    chaperone = get_chaperone(conn, person_code)
     with mutate(conn):
+        chaperone = get_chaperone(conn, person_code)
         conn.execute(
             "UPDATE chaperones SET status = ? WHERE id = ?", (status, int(chaperone["id"]))
         )
@@ -534,59 +536,63 @@ def schedule_call(
     window, status and simultaneous-children ratio.
     """
     _choice(kind, CALL_KINDS, "kind")
-    licence = _licence_view(conn, licence_id)
-    chaperone = get_chaperone(conn, chaperone_code)
-    start = parse_datetime(starts_at, "starts_at")
-    end = parse_datetime(ends_at, "ends_at")
-    if end <= start:
-        raise ValidationError("ends_at must be after starts_at", code="bad_range")
-    if start.date() != end.date():
-        raise ValidationError("a young call may not cross midnight", code="bad_range")
-    if licence["status"] != "granted":
-        raise StateError(f"licence is {licence['status']}, not granted", code="licence_not_granted")
-    day = start.date()
-    if not (str(licence["valid_from"]) <= day.isoformat() <= str(licence["valid_to"])):
-        raise StateError("call date is outside the licence window", code="outside_licence")
-    if performance_id is not None:
-        perf = conn.execute(
-            "SELECT production_id, status FROM performances WHERE id = ?", (performance_id,)
-        ).fetchone()
-        if perf is None:
-            raise NotFoundError(
-                f"performance #{performance_id} not found", code="performance_not_found"
-            )
-        if int(perf["production_id"]) != int(licence["production_id"]):
-            raise ValidationError(
-                "performance belongs to a different production", code="wrong_production"
-            )
-        if perf["status"] == "cancelled":
-            raise StateError("performance is cancelled", code="performance_cancelled")
-    born = parse_date(str(licence["date_of_birth"]), "date_of_birth")
-    age = age_on(born, day)
-    latest, longest = _band(age)
-    minutes = int((end - start).total_seconds() // 60)
-    if start.time() < EARLIEST_START:
-        raise ValidationError("calls may not start before 07:00", code="too_early")
-    if end.time() > latest:
-        raise ValidationError(
-            f"age {age} must finish by {latest.strftime('%H:%M')}", code="too_late"
-        )
-    if minutes > longest:
-        raise ValidationError(
-            f"age {age} calls are capped at {longest // 60} hours", code="call_too_long"
-        )
-    if day.weekday() < 5 and start.time() < time(15, 30) and not school_absence_approved:
-        raise ValidationError(
-            "a weekday school-hours call needs school-absence approval",
-            code="school_approval_required",
-        )
-    if chaperone["status"] != "active":
-        raise StateError(f"chaperone is {chaperone['status']}", code="chaperone_inactive")
-    if not (str(chaperone["valid_from"]) <= day.isoformat() <= str(chaperone["valid_to"])):
-        raise StateError("chaperone licence does not cover the call date", code="chaperone_expired")
-    start_text = start.strftime("%Y-%m-%dT%H:%M")
-    end_text = end.strftime("%Y-%m-%dT%H:%M")
     with mutate(conn):
+        licence = _licence_view(conn, licence_id)
+        chaperone = get_chaperone(conn, chaperone_code)
+        start = parse_datetime(starts_at, "starts_at")
+        end = parse_datetime(ends_at, "ends_at")
+        if end <= start:
+            raise ValidationError("ends_at must be after starts_at", code="bad_range")
+        if start.date() != end.date():
+            raise ValidationError("a young call may not cross midnight", code="bad_range")
+        if licence["status"] != "granted":
+            raise StateError(
+                f"licence is {licence['status']}, not granted", code="licence_not_granted"
+            )
+        day = start.date()
+        if not (str(licence["valid_from"]) <= day.isoformat() <= str(licence["valid_to"])):
+            raise StateError("call date is outside the licence window", code="outside_licence")
+        if performance_id is not None:
+            perf = conn.execute(
+                "SELECT production_id, status FROM performances WHERE id = ?", (performance_id,)
+            ).fetchone()
+            if perf is None:
+                raise NotFoundError(
+                    f"performance #{performance_id} not found", code="performance_not_found"
+                )
+            if int(perf["production_id"]) != int(licence["production_id"]):
+                raise ValidationError(
+                    "performance belongs to a different production", code="wrong_production"
+                )
+            if perf["status"] == "cancelled":
+                raise StateError("performance is cancelled", code="performance_cancelled")
+        born = parse_date(str(licence["date_of_birth"]), "date_of_birth")
+        age = age_on(born, day)
+        latest, longest = _band(age)
+        minutes = int((end - start).total_seconds() // 60)
+        if start.time() < EARLIEST_START:
+            raise ValidationError("calls may not start before 07:00", code="too_early")
+        if end.time() > latest:
+            raise ValidationError(
+                f"age {age} must finish by {latest.strftime('%H:%M')}", code="too_late"
+            )
+        if minutes > longest:
+            raise ValidationError(
+                f"age {age} calls are capped at {longest // 60} hours", code="call_too_long"
+            )
+        if day.weekday() < 5 and start.time() < time(15, 30) and not school_absence_approved:
+            raise ValidationError(
+                "a weekday school-hours call needs school-absence approval",
+                code="school_approval_required",
+            )
+        if chaperone["status"] != "active":
+            raise StateError(f"chaperone is {chaperone['status']}", code="chaperone_inactive")
+        if not (str(chaperone["valid_from"]) <= day.isoformat() <= str(chaperone["valid_to"])):
+            raise StateError(
+                "chaperone licence does not cover the call date", code="chaperone_expired"
+            )
+        start_text = start.strftime("%Y-%m-%dT%H:%M")
+        end_text = end.strftime("%Y-%m-%dT%H:%M")
         if kind == "performance" and int(licence["performances_remaining"]) <= 0:
             raise StateError("licence performance cap reached", code="performance_cap")
         monday, sunday = _week_bounds(day)
@@ -670,11 +676,11 @@ def set_call_status(
 ) -> dict[str, Any]:
     """Complete, no-show or cancel a scheduled call."""
     _choice(status, CALL_STATUSES, "status")
-    call = _call_view(conn, call_id)
-    current = str(call["status"])
-    if status not in CALL_TRANSITIONS[current]:
-        raise StateError(f"call cannot go from {current} to {status}", code="bad_transition")
     with mutate(conn):
+        call = _call_view(conn, call_id)
+        current = str(call["status"])
+        if status not in CALL_TRANSITIONS[current]:
+            raise StateError(f"call cannot go from {current} to {status}", code="bad_transition")
         conn.execute("UPDATE young_calls SET status = ? WHERE id = ?", (status, call_id))
         audit.record(
             conn,
