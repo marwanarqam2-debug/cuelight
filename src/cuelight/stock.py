@@ -200,19 +200,19 @@ def set_item_status(conn: sqlite3.Connection, actor: str, code: str, status: str
     reached through their own operations so the records stay honest.
     """
     _choice(status, ITEM_STATUSES, "status")
-    item = get_item(conn, code)
-    allowed: dict[str, tuple[str, ...]] = {
-        "available": ("retired", "lost"),
-        "retired": ("available",),
-        "lost": ("available", "retired"),
-    }
-    if status not in allowed.get(str(item["status"]), ()):
-        raise StateError(
-            f"item {item['code']} is {item['status']}; it cannot be set to {status}"
-            " directly (use assign/checkout/care operations)",
-            code="bad_transition",
-        )
     with mutate(conn):
+        item = get_item(conn, code)
+        allowed: dict[str, tuple[str, ...]] = {
+            "available": ("retired", "lost"),
+            "retired": ("available",),
+            "lost": ("available", "retired"),
+        }
+        if status not in allowed.get(str(item["status"]), ()):
+            raise StateError(
+                f"item {item['code']} is {item['status']}; it cannot be set to {status}"
+                " directly (use assign/checkout/care operations)",
+                code="bad_transition",
+            )
         conn.execute("UPDATE stock_items SET status = ? WHERE id = ?", (status, item["id"]))
         audit.record(
             conn,
@@ -312,34 +312,34 @@ def assign_item(
     result was too small/large, the assignment is refused until an
     alteration or a better fit is recorded.
     """
-    item = get_item(conn, code)
-    if item["status"] != "available":
-        raise StateError(
-            f"item {item['code']} is {item['status']}, not available", code="item_unavailable"
-        )
-    production = productions.get_production(conn, production_code)
-    if production["status"] in productions.FROZEN:
-        raise StateError(
-            f"production {production['code']} is {production['status']}",
-            code="production_frozen",
-        )
-    role_id: int | None = None
-    if role_code is not None:
-        role = productions.get_role(conn, production_code, role_code)
-        if role["status"] == "cut":
-            raise StateError(f"role {role['code']} has been cut", code="role_cut")
-        role_id = int(role["id"])
-    person_id: int | None = None
-    if person_code is not None:
-        person = people.get_person(conn, person_code)
-        if person["status"] != "active":
-            raise StateError(f"person {person['code']} is inactive", code="person_inactive")
-        person_id = int(person["id"])
-    assigned = parse_date(assigned_on, "assigned_on")
-    due = parse_date(due_back_on, "due_back_on") if due_back_on else None
-    if due is not None and due < assigned:
-        raise ValidationError("due_back_on is before assigned_on", code="bad_date_range")
     with mutate(conn):
+        item = get_item(conn, code)
+        if item["status"] != "available":
+            raise StateError(
+                f"item {item['code']} is {item['status']}, not available", code="item_unavailable"
+            )
+        production = productions.get_production(conn, production_code)
+        if production["status"] in productions.FROZEN:
+            raise StateError(
+                f"production {production['code']} is {production['status']}",
+                code="production_frozen",
+            )
+        role_id: int | None = None
+        if role_code is not None:
+            role = productions.get_role(conn, production_code, role_code)
+            if role["status"] == "cut":
+                raise StateError(f"role {role['code']} has been cut", code="role_cut")
+            role_id = int(role["id"])
+        person_id: int | None = None
+        if person_code is not None:
+            person = people.get_person(conn, person_code)
+            if person["status"] != "active":
+                raise StateError(f"person {person['code']} is inactive", code="person_inactive")
+            person_id = int(person["id"])
+        assigned = parse_date(assigned_on, "assigned_on")
+        due = parse_date(due_back_on, "due_back_on") if due_back_on else None
+        if due is not None and due < assigned:
+            raise ValidationError("due_back_on is before assigned_on", code="bad_date_range")
         if person_id is not None and item["kind"] == "costume":
             fitting = conn.execute(
                 "SELECT fit_result FROM fittings WHERE item_id = ? AND person_id = ?"
@@ -412,17 +412,17 @@ def return_item(
     items to maintenance with a repair ticket."""
     if condition is not None:
         _choice(condition, CONDITIONS, "condition")
-    item = get_item(conn, code)
-    if item["status"] == "checked_out":
-        raise StateError(
-            f"item {item['code']} is checked out; check it in first", code="item_checked_out"
-        )
-    if item["assignment"] is None:
-        raise StateError(f"item {item['code']} has no active assignment", code="not_assigned")
-    returned = parse_date(returned_on, "returned_on")
-    assignment_id = int(item["assignment"]["id"])
-    final_condition = condition or str(item["condition"])
     with mutate(conn):
+        item = get_item(conn, code)
+        if item["status"] == "checked_out":
+            raise StateError(
+                f"item {item['code']} is checked out; check it in first", code="item_checked_out"
+            )
+        if item["assignment"] is None:
+            raise StateError(f"item {item['code']} has no active assignment", code="not_assigned")
+        returned = parse_date(returned_on, "returned_on")
+        assignment_id = int(item["assignment"]["id"])
+        final_condition = condition or str(item["condition"])
         conn.execute(
             "UPDATE stock_assignments SET status = 'returned', returned_on = ? WHERE id = ?",
             (returned.isoformat(), assignment_id),
@@ -541,26 +541,26 @@ def schedule_fitting(
     production_code: str | None = None,
 ) -> dict[str, Any]:
     """Book a one-hour fitting; item and person cannot double-book."""
-    item = get_item(conn, code)
-    if item["kind"] != "costume":
-        raise ValidationError(
-            f"item {item['code']} is a prop; fittings are for costumes", code="not_a_costume"
-        )
-    if item["status"] not in ("available", "assigned", "fitting"):
-        raise StateError(
-            f"item {item['code']} is {item['status']} and cannot be fitted",
-            code="item_unavailable",
-        )
-    person = people.get_person(conn, person_code)
-    if person["status"] != "active":
-        raise StateError(f"person {person['code']} is inactive", code="person_inactive")
-    production_id: int | None = None
-    if production_code is not None:
-        production_id = int(productions.get_production(conn, production_code)["id"])
-    start = parse_datetime(scheduled_at, "scheduled_at")
-
-    end = start + timedelta(minutes=60)
     with mutate(conn):
+        item = get_item(conn, code)
+        if item["kind"] != "costume":
+            raise ValidationError(
+                f"item {item['code']} is a prop; fittings are for costumes", code="not_a_costume"
+            )
+        if item["status"] not in ("available", "assigned", "fitting"):
+            raise StateError(
+                f"item {item['code']} is {item['status']} and cannot be fitted",
+                code="item_unavailable",
+            )
+        person = people.get_person(conn, person_code)
+        if person["status"] != "active":
+            raise StateError(f"person {person['code']} is inactive", code="person_inactive")
+        production_id: int | None = None
+        if production_code is not None:
+            production_id = int(productions.get_production(conn, production_code)["id"])
+        start = parse_datetime(scheduled_at, "scheduled_at")
+
+        end = start + timedelta(minutes=60)
         clash = conn.execute(
             "SELECT f.id, i.code AS item_code, p.code AS person_code FROM fittings f"
             " JOIN stock_items i ON i.id = f.item_id"
@@ -642,28 +642,28 @@ def complete_fitting(
     if fit_result is not None:
         _choice(fit_result, FIT_RESULTS, "fit_result")
     bounded_int(alteration_cost_cents, "alteration_cost", minimum=0, maximum=100_000_000)
-    fitting = _fitting_view(conn, fitting_id)
-    if fitting["status"] != "scheduled":
-        raise StateError(f"fitting #{fitting_id} is {fitting['status']}", code="fitting_final")
-    item = get_item(conn, str(fitting["item_code"]))
-    assessment = assess_fit(
-        item,
-        chest_cm=_measure(chest_cm, "chest_cm"),
-        waist_cm=_measure(waist_cm, "waist_cm"),
-        hip_cm=_measure(hip_cm, "hip_cm"),
-    )
-    result_fit = fit_result or assessment["suggested"]
-    if result_fit is None:
-        raise ValidationError(
-            "give measurements that overlap the costume's, or an explicit fit result",
-            code="fit_unknown",
-        )
-    completed = (
-        format_datetime(parse_datetime(completed_at, "completed_at"))
-        if completed_at
-        else str(fitting["scheduled_at"])
-    )
     with mutate(conn):
+        fitting = _fitting_view(conn, fitting_id)
+        if fitting["status"] != "scheduled":
+            raise StateError(f"fitting #{fitting_id} is {fitting['status']}", code="fitting_final")
+        item = get_item(conn, str(fitting["item_code"]))
+        assessment = assess_fit(
+            item,
+            chest_cm=_measure(chest_cm, "chest_cm"),
+            waist_cm=_measure(waist_cm, "waist_cm"),
+            hip_cm=_measure(hip_cm, "hip_cm"),
+        )
+        result_fit = fit_result or assessment["suggested"]
+        if result_fit is None:
+            raise ValidationError(
+                "give measurements that overlap the costume's, or an explicit fit result",
+                code="fit_unknown",
+            )
+        completed = (
+            format_datetime(parse_datetime(completed_at, "completed_at"))
+            if completed_at
+            else str(fitting["scheduled_at"])
+        )
         conn.execute(
             "UPDATE fittings SET status = 'completed', chest_cm = ?, waist_cm = ?,"
             " hip_cm = ?, fit_result = ?, alteration_notes = ?,"
@@ -714,11 +714,11 @@ def set_fitting_status(
 ) -> dict[str, Any]:
     """Cancel a fitting or mark a no-show, freeing the costume."""
     _choice(status, ("cancelled", "no_show"), "status")
-    fitting = _fitting_view(conn, fitting_id)
-    if fitting["status"] != "scheduled":
-        raise StateError(f"fitting #{fitting_id} is {fitting['status']}", code="fitting_final")
-    item = get_item(conn, str(fitting["item_code"]))
     with mutate(conn):
+        fitting = _fitting_view(conn, fitting_id)
+        if fitting["status"] != "scheduled":
+            raise StateError(f"fitting #{fitting_id} is {fitting['status']}", code="fitting_final")
+        item = get_item(conn, str(fitting["item_code"]))
         conn.execute("UPDATE fittings SET status = ? WHERE id = ?", (status, fitting_id))
         if item["status"] == "fitting":
             conn.execute(
@@ -789,17 +789,17 @@ def start_care(
     """Send an item to laundry/repair/alteration/cleaning/inspection."""
     _choice(kind, CARE_KINDS, "kind")
     bounded_int(cost_cents, "cost", minimum=0, maximum=100_000_000)
-    item = get_item(conn, code)
-    if kind == "laundry" and item["kind"] != "costume":
-        raise ValidationError("props are cleaned, not laundered", code="prop_laundry")
-    if item["status"] not in ("available", "assigned", "fitting"):
-        raise StateError(
-            f"item {item['code']} is {item['status']} and cannot go into care",
-            code="item_unavailable",
-        )
-    started = parse_date(started_on, "started_on")
-    new_status = "laundry" if kind == "laundry" else "maintenance"
     with mutate(conn):
+        item = get_item(conn, code)
+        if kind == "laundry" and item["kind"] != "costume":
+            raise ValidationError("props are cleaned, not laundered", code="prop_laundry")
+        if item["status"] not in ("available", "assigned", "fitting"):
+            raise StateError(
+                f"item {item['code']} is {item['status']} and cannot go into care",
+                code="item_unavailable",
+            )
+        started = parse_date(started_on, "started_on")
+        new_status = "laundry" if kind == "laundry" else "maintenance"
         open_care = conn.execute(
             "SELECT id FROM care_events WHERE item_id = ? AND status = 'open'",
             (item["id"],),
@@ -861,14 +861,14 @@ def finish_care(
         _choice(condition_after, CONDITIONS, "condition_after")
     if cost_cents is not None:
         bounded_int(cost_cents, "cost", minimum=0, maximum=100_000_000)
-    care = _care_view(conn, care_id)
-    if care["status"] != "open":
-        raise StateError(f"care event #{care_id} is {care['status']}", code="care_final")
-    finished = parse_date(finished_on, "finished_on")
-    if finished.isoformat() < str(care["started_on"]):
-        raise ValidationError("finished_on is before started_on", code="bad_date_range")
-    item = get_item(conn, str(care["item_code"]))
     with mutate(conn):
+        care = _care_view(conn, care_id)
+        if care["status"] != "open":
+            raise StateError(f"care event #{care_id} is {care['status']}", code="care_final")
+        finished = parse_date(finished_on, "finished_on")
+        if finished.isoformat() < str(care["started_on"]):
+            raise ValidationError("finished_on is before started_on", code="bad_date_range")
+        item = get_item(conn, str(care["item_code"]))
         conn.execute(
             "UPDATE care_events SET status = ?, finished_on = ?,"
             " cost_cents = COALESCE(?, cost_cents), condition_after = ? WHERE id = ?",
@@ -945,36 +945,36 @@ def checkout_item(
     notes: str = "",
 ) -> dict[str, Any]:
     """Take an assigned item out for one performance of its production."""
-    item = get_item(conn, code)
-    if item["status"] != "assigned" or item["assignment"] is None:
-        raise StateError(
-            f"item {item['code']} is {item['status']}; only assigned items check out",
-            code="item_unavailable",
-        )
-    performance = boxoffice.get_performance(conn, performance_id)
-    if performance["status"] in ("cancelled", "performed"):
-        raise StateError(
-            f"performance #{performance_id} is {performance['status']}",
-            code="performance_final",
-        )
-    if item["assignment"]["production_code"] != performance["production_code"]:
-        raise ConflictError(
-            f"item {item['code']} is assigned to {item['assignment']['production_code']},"
-            f" not {performance['production_code']}",
-            code="wrong_production",
-        )
-    person_id: int | None = None
-    if person_code is not None:
-        person_id = int(people.get_person(conn, person_code)["id"])
-    out_at = parse_datetime(checked_out_at, "checked_out_at")
-    due = (
-        parse_datetime(due_back_at, "due_back_at")
-        if due_back_at
-        else parse_datetime(str(performance["ends_at"]))
-    )
-    if due < out_at:
-        raise ValidationError("due_back_at is before checked_out_at", code="bad_date_range")
     with mutate(conn):
+        item = get_item(conn, code)
+        if item["status"] != "assigned" or item["assignment"] is None:
+            raise StateError(
+                f"item {item['code']} is {item['status']}; only assigned items check out",
+                code="item_unavailable",
+            )
+        performance = boxoffice.get_performance(conn, performance_id)
+        if performance["status"] in ("cancelled", "performed"):
+            raise StateError(
+                f"performance #{performance_id} is {performance['status']}",
+                code="performance_final",
+            )
+        if item["assignment"]["production_code"] != performance["production_code"]:
+            raise ConflictError(
+                f"item {item['code']} is assigned to {item['assignment']['production_code']},"
+                f" not {performance['production_code']}",
+                code="wrong_production",
+            )
+        person_id: int | None = None
+        if person_code is not None:
+            person_id = int(people.get_person(conn, person_code)["id"])
+        out_at = parse_datetime(checked_out_at, "checked_out_at")
+        due = (
+            parse_datetime(due_back_at, "due_back_at")
+            if due_back_at
+            else parse_datetime(str(performance["ends_at"]))
+        )
+        if due < out_at:
+            raise ValidationError("due_back_at is before checked_out_at", code="bad_date_range")
         cursor = conn.execute(
             "INSERT INTO stock_checkouts (item_id, performance_id, person_id,"
             " checked_out_at, due_back_at, notes) VALUES (?, ?, ?, ?, ?, ?)",
@@ -1040,29 +1040,29 @@ def checkin_item(
     _choice(condition, (*CONDITIONS, "lost"), "condition")
     if charge_cents is not None:
         bounded_int(charge_cents, "charge", minimum=0, maximum=100_000_000)
-    item = get_item(conn, code)
-    row = conn.execute(
-        "SELECT * FROM stock_checkouts WHERE item_id = ? AND status = 'out'",
-        (item["id"],),
-    ).fetchone()
-    if row is None:
-        raise StateError(f"item {item['code']} is not checked out", code="not_checked_out")
-    checkout = row_dict(row)
-    checkout = require_not_none(checkout, "checkout")
-    returned = parse_datetime(returned_at, "returned_at")
-    if format_datetime(returned) < str(checkout["checked_out_at"]):
-        raise ValidationError("returned_at is before checked_out_at", code="bad_date_range")
-    replacement = int(item["replacement_value_cents"])
-    if charge_cents is not None:
-        charge = charge_cents
-    elif condition == "lost":
-        charge = replacement
-    elif condition == "damaged":
-        charge = apply_bp(replacement, DAMAGE_CHARGE_BP)
-    else:
-        charge = 0
-    wears = int(item["wears_since_laundry"]) + (1 if item["kind"] == "costume" else 0)
     with mutate(conn):
+        item = get_item(conn, code)
+        row = conn.execute(
+            "SELECT * FROM stock_checkouts WHERE item_id = ? AND status = 'out'",
+            (item["id"],),
+        ).fetchone()
+        if row is None:
+            raise StateError(f"item {item['code']} is not checked out", code="not_checked_out")
+        checkout = row_dict(row)
+        checkout = require_not_none(checkout, "checkout")
+        returned = parse_datetime(returned_at, "returned_at")
+        if format_datetime(returned) < str(checkout["checked_out_at"]):
+            raise ValidationError("returned_at is before checked_out_at", code="bad_date_range")
+        replacement = int(item["replacement_value_cents"])
+        if charge_cents is not None:
+            charge = charge_cents
+        elif condition == "lost":
+            charge = replacement
+        elif condition == "damaged":
+            charge = apply_bp(replacement, DAMAGE_CHARGE_BP)
+        else:
+            charge = 0
+        wears = int(item["wears_since_laundry"]) + (1 if item["kind"] == "costume" else 0)
         conn.execute(
             "UPDATE stock_checkouts SET status = ?, returned_at = ?,"
             " condition_on_return = ?, charge_cents = ? WHERE id = ?",

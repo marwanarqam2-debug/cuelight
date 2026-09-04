@@ -243,13 +243,13 @@ def add_relief_production(
         raise ValidationError(
             "period_to_on must not precede period_from_on", code="bad_period_dates"
         )
-    production = productions.get_production(conn, production_code)
-    if production["status"] == "cancelled":
-        raise StateError(
-            f"production {production['code']} is cancelled",
-            code="production_cancelled",
-        )
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        if production["status"] == "cancelled":
+            raise StateError(
+                f"production {production['code']} is cancelled",
+                code="production_cancelled",
+            )
         if conn.execute(
             "SELECT id FROM taxrelief_productions WHERE code = ?", (relief_code,)
         ).fetchone():
@@ -355,9 +355,9 @@ def update_relief_terms(
             minimum=0,
             maximum=10_000_000_000,
         )
-    production = _production_record(conn, code)
-    _require_unlocked(conn, production)
     with mutate(conn):
+        production = _production_record(conn, code)
+        _require_unlocked(conn, production)
         conn.execute(
             "UPDATE taxrelief_productions SET enhancement_bp = ?,"
             " relief_rate_bp = ?, surrenderable_loss_cents = ? WHERE id = ?",
@@ -384,24 +384,24 @@ def update_relief_terms(
 def close_relief_production(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Close a qualifying production once no claim is in flight."""
     actor = require_actor(actor)
-    production = _production_record(conn, code)
-    if production["status"] == "closed":
-        raise StateError(
-            f"qualifying production {production['code']} is closed",
-            code="relief_production_closed",
-        )
-    row = conn.execute(
-        "SELECT COUNT(*) AS n FROM taxrelief_claims"
-        " WHERE relief_production_id = ?"
-        " AND status IN ('draft', 'submitted', 'accepted')",
-        (production["id"],),
-    ).fetchone()
-    if int(row["n"]) > 0:
-        raise StateError(
-            f"{production['code']} has a claim in flight; settle it first",
-            code="claim_in_flight",
-        )
     with mutate(conn):
+        production = _production_record(conn, code)
+        if production["status"] == "closed":
+            raise StateError(
+                f"qualifying production {production['code']} is closed",
+                code="relief_production_closed",
+            )
+        row = conn.execute(
+            "SELECT COUNT(*) AS n FROM taxrelief_claims"
+            " WHERE relief_production_id = ?"
+            " AND status IN ('draft', 'submitted', 'accepted')",
+            (production["id"],),
+        ).fetchone()
+        if int(row["n"]) > 0:
+            raise StateError(
+                f"{production['code']} has a claim in flight; settle it first",
+                code="claim_in_flight",
+            )
         conn.execute(
             "UPDATE taxrelief_productions SET status = 'closed' WHERE id = ?",
             (production["id"],),
@@ -493,10 +493,12 @@ def set_category_status(
     """Retire a category (existing lines keep their snapshot rates)."""
     actor = require_actor(actor)
     choice(status, CATEGORY_STATUSES, "status")
-    category = _category_record(conn, code)
-    if status == category["status"]:
-        raise StateError(f"category {category['code']} is already {status}", code="no_transition")
     with mutate(conn):
+        category = _category_record(conn, code)
+        if status == category["status"]:
+            raise StateError(
+                f"category {category['code']} is already {status}", code="no_transition"
+            )
         conn.execute(
             "UPDATE taxrelief_categories SET status = ? WHERE id = ?",
             (status, category["id"]),
@@ -518,8 +520,8 @@ def set_category_rate(
     """Change a qualifying percentage for future claims."""
     actor = require_actor(actor)
     bounded_int(qualifying_bp, "qualifying_bp", minimum=0, maximum=10_000)
-    category = _category_record(conn, code)
     with mutate(conn):
+        category = _category_record(conn, code)
         conn.execute(
             "UPDATE taxrelief_categories SET qualifying_bp = ? WHERE id = ?",
             (qualifying_bp, category["id"]),
@@ -555,20 +557,20 @@ def add_expenditure(
     expenditure_code = clean_code(code, "expenditure code")
     bounded_cents(amount_cents, "amount_cents", minimum=1, maximum=10_000_000_000)
     spent = parse_date(spent_on, "spent_on")
-    production = _production_record(conn, relief_production_code)
-    _require_unlocked(conn, production)
-    start = parse_date(str(production["period_from_on"]), "period_from_on")
-    end = parse_date(str(production["period_to_on"]), "period_to_on")
-    if not start <= spent <= end:
-        raise ValidationError(
-            f"spent {spent_on} outside the production period"
-            f" {production['period_from_on']} to {production['period_to_on']}",
-            code="spent_outside_period",
-        )
-    category = _category_record(conn, category_code)
-    if category["status"] != "active":
-        raise StateError(f"category {category['code']} is retired", code="category_retired")
     with mutate(conn):
+        production = _production_record(conn, relief_production_code)
+        _require_unlocked(conn, production)
+        start = parse_date(str(production["period_from_on"]), "period_from_on")
+        end = parse_date(str(production["period_to_on"]), "period_to_on")
+        if not start <= spent <= end:
+            raise ValidationError(
+                f"spent {spent_on} outside the production period"
+                f" {production['period_from_on']} to {production['period_to_on']}",
+                code="spent_outside_period",
+            )
+        category = _category_record(conn, category_code)
+        if category["status"] != "active":
+            raise StateError(f"category {category['code']} is retired", code="category_retired")
         if conn.execute(
             "SELECT id FROM taxrelief_expenditure WHERE code = ?",
             (expenditure_code,),
@@ -648,14 +650,14 @@ def void_expenditure(
     """Void one expenditure line (filed claims keep their snapshot)."""
     actor = require_actor(actor)
     clean_reason = clean_text(reason, "reason", max_length=500)
-    line = _expenditure_record(conn, code)
-    if line["status"] != "active":
-        raise StateError(
-            f"expenditure {line['code']} is {line['status']}", code="bad_expenditure_transition"
-        )
-    production = _production_record(conn, str(line["relief_production_code"]))
-    _require_unlocked(conn, production)
     with mutate(conn):
+        line = _expenditure_record(conn, code)
+        if line["status"] != "active":
+            raise StateError(
+                f"expenditure {line['code']} is {line['status']}", code="bad_expenditure_transition"
+            )
+        production = _production_record(conn, str(line["relief_production_code"]))
+        _require_unlocked(conn, production)
         conn.execute(
             "UPDATE taxrelief_expenditure SET status = 'void'," " void_reason = ? WHERE id = ?",
             (clean_reason, line["id"]),
@@ -763,13 +765,13 @@ def create_claim(
     """Draft the first claim (or a fresh one after a rejection)."""
     actor = require_actor(actor)
     claim_code = clean_code(code, "claim code")
-    production = _production_record(conn, relief_production_code)
-    if production["status"] != "active":
-        raise StateError(
-            f"qualifying production {production['code']} is closed",
-            code="relief_production_closed",
-        )
     with mutate(conn):
+        production = _production_record(conn, relief_production_code)
+        if production["status"] != "active":
+            raise StateError(
+                f"qualifying production {production['code']} is closed",
+                code="relief_production_closed",
+            )
         if conn.execute("SELECT id FROM taxrelief_claims WHERE code = ?", (claim_code,)).fetchone():
             raise ConflictError(f"claim {claim_code} already exists", code="claim_exists")
         draft = conn.execute(
@@ -821,19 +823,19 @@ def amend_claim(
     """Draft an amendment superseding a live or rejected claim."""
     actor = require_actor(actor)
     claim_code = clean_code(code, "claim code")
-    source = _claim_record(conn, supersedes_code)
-    if source["status"] not in (*LIVE_CLAIM_STATUSES, "rejected"):
-        raise StateError(
-            f"claim {source['code']} is {source['status']} and cannot be amended",
-            code="bad_claim_transition",
-        )
-    production = _production_record(conn, str(source["relief_production_code"]))
-    if production["status"] != "active":
-        raise StateError(
-            f"qualifying production {production['code']} is closed",
-            code="relief_production_closed",
-        )
     with mutate(conn):
+        source = _claim_record(conn, supersedes_code)
+        if source["status"] not in (*LIVE_CLAIM_STATUSES, "rejected"):
+            raise StateError(
+                f"claim {source['code']} is {source['status']} and cannot be amended",
+                code="bad_claim_transition",
+            )
+        production = _production_record(conn, str(source["relief_production_code"]))
+        if production["status"] != "active":
+            raise StateError(
+                f"qualifying production {production['code']} is closed",
+                code="relief_production_closed",
+            )
         if conn.execute("SELECT id FROM taxrelief_claims WHERE code = ?", (claim_code,)).fetchone():
             raise ConflictError(f"claim {claim_code} already exists", code="claim_exists")
         draft = conn.execute(
@@ -859,19 +861,20 @@ def amend_claim(
 def refresh_claim(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Re-snapshot a draft claim after expenditure or terms changed."""
     actor = require_actor(actor)
-    claim = _claim_record(conn, code)
-    if claim["status"] != "draft":
-        raise StateError(
-            f"claim {claim['code']} is {claim['status']}; drafts only", code="bad_claim_transition"
-        )
-    production = _production_record(conn, str(claim["relief_production_code"]))
-    lines, figures = _figures(conn, production)
-    if not lines or figures["qualifying_spend_cents"] == 0:
-        raise StateError(
-            f"{production['code']} has no qualifying spend to claim",
-            code="claim_no_qualifying_spend",
-        )
     with mutate(conn):
+        claim = _claim_record(conn, code)
+        if claim["status"] != "draft":
+            raise StateError(
+                f"claim {claim['code']} is {claim['status']}; drafts only",
+                code="bad_claim_transition",
+            )
+        production = _production_record(conn, str(claim["relief_production_code"]))
+        lines, figures = _figures(conn, production)
+        if not lines or figures["qualifying_spend_cents"] == 0:
+            raise StateError(
+                f"{production['code']} has no qualifying spend to claim",
+                code="claim_no_qualifying_spend",
+            )
         conn.execute("DELETE FROM taxrelief_claim_lines WHERE claim_id = ?", (claim["id"],))
         for line in lines:
             conn.execute(
@@ -963,18 +966,22 @@ def submit_claim(conn: sqlite3.Connection, actor: str, code: str, *, on: str) ->
     """
     actor = require_actor(actor)
     submitted = parse_date(on, "on")
-    claim = _claim_record(conn, code)
-    if claim["status"] != "draft":
-        raise StateError(f"claim {claim['code']} is {claim['status']}", code="bad_claim_transition")
-    if actor.casefold() == str(claim["created_by"]).casefold():
-        raise ConflictError(
-            f"{claim['created_by']} drafted claim {claim['code']}" " and cannot submit it",
-            code="submitter_is_creator",
-        )
-    production = _production_record(conn, str(claim["relief_production_code"]))
-    if submitted < parse_date(str(production["period_from_on"]), "period_from_on"):
-        raise ValidationError("a claim submits inside or after its period", code="bad_submit_date")
     with mutate(conn):
+        claim = _claim_record(conn, code)
+        if claim["status"] != "draft":
+            raise StateError(
+                f"claim {claim['code']} is {claim['status']}", code="bad_claim_transition"
+            )
+        if actor.casefold() == str(claim["created_by"]).casefold():
+            raise ConflictError(
+                f"{claim['created_by']} drafted claim {claim['code']}" " and cannot submit it",
+                code="submitter_is_creator",
+            )
+        production = _production_record(conn, str(claim["relief_production_code"]))
+        if submitted < parse_date(str(production["period_from_on"]), "period_from_on"):
+            raise ValidationError(
+                "a claim submits inside or after its period", code="bad_submit_date"
+            )
         conn.execute(
             "UPDATE taxrelief_claims SET status = 'submitted',"
             " submitted_by = ?, submitted_on = ? WHERE id = ?",
@@ -1006,12 +1013,13 @@ def submit_claim(conn: sqlite3.Connection, actor: str, code: str, *, on: str) ->
 def withdraw_claim(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Withdraw a draft claim that will not be filed."""
     actor = require_actor(actor)
-    claim = _claim_record(conn, code)
-    if claim["status"] != "draft":
-        raise StateError(
-            f"claim {claim['code']} is {claim['status']}; drafts only", code="bad_claim_transition"
-        )
     with mutate(conn):
+        claim = _claim_record(conn, code)
+        if claim["status"] != "draft":
+            raise StateError(
+                f"claim {claim['code']} is {claim['status']}; drafts only",
+                code="bad_claim_transition",
+            )
         conn.execute(
             "UPDATE taxrelief_claims SET status = 'withdrawn' WHERE id = ?",
             (claim["id"],),
@@ -1043,22 +1051,22 @@ def decide_claim(
     clean_reason = clean_text(reason, "reason", max_length=1000, allow_empty=True)
     if outcome == "rejected" and not clean_reason:
         raise ValidationError("rejecting a claim needs a reason", code="reason_required")
-    claim = _claim_record(conn, code)
-    if claim["status"] != "submitted":
-        raise StateError(
-            f"claim {claim['code']} is {claim['status']}; no claim is awaiting" " a decision",
-            code="bad_claim_transition",
-        )
-    if actor.casefold() == str(claim["submitted_by"]).casefold():
-        raise ConflictError(
-            f"{claim['submitted_by']} submitted claim {claim['code']}" " and cannot decide it",
-            code="decider_is_submitter",
-        )
-    if decided < parse_date(str(claim["submitted_on"]), "submitted_on"):
-        raise ValidationError(
-            "a claim cannot be decided before it was submitted", code="bad_decision_date"
-        )
     with mutate(conn):
+        claim = _claim_record(conn, code)
+        if claim["status"] != "submitted":
+            raise StateError(
+                f"claim {claim['code']} is {claim['status']}; no claim is awaiting" " a decision",
+                code="bad_claim_transition",
+            )
+        if actor.casefold() == str(claim["submitted_by"]).casefold():
+            raise ConflictError(
+                f"{claim['submitted_by']} submitted claim {claim['code']}" " and cannot decide it",
+                code="decider_is_submitter",
+            )
+        if decided < parse_date(str(claim["submitted_on"]), "submitted_on"):
+            raise ValidationError(
+                "a claim cannot be decided before it was submitted", code="bad_decision_date"
+            )
         conn.execute(
             "UPDATE taxrelief_claims SET status = ?, decided_by = ?,"
             " decided_on = ?, decision_reason = ? WHERE id = ?",
@@ -1089,23 +1097,23 @@ def pay_claim(
     paid = parse_date(on, "on")
     bounded_cents(amount_cents, "amount_cents", minimum=0, maximum=10_000_000_000)
     clean_reference = clean_text(reference, "reference", max_length=128)
-    claim = _claim_record(conn, code)
-    if claim["status"] != "accepted":
-        raise StateError(
-            f"claim {claim['code']} is {claim['status']}; only an accepted" " claim is paid",
-            code="bad_claim_transition",
-        )
-    if amount_cents != int(claim["relief_cents"]):
-        raise ConflictError(
-            f"claim {claim['code']} relief is {claim['relief_cents']} cent(s),"
-            f" not {amount_cents}",
-            code="payment_mismatch",
-        )
-    if paid < parse_date(str(claim["decided_on"]), "decided_on"):
-        raise ValidationError(
-            "a claim cannot be paid before it was accepted", code="bad_payment_date"
-        )
     with mutate(conn):
+        claim = _claim_record(conn, code)
+        if claim["status"] != "accepted":
+            raise StateError(
+                f"claim {claim['code']} is {claim['status']}; only an accepted" " claim is paid",
+                code="bad_claim_transition",
+            )
+        if amount_cents != int(claim["relief_cents"]):
+            raise ConflictError(
+                f"claim {claim['code']} relief is {claim['relief_cents']} cent(s),"
+                f" not {amount_cents}",
+                code="payment_mismatch",
+            )
+        if paid < parse_date(str(claim["decided_on"]), "decided_on"):
+            raise ValidationError(
+                "a claim cannot be paid before it was accepted", code="bad_payment_date"
+            )
         conn.execute(
             "UPDATE taxrelief_claims SET status = 'paid', paid_on = ?,"
             " paid_cents = ?, payment_reference = ? WHERE id = ?",

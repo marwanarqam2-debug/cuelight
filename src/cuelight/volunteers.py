@@ -445,40 +445,40 @@ def update_volunteer(
     notes: str | None = None,
 ) -> dict[str, Any]:
     """Update contact details and personal shift limits."""
-    volunteer = get_volunteer(conn, code)
-    if volunteer["status"] in ("left", "rejected"):
-        raise StateError(
-            f"volunteer {volunteer['code']} is {volunteer['status']}; record is closed",
-            code="volunteer_closed",
-        )
-    updates: dict[str, Any] = {}
-    if phone is not None:
-        updates["phone"] = clean_text(phone, "phone", max_length=40, allow_empty=True)
-    if emergency_name is not None:
-        updates["emergency_name"] = clean_text(
-            emergency_name, "emergency_name", max_length=120, allow_empty=True
-        )
-    if emergency_phone is not None:
-        updates["emergency_phone"] = clean_text(
-            emergency_phone, "emergency_phone", max_length=40, allow_empty=True
-        )
-    if emergency_relation is not None:
-        updates["emergency_relation"] = clean_text(
-            emergency_relation, "emergency_relation", max_length=60, allow_empty=True
-        )
-    if max_hours_per_week is not None:
-        updates["max_hours_per_week"] = bounded_int(
-            max_hours_per_week, "max_hours_per_week", minimum=1, maximum=40
-        )
-    if min_rest_hours is not None:
-        updates["min_rest_hours"] = bounded_int(
-            min_rest_hours, "min_rest_hours", minimum=0, maximum=72
-        )
-    if notes is not None:
-        updates["notes"] = clean_text(notes, "notes", max_length=1000, allow_empty=True)
-    if not updates:
-        raise ValidationError("nothing to update", code="empty_update")
     with mutate(conn):
+        volunteer = get_volunteer(conn, code)
+        if volunteer["status"] in ("left", "rejected"):
+            raise StateError(
+                f"volunteer {volunteer['code']} is {volunteer['status']}; record is closed",
+                code="volunteer_closed",
+            )
+        updates: dict[str, Any] = {}
+        if phone is not None:
+            updates["phone"] = clean_text(phone, "phone", max_length=40, allow_empty=True)
+        if emergency_name is not None:
+            updates["emergency_name"] = clean_text(
+                emergency_name, "emergency_name", max_length=120, allow_empty=True
+            )
+        if emergency_phone is not None:
+            updates["emergency_phone"] = clean_text(
+                emergency_phone, "emergency_phone", max_length=40, allow_empty=True
+            )
+        if emergency_relation is not None:
+            updates["emergency_relation"] = clean_text(
+                emergency_relation, "emergency_relation", max_length=60, allow_empty=True
+            )
+        if max_hours_per_week is not None:
+            updates["max_hours_per_week"] = bounded_int(
+                max_hours_per_week, "max_hours_per_week", minimum=1, maximum=40
+            )
+        if min_rest_hours is not None:
+            updates["min_rest_hours"] = bounded_int(
+                min_rest_hours, "min_rest_hours", minimum=0, maximum=72
+            )
+        if notes is not None:
+            updates["notes"] = clean_text(notes, "notes", max_length=1000, allow_empty=True)
+        if not updates:
+            raise ValidationError("nothing to update", code="empty_update")
         assignments = records.assignments_sql(
             updates,
             frozenset(
@@ -525,10 +525,10 @@ def _membership(
         frozenset(c for t, c in _MEMBERSHIP_TABLES if t == table),
         "column",
     )
-    volunteer = get_volunteer(conn, code)
-    chosen = _choice(value, allowed, column)
-    volunteer_id = int(volunteer["id"])
     with mutate(conn):
+        volunteer = get_volunteer(conn, code)
+        chosen = _choice(value, allowed, column)
+        volunteer_id = int(volunteer["id"])
         present = conn.execute(
             f"SELECT 1 FROM {table} WHERE volunteer_id = ? AND {column} = ?",
             (volunteer_id, chosen),
@@ -646,14 +646,14 @@ def add_reference(
     notes: str = "",
 ) -> dict[str, Any]:
     """Request a reference for a volunteer."""
-    volunteer = get_volunteer(conn, code)
-    if volunteer["status"] in ("left", "rejected"):
-        raise StateError(
-            f"volunteer {volunteer['code']} is {volunteer['status']}", code="volunteer_closed"
-        )
-    requested = parse_date(requested_on, "requested_on")
-    referee = clean_text(name, "name", max_length=120)
     with mutate(conn):
+        volunteer = get_volunteer(conn, code)
+        if volunteer["status"] in ("left", "rejected"):
+            raise StateError(
+                f"volunteer {volunteer['code']} is {volunteer['status']}", code="volunteer_closed"
+            )
+        requested = parse_date(requested_on, "requested_on")
+        referee = clean_text(name, "name", max_length=120)
         duplicate = conn.execute(
             "SELECT id FROM volunteer_references WHERE volunteer_id = ?"
             " AND lower(name) = lower(?) AND status != 'declined'",
@@ -699,16 +699,17 @@ def decide_reference(
     """Mark a requested reference received or declined."""
     chosen = _choice(outcome, ("received", "declined"), "outcome")
     decided = parse_date(on, "on")
-    reference = _reference_view(conn, reference_id)
-    if reference["status"] != "requested":
-        raise StateError(
-            f"reference #{reference_id} is already {reference['status']}", code="reference_decided"
-        )
-    if decided < parse_date(str(reference["requested_on"]), "requested_on"):
-        raise ValidationError(
-            "a reference cannot be decided before it was requested", code="bad_range"
-        )
     with mutate(conn):
+        reference = _reference_view(conn, reference_id)
+        if reference["status"] != "requested":
+            raise StateError(
+                f"reference #{reference_id} is already {reference['status']}",
+                code="reference_decided",
+            )
+        if decided < parse_date(str(reference["requested_on"]), "requested_on"):
+            raise ValidationError(
+                "a reference cannot be decided before it was requested", code="bad_range"
+            )
         conn.execute(
             "UPDATE volunteer_references SET status = ?, received_on = ?,"
             " notes = CASE WHEN ? <> '' THEN ? ELSE notes END WHERE id = ?",
@@ -765,29 +766,29 @@ def record_check(
     may not precede issue. Recording a barred result on a live
     volunteer suspends them at once and cancels future sign-ups.
     """
-    volunteer = get_volunteer(conn, code)
-    if volunteer["status"] in ("left", "rejected"):
-        raise StateError(
-            f"volunteer {volunteer['code']} is {volunteer['status']}", code="volunteer_closed"
-        )
-    check_kind = _choice(kind, CHECK_KINDS, "kind")
-    check_status = _choice(status, CHECK_STATUSES, "status")
-    issued = parse_date(on, "on")
-    expires = parse_date(expires_on, "expires_on") if expires_on else None
-    number = clean_text(reference, "reference", max_length=60, allow_empty=True)
-    if check_status == "clear":
-        if not number:
-            raise ValidationError(
-                "a clear check needs its reference", code="check_reference_required"
-            )
-        if expires is None:
-            raise ValidationError(
-                "a clear check needs an expiry date", code="check_expiry_required"
-            )
-        if expires < issued:
-            raise ValidationError("check expiry cannot precede its issue", code="bad_range")
-    volunteer_id = int(volunteer["id"])
     with mutate(conn):
+        volunteer = get_volunteer(conn, code)
+        if volunteer["status"] in ("left", "rejected"):
+            raise StateError(
+                f"volunteer {volunteer['code']} is {volunteer['status']}", code="volunteer_closed"
+            )
+        check_kind = _choice(kind, CHECK_KINDS, "kind")
+        check_status = _choice(status, CHECK_STATUSES, "status")
+        issued = parse_date(on, "on")
+        expires = parse_date(expires_on, "expires_on") if expires_on else None
+        number = clean_text(reference, "reference", max_length=60, allow_empty=True)
+        if check_status == "clear":
+            if not number:
+                raise ValidationError(
+                    "a clear check needs its reference", code="check_reference_required"
+                )
+            if expires is None:
+                raise ValidationError(
+                    "a clear check needs an expiry date", code="check_expiry_required"
+                )
+            if expires < issued:
+                raise ValidationError("check expiry cannot precede its issue", code="bad_range")
+        volunteer_id = int(volunteer["id"])
         conn.execute(
             "UPDATE volunteers SET check_kind = ?, check_status = ?,"
             " check_reference = ?, check_issued_on = ?, check_expires_on = ?"
@@ -882,16 +883,16 @@ def interview_volunteer(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str, interviewer: str
 ) -> dict[str, Any]:
     """Record a passed interview: applied -> interviewed."""
-    volunteer = get_volunteer(conn, code)
-    if volunteer["status"] != "applied":
-        raise StateError(
-            f"volunteer {volunteer['code']} is {volunteer['status']}, not applied",
-            code="bad_transition",
-        )
-    day = _transition_day(volunteer, on)
-    who = clean_text(interviewer, "interviewer", max_length=120)
-    volunteer_id = int(volunteer["id"])
     with mutate(conn):
+        volunteer = get_volunteer(conn, code)
+        if volunteer["status"] != "applied":
+            raise StateError(
+                f"volunteer {volunteer['code']} is {volunteer['status']}, not applied",
+                code="bad_transition",
+            )
+        day = _transition_day(volunteer, on)
+        who = clean_text(interviewer, "interviewer", max_length=120)
+        volunteer_id = int(volunteer["id"])
         conn.execute(
             "UPDATE volunteers SET interview_on = ?, interviewer = ? WHERE id = ?",
             (day.isoformat(), who, volunteer_id),
@@ -910,26 +911,26 @@ def interview_volunteer(
 
 def mark_checked(conn: sqlite3.Connection, actor: str, code: str, *, on: str) -> dict[str, Any]:
     """interviewed -> checked: clear check in date, two references in."""
-    volunteer = get_volunteer(conn, code)
-    if volunteer["status"] != "interviewed":
-        raise StateError(
-            f"volunteer {volunteer['code']} is {volunteer['status']}, not interviewed",
-            code="bad_transition",
-        )
-    day = _transition_day(volunteer, on)
-    if not _check_current(volunteer, day):
-        raise StateError(
-            f"volunteer {volunteer['code']} has no clear check in date on {day}",
-            code="check_not_current",
-        )
-    if int(volunteer["references_received"]) < REQUIRED_REFERENCES:
-        raise StateError(
-            f"volunteer {volunteer['code']} has {volunteer['references_received']}"
-            f" of {REQUIRED_REFERENCES} references received",
-            code="references_outstanding",
-        )
-    volunteer_id = int(volunteer["id"])
     with mutate(conn):
+        volunteer = get_volunteer(conn, code)
+        if volunteer["status"] != "interviewed":
+            raise StateError(
+                f"volunteer {volunteer['code']} is {volunteer['status']}, not interviewed",
+                code="bad_transition",
+            )
+        day = _transition_day(volunteer, on)
+        if not _check_current(volunteer, day):
+            raise StateError(
+                f"volunteer {volunteer['code']} has no clear check in date on {day}",
+                code="check_not_current",
+            )
+        if int(volunteer["references_received"]) < REQUIRED_REFERENCES:
+            raise StateError(
+                f"volunteer {volunteer['code']} has {volunteer['references_received']}"
+                f" of {REQUIRED_REFERENCES} references received",
+                code="references_outstanding",
+            )
+        volunteer_id = int(volunteer["id"])
         _set_status(conn, volunteer_id, "checked", day, "check clear, references received")
         audit.record(
             conn,
@@ -944,23 +945,25 @@ def mark_checked(conn: sqlite3.Connection, actor: str, code: str, *, on: str) ->
 
 def mark_trained(conn: sqlite3.Connection, actor: str, code: str, *, on: str) -> dict[str, Any]:
     """checked -> trained: core training current on the day."""
-    volunteer = get_volunteer(conn, code)
-    if volunteer["status"] != "checked":
-        raise StateError(
-            f"volunteer {volunteer['code']} is {volunteer['status']}, not checked",
-            code="bad_transition",
-        )
-    day = _transition_day(volunteer, on)
-    volunteer_id = int(volunteer["id"])
-    missing = [
-        kind for kind in CORE_TRAINING_KINDS if not _training_current(conn, volunteer_id, kind, day)
-    ]
-    if missing:
-        raise StateError(
-            f"volunteer {volunteer['code']} lacks current training: {', '.join(missing)}",
-            code="training_outstanding",
-        )
     with mutate(conn):
+        volunteer = get_volunteer(conn, code)
+        if volunteer["status"] != "checked":
+            raise StateError(
+                f"volunteer {volunteer['code']} is {volunteer['status']}, not checked",
+                code="bad_transition",
+            )
+        day = _transition_day(volunteer, on)
+        volunteer_id = int(volunteer["id"])
+        missing = [
+            kind
+            for kind in CORE_TRAINING_KINDS
+            if not _training_current(conn, volunteer_id, kind, day)
+        ]
+        if missing:
+            raise StateError(
+                f"volunteer {volunteer['code']} lacks current training: {', '.join(missing)}",
+                code="training_outstanding",
+            )
         _set_status(conn, volunteer_id, "trained", day, "core training current")
         audit.record(
             conn,
@@ -977,27 +980,27 @@ def activate_volunteer(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str
 ) -> dict[str, Any]:
     """trained -> active: emergency contact and a role are required."""
-    volunteer = get_volunteer(conn, code)
-    if volunteer["status"] != "trained":
-        raise StateError(
-            f"volunteer {volunteer['code']} is {volunteer['status']}, not trained",
-            code="bad_transition",
-        )
-    day = _transition_day(volunteer, on)
-    if not volunteer["emergency_name"] or not volunteer["emergency_phone"]:
-        raise StateError(
-            f"volunteer {volunteer['code']} has no emergency contact on file",
-            code="emergency_contact_missing",
-        )
-    if not volunteer["roles"]:
-        raise StateError(f"volunteer {volunteer['code']} holds no role", code="role_missing")
-    if not _check_current(volunteer, day):
-        raise StateError(
-            f"volunteer {volunteer['code']} check is not in date on {day}",
-            code="check_not_current",
-        )
-    volunteer_id = int(volunteer["id"])
     with mutate(conn):
+        volunteer = get_volunteer(conn, code)
+        if volunteer["status"] != "trained":
+            raise StateError(
+                f"volunteer {volunteer['code']} is {volunteer['status']}, not trained",
+                code="bad_transition",
+            )
+        day = _transition_day(volunteer, on)
+        if not volunteer["emergency_name"] or not volunteer["emergency_phone"]:
+            raise StateError(
+                f"volunteer {volunteer['code']} has no emergency contact on file",
+                code="emergency_contact_missing",
+            )
+        if not volunteer["roles"]:
+            raise StateError(f"volunteer {volunteer['code']} holds no role", code="role_missing")
+        if not _check_current(volunteer, day):
+            raise StateError(
+                f"volunteer {volunteer['code']} check is not in date on {day}",
+                code="check_not_current",
+            )
+        volunteer_id = int(volunteer["id"])
         _set_status(conn, volunteer_id, "active", day, "onboarding complete")
         audit.record(
             conn,
@@ -1014,16 +1017,16 @@ def suspend_volunteer(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str, note: str
 ) -> dict[str, Any]:
     """Suspend a checked/trained/active volunteer; future shifts go."""
-    volunteer = get_volunteer(conn, code)
-    if volunteer["status"] not in ("checked", "trained", "active"):
-        raise StateError(
-            f"volunteer {volunteer['code']} is {volunteer['status']} and cannot be suspended",
-            code="bad_transition",
-        )
-    day = _transition_day(volunteer, on)
-    reason = clean_text(note, "note", max_length=500)
-    volunteer_id = int(volunteer["id"])
     with mutate(conn):
+        volunteer = get_volunteer(conn, code)
+        if volunteer["status"] not in ("checked", "trained", "active"):
+            raise StateError(
+                f"volunteer {volunteer['code']} is {volunteer['status']} and cannot be suspended",
+                code="bad_transition",
+            )
+        day = _transition_day(volunteer, on)
+        reason = clean_text(note, "note", max_length=500)
+        volunteer_id = int(volunteer["id"])
         cancelled = _cancel_future_signups(conn, volunteer_id, day, "volunteer suspended")
         _set_status(
             conn,
@@ -1048,21 +1051,21 @@ def reinstate_volunteer(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str, note: str = ""
 ) -> dict[str, Any]:
     """Return a suspended volunteer to where they were suspended from."""
-    volunteer = get_volunteer(conn, code)
-    if volunteer["status"] != "suspended":
-        raise StateError(
-            f"volunteer {volunteer['code']} is {volunteer['status']}, not suspended",
-            code="bad_transition",
-        )
-    day = _transition_day(volunteer, on)
-    if volunteer["check_status"] == "barred":
-        raise StateError(
-            f"volunteer {volunteer['code']} is barred by their background check",
-            code="check_barred",
-        )
-    target = str(volunteer["suspended_from"] or "checked")
-    volunteer_id = int(volunteer["id"])
     with mutate(conn):
+        volunteer = get_volunteer(conn, code)
+        if volunteer["status"] != "suspended":
+            raise StateError(
+                f"volunteer {volunteer['code']} is {volunteer['status']}, not suspended",
+                code="bad_transition",
+            )
+        day = _transition_day(volunteer, on)
+        if volunteer["check_status"] == "barred":
+            raise StateError(
+                f"volunteer {volunteer['code']} is barred by their background check",
+                code="check_barred",
+            )
+        target = str(volunteer["suspended_from"] or "checked")
+        volunteer_id = int(volunteer["id"])
         _set_status(
             conn,
             volunteer_id,
@@ -1085,15 +1088,15 @@ def leave_volunteer(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str, note: str = ""
 ) -> dict[str, Any]:
     """Mark a volunteer as left; future sign-ups are cancelled."""
-    volunteer = get_volunteer(conn, code)
-    if volunteer["status"] in ("left", "rejected"):
-        raise StateError(
-            f"volunteer {volunteer['code']} is already {volunteer['status']}",
-            code="bad_transition",
-        )
-    day = _transition_day(volunteer, on)
-    volunteer_id = int(volunteer["id"])
     with mutate(conn):
+        volunteer = get_volunteer(conn, code)
+        if volunteer["status"] in ("left", "rejected"):
+            raise StateError(
+                f"volunteer {volunteer['code']} is already {volunteer['status']}",
+                code="bad_transition",
+            )
+        day = _transition_day(volunteer, on)
+        volunteer_id = int(volunteer["id"])
         cancelled = _cancel_future_signups(conn, volunteer_id, day, "volunteer left")
         _set_status(
             conn,
@@ -1115,18 +1118,18 @@ def leave_volunteer(
 
 def rejoin_volunteer(conn: sqlite3.Connection, actor: str, code: str, *, on: str) -> dict[str, Any]:
     """A leaver rejoins at applied; history, hours and badges stay."""
-    volunteer = get_volunteer(conn, code)
-    if volunteer["status"] != "left":
-        raise StateError(
-            f"volunteer {volunteer['code']} is {volunteer['status']}, not left",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
-    if day < parse_date(str(volunteer["status_on"]), "status_on"):
-        raise ValidationError("rejoining cannot precede leaving", code="bad_range")
-    volunteer_id = int(volunteer["id"])
     with mutate(conn):
         # One statement: status_on must never precede the new applied_on.
+        volunteer = get_volunteer(conn, code)
+        if volunteer["status"] != "left":
+            raise StateError(
+                f"volunteer {volunteer['code']} is {volunteer['status']}, not left",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
+        if day < parse_date(str(volunteer["status_on"]), "status_on"):
+            raise ValidationError("rejoining cannot precede leaving", code="bad_range")
+        volunteer_id = int(volunteer["id"])
         conn.execute(
             "UPDATE volunteers SET applied_on = ?, interview_on = NULL,"
             " interviewer = '', status = 'applied', status_on = ?,"
@@ -1149,15 +1152,15 @@ def reject_volunteer(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str, note: str
 ) -> dict[str, Any]:
     """Reject an applicant still in the early pipeline."""
-    volunteer = get_volunteer(conn, code)
-    if volunteer["status"] not in ("applied", "interviewed"):
-        raise StateError(
-            f"volunteer {volunteer['code']} is {volunteer['status']} and cannot be rejected",
-            code="bad_transition",
-        )
-    day = _transition_day(volunteer, on)
-    volunteer_id = int(volunteer["id"])
     with mutate(conn):
+        volunteer = get_volunteer(conn, code)
+        if volunteer["status"] not in ("applied", "interviewed"):
+            raise StateError(
+                f"volunteer {volunteer['code']} is {volunteer['status']} and cannot be rejected",
+                code="bad_transition",
+            )
+        day = _transition_day(volunteer, on)
+        volunteer_id = int(volunteer["id"])
         _set_status(
             conn,
             volunteer_id,
@@ -1283,10 +1286,10 @@ def list_courses(
 
 def retire_course(conn: sqlite3.Connection, actor: str, code: str) -> dict[str, Any]:
     """Retire a course; existing completions keep their expiry."""
-    course = get_course(conn, code)
-    if course["status"] == "retired":
-        raise StateError(f"course {course['code']} is already retired", code="course_retired")
     with mutate(conn):
+        course = get_course(conn, code)
+        if course["status"] == "retired":
+            raise StateError(f"course {course['code']} is already retired", code="course_retired")
         conn.execute(
             "UPDATE volunteer_training_courses SET status = 'retired' WHERE id = ?",
             (int(course["id"]),),
@@ -1333,26 +1336,26 @@ def record_training(
     notes: str = "",
 ) -> dict[str, Any]:
     """Record a course completion; expiry derives from validity."""
-    volunteer = get_volunteer(conn, code)
-    if volunteer["status"] in ("left", "rejected"):
-        raise StateError(
-            f"volunteer {volunteer['code']} is {volunteer['status']}", code="volunteer_closed"
-        )
-    course = get_course(conn, course_code)
-    if course["status"] == "retired":
-        raise StateError(f"course {course['code']} is retired", code="course_retired")
-    result = _choice(outcome, COMPLETION_OUTCOMES, "outcome")
-    completed = parse_date(completed_on, "completed_on")
-    if completed < parse_date(str(volunteer["applied_on"]), "applied_on"):
-        raise ValidationError("training cannot precede the application", code="bad_range")
-    score = (
-        bounded_int(score_percent, "score_percent", minimum=0, maximum=100)
-        if score_percent is not None
-        else None
-    )
-    validity = int(course["validity_months"])
-    expires = _add_months(completed, validity) - timedelta(days=1) if validity else None
     with mutate(conn):
+        volunteer = get_volunteer(conn, code)
+        if volunteer["status"] in ("left", "rejected"):
+            raise StateError(
+                f"volunteer {volunteer['code']} is {volunteer['status']}", code="volunteer_closed"
+            )
+        course = get_course(conn, course_code)
+        if course["status"] == "retired":
+            raise StateError(f"course {course['code']} is retired", code="course_retired")
+        result = _choice(outcome, COMPLETION_OUTCOMES, "outcome")
+        completed = parse_date(completed_on, "completed_on")
+        if completed < parse_date(str(volunteer["applied_on"]), "applied_on"):
+            raise ValidationError("training cannot precede the application", code="bad_range")
+        score = (
+            bounded_int(score_percent, "score_percent", minimum=0, maximum=100)
+            if score_percent is not None
+            else None
+        )
+        validity = int(course["validity_months"])
+        expires = _add_months(completed, validity) - timedelta(days=1) if validity else None
         duplicate = conn.execute(
             "SELECT id FROM volunteer_training_completions WHERE volunteer_id = ?"
             " AND course_id = ? AND completed_on = ?",
@@ -1510,42 +1513,42 @@ def create_opportunity(
         raise ValidationError("the sign-up deadline cannot fall after the shift", code="bad_range")
     travel_cap = bounded_int(travel_cap_cents, "travel_cap_cents", minimum=0, maximum=MAX_CAP_CENTS)
     meal_cap = bounded_int(meal_cap_cents, "meal_cap_cents", minimum=0, maximum=MAX_CAP_CENTS)
-    venue = venues.get_venue(conn, venue_code) if venue_code is not None else None
-    if opportunity_kind == "performance" and performance_id is None:
-        raise ValidationError(
-            "a performance opportunity needs a performance", code="performance_required"
-        )
-    performance: dict[str, Any] | None = None
-    if performance_id is not None:
-        row = conn.execute(
-            "SELECT pf.*, st.venue_id FROM performances pf"
-            " JOIN stages st ON st.id = pf.stage_id WHERE pf.id = ?",
-            (performance_id,),
-        ).fetchone()
-        if row is None:
-            raise NotFoundError(
-                f"performance #{performance_id} does not exist", code="performance_not_found"
-            )
-        performance = dict(row)
-        if performance["status"] in ("cancelled", "postponed"):
-            raise StateError(
-                f"performance #{performance_id} is {performance['status']}",
-                code="performance_unavailable",
-            )
-        curtain = parse_datetime(str(performance["starts_at"]), "starts_at")
-        if not (curtain - timedelta(hours=6) <= start <= curtain + timedelta(hours=6)):
-            raise ValidationError(
-                "a performance shift must start within six hours of curtain",
-                code="shift_far_from_performance",
-            )
-        if venue is not None and int(venue["id"]) != int(performance["venue_id"]):
-            raise ValidationError(
-                "the venue does not match the performance's venue", code="venue_mismatch"
-            )
-    venue_id = (
-        int(venue["id"]) if venue else (int(performance["venue_id"]) if performance else None)
-    )
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code) if venue_code is not None else None
+        if opportunity_kind == "performance" and performance_id is None:
+            raise ValidationError(
+                "a performance opportunity needs a performance", code="performance_required"
+            )
+        performance: dict[str, Any] | None = None
+        if performance_id is not None:
+            row = conn.execute(
+                "SELECT pf.*, st.venue_id FROM performances pf"
+                " JOIN stages st ON st.id = pf.stage_id WHERE pf.id = ?",
+                (performance_id,),
+            ).fetchone()
+            if row is None:
+                raise NotFoundError(
+                    f"performance #{performance_id} does not exist", code="performance_not_found"
+                )
+            performance = dict(row)
+            if performance["status"] in ("cancelled", "postponed"):
+                raise StateError(
+                    f"performance #{performance_id} is {performance['status']}",
+                    code="performance_unavailable",
+                )
+            curtain = parse_datetime(str(performance["starts_at"]), "starts_at")
+            if not (curtain - timedelta(hours=6) <= start <= curtain + timedelta(hours=6)):
+                raise ValidationError(
+                    "a performance shift must start within six hours of curtain",
+                    code="shift_far_from_performance",
+                )
+            if venue is not None and int(venue["id"]) != int(performance["venue_id"]):
+                raise ValidationError(
+                    "the venue does not match the performance's venue", code="venue_mismatch"
+                )
+        venue_id = (
+            int(venue["id"]) if venue else (int(performance["venue_id"]) if performance else None)
+        )
         if conn.execute(
             "SELECT id FROM volunteer_opportunities WHERE code = ?", (opportunity_code,)
         ).fetchone():
@@ -1631,22 +1634,22 @@ def add_opportunity_role(
     min_age: int = 16,
 ) -> dict[str, Any]:
     """Add a role with capacity and gates to a draft/open opportunity."""
-    opportunity = get_opportunity(conn, code)
-    if opportunity["status"] not in ("draft", "open"):
-        raise StateError(
-            f"opportunity {opportunity['code']} is {opportunity['status']}",
-            code="opportunity_closed",
-        )
-    chosen_role = _choice(role, ROLES, "role")
-    places = bounded_int(capacity, "capacity", minimum=1, maximum=500)
-    training = (
-        _choice(required_training_kind, TRAINING_KINDS, "required_training_kind")
-        if required_training_kind
-        else None
-    )
-    skill = _choice(required_skill, SKILLS, "required_skill") if required_skill else None
-    age = bounded_int(min_age, "min_age", minimum=14, maximum=99)
     with mutate(conn):
+        opportunity = get_opportunity(conn, code)
+        if opportunity["status"] not in ("draft", "open"):
+            raise StateError(
+                f"opportunity {opportunity['code']} is {opportunity['status']}",
+                code="opportunity_closed",
+            )
+        chosen_role = _choice(role, ROLES, "role")
+        places = bounded_int(capacity, "capacity", minimum=1, maximum=500)
+        training = (
+            _choice(required_training_kind, TRAINING_KINDS, "required_training_kind")
+            if required_training_kind
+            else None
+        )
+        skill = _choice(required_skill, SKILLS, "required_skill") if required_skill else None
+        age = bounded_int(min_age, "min_age", minimum=14, maximum=99)
         if conn.execute(
             "SELECT id FROM volunteer_opportunity_roles" " WHERE opportunity_id = ? AND role = ?",
             (int(opportunity["id"]), chosen_role),
@@ -1691,32 +1694,32 @@ def set_role_capacity(
     on: str,
 ) -> dict[str, Any]:
     """Resize a role; never below confirmed sign-ups, promotes waitlist."""
-    opportunity = get_opportunity(conn, code)
-    if opportunity["status"] not in ("draft", "open"):
-        raise StateError(
-            f"opportunity {opportunity['code']} is {opportunity['status']}",
-            code="opportunity_closed",
-        )
-    chosen_role = _choice(role, ROLES, "role")
-    places = bounded_int(capacity, "capacity", minimum=1, maximum=500)
-    day = parse_date(on, "on")
-    row = conn.execute(
-        "SELECT id FROM volunteer_opportunity_roles WHERE opportunity_id = ? AND role = ?",
-        (int(opportunity["id"]), chosen_role),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(
-            f"opportunity {opportunity['code']} has no {chosen_role} role",
-            code="opportunity_role_not_found",
-        )
-    role_id = int(row["id"])
-    current = _role_view(conn, role_id)
-    if places < int(current["signed_up"]):
-        raise ConflictError(
-            f"capacity {places} is below {current['signed_up']} confirmed sign-ups",
-            code="capacity_below_signups",
-        )
     with mutate(conn):
+        opportunity = get_opportunity(conn, code)
+        if opportunity["status"] not in ("draft", "open"):
+            raise StateError(
+                f"opportunity {opportunity['code']} is {opportunity['status']}",
+                code="opportunity_closed",
+            )
+        chosen_role = _choice(role, ROLES, "role")
+        places = bounded_int(capacity, "capacity", minimum=1, maximum=500)
+        day = parse_date(on, "on")
+        row = conn.execute(
+            "SELECT id FROM volunteer_opportunity_roles WHERE opportunity_id = ? AND role = ?",
+            (int(opportunity["id"]), chosen_role),
+        ).fetchone()
+        if row is None:
+            raise NotFoundError(
+                f"opportunity {opportunity['code']} has no {chosen_role} role",
+                code="opportunity_role_not_found",
+            )
+        role_id = int(row["id"])
+        current = _role_view(conn, role_id)
+        if places < int(current["signed_up"]):
+            raise ConflictError(
+                f"capacity {places} is below {current['signed_up']} confirmed sign-ups",
+                code="capacity_below_signups",
+            )
         conn.execute(
             "UPDATE volunteer_opportunity_roles SET capacity = ? WHERE id = ?",
             (places, role_id),
@@ -1747,49 +1750,49 @@ def _opportunity_transition(
     on: str,
     note: str = "",
 ) -> dict[str, Any]:
-    opportunity = get_opportunity(conn, code)
-    day = parse_date(on, "on")
-    status = str(opportunity["status"])
-    start = parse_datetime(str(opportunity["starts_at"]), "starts_at")
-    end = parse_datetime(str(opportunity["ends_at"]), "ends_at")
-    allowed = {
-        "open": ("draft",),
-        "closed": ("open",),
-        "completed": ("open", "closed"),
-        "cancelled": ("draft", "open", "closed"),
-    }[target]
-    if status not in allowed:
-        raise StateError(
-            f"opportunity {opportunity['code']} is {status}, cannot become {target}",
-            code="bad_transition",
-        )
-    if target == "open" and not opportunity["roles"]:
-        raise StateError(
-            f"opportunity {opportunity['code']} has no roles to open",
-            code="opportunity_role_missing",
-        )
-    if target == "completed":
-        if day < end.date():
-            raise StateError(
-                f"opportunity {opportunity['code']} has not ended yet",
-                code="opportunity_not_ended",
-            )
-        pending = conn.execute(
-            "SELECT COUNT(*) AS n FROM volunteer_signups s"
-            " JOIN volunteer_opportunity_roles r ON r.id = s.opportunity_role_id"
-            " WHERE r.opportunity_id = ? AND s.status = 'signed_up'"
-            " AND s.attendance = 'pending'",
-            (int(opportunity["id"]),),
-        ).fetchone()
-        if int(pending["n"]):
-            raise StateError(
-                f"{pending['n']} confirmed sign-ups still lack attendance",
-                code="attendance_outstanding",
-            )
-    if target in ("closed", "cancelled") and not note:
-        raise ValidationError(f"a note is required to mark {target}", code="note_required")
-    opportunity_id = int(opportunity["id"])
     with mutate(conn):
+        opportunity = get_opportunity(conn, code)
+        day = parse_date(on, "on")
+        status = str(opportunity["status"])
+        start = parse_datetime(str(opportunity["starts_at"]), "starts_at")
+        end = parse_datetime(str(opportunity["ends_at"]), "ends_at")
+        allowed = {
+            "open": ("draft",),
+            "closed": ("open",),
+            "completed": ("open", "closed"),
+            "cancelled": ("draft", "open", "closed"),
+        }[target]
+        if status not in allowed:
+            raise StateError(
+                f"opportunity {opportunity['code']} is {status}, cannot become {target}",
+                code="bad_transition",
+            )
+        if target == "open" and not opportunity["roles"]:
+            raise StateError(
+                f"opportunity {opportunity['code']} has no roles to open",
+                code="opportunity_role_missing",
+            )
+        if target == "completed":
+            if day < end.date():
+                raise StateError(
+                    f"opportunity {opportunity['code']} has not ended yet",
+                    code="opportunity_not_ended",
+                )
+            pending = conn.execute(
+                "SELECT COUNT(*) AS n FROM volunteer_signups s"
+                " JOIN volunteer_opportunity_roles r ON r.id = s.opportunity_role_id"
+                " WHERE r.opportunity_id = ? AND s.status = 'signed_up'"
+                " AND s.attendance = 'pending'",
+                (int(opportunity["id"]),),
+            ).fetchone()
+            if int(pending["n"]):
+                raise StateError(
+                    f"{pending['n']} confirmed sign-ups still lack attendance",
+                    code="attendance_outstanding",
+                )
+        if target in ("closed", "cancelled") and not note:
+            raise ValidationError(f"a note is required to mark {target}", code="note_required")
+        opportunity_id = int(opportunity["id"])
         cancelled = 0
         if target == "cancelled":
             cursor = conn.execute(
@@ -2027,30 +2030,30 @@ def sign_up(
     waitlist: bool = False,
 ) -> dict[str, Any]:
     """Sign an eligible volunteer up, or waitlist them if full."""
-    volunteer = get_volunteer(conn, code)
-    opportunity = get_opportunity(conn, opportunity_code)
-    chosen_role = _choice(role, ROLES, "role")
-    role_row = next((r for r in opportunity["roles"] if r["role"] == chosen_role), None)
-    if role_row is None:
-        raise NotFoundError(
-            f"opportunity {opportunity['code']} has no {chosen_role} role",
-            code="opportunity_role_not_found",
-        )
-    day = parse_date(on, "on")
-    reasons = _eligibility_reasons(conn, volunteer, opportunity, role_row, on=day)
-    if reasons:
-        first_code, first_message = reasons[0]
-        if first_code == "signup_exists":
-            raise ConflictError(first_message, code=first_code)
-        raise StateError(first_message, code=first_code)
-    full = int(role_row["places_left"]) <= 0
-    if full and not waitlist:
-        raise ConflictError(
-            f"the {chosen_role} role on {opportunity['code']} is full",
-            code="role_full",
-        )
-    status = "waitlisted" if full else "signed_up"
     with mutate(conn):
+        volunteer = get_volunteer(conn, code)
+        opportunity = get_opportunity(conn, opportunity_code)
+        chosen_role = _choice(role, ROLES, "role")
+        role_row = next((r for r in opportunity["roles"] if r["role"] == chosen_role), None)
+        if role_row is None:
+            raise NotFoundError(
+                f"opportunity {opportunity['code']} has no {chosen_role} role",
+                code="opportunity_role_not_found",
+            )
+        day = parse_date(on, "on")
+        reasons = _eligibility_reasons(conn, volunteer, opportunity, role_row, on=day)
+        if reasons:
+            first_code, first_message = reasons[0]
+            if first_code == "signup_exists":
+                raise ConflictError(first_message, code=first_code)
+            raise StateError(first_message, code=first_code)
+        full = int(role_row["places_left"]) <= 0
+        if full and not waitlist:
+            raise ConflictError(
+                f"the {chosen_role} role on {opportunity['code']} is full",
+                code="role_full",
+            )
+        status = "waitlisted" if full else "signed_up"
         duplicate = conn.execute(
             "SELECT id FROM volunteer_signups WHERE volunteer_id = ?"
             " AND opportunity_role_id IN (SELECT id FROM volunteer_opportunity_roles"
@@ -2150,20 +2153,22 @@ def cancel_signup(
     at: str | None = None,
 ) -> dict[str, Any]:
     """Cancel a sign-up; inside 24h of the shift it costs a strike."""
-    signup = _signup_view(conn, signup_id)
-    if signup["status"] == "cancelled":
-        raise StateError(f"sign-up #{signup_id} is already cancelled", code="signup_cancelled")
-    day = parse_date(on, "on")
-    moment = parse_datetime(at, "at") if at else datetime(day.year, day.month, day.day, 12)
-    start = parse_datetime(str(signup["starts_at"]), "starts_at")
-    if moment.date() < parse_date(str(signup["signed_up_on"]), "signed_up_on"):
-        raise ValidationError("a sign-up cannot be cancelled before it was made", code="bad_range")
-    late = (
-        signup["status"] == "signed_up"
-        and start - timedelta(hours=LATE_CANCEL_HOURS) <= moment < start
-    )
-    strikes = LATE_CANCEL_STRIKES if late else 0
     with mutate(conn):
+        signup = _signup_view(conn, signup_id)
+        if signup["status"] == "cancelled":
+            raise StateError(f"sign-up #{signup_id} is already cancelled", code="signup_cancelled")
+        day = parse_date(on, "on")
+        moment = parse_datetime(at, "at") if at else datetime(day.year, day.month, day.day, 12)
+        start = parse_datetime(str(signup["starts_at"]), "starts_at")
+        if moment.date() < parse_date(str(signup["signed_up_on"]), "signed_up_on"):
+            raise ValidationError(
+                "a sign-up cannot be cancelled before it was made", code="bad_range"
+            )
+        late = (
+            signup["status"] == "signed_up"
+            and start - timedelta(hours=LATE_CANCEL_HOURS) <= moment < start
+        )
+        strikes = LATE_CANCEL_STRIKES if late else 0
         conn.execute(
             "UPDATE volunteer_signups SET status = 'cancelled', cancelled_on = ?,"
             " cancel_reason = ?, strikes = strikes + ? WHERE id = ?",
@@ -2286,52 +2291,58 @@ def record_attendance(
     note: str = "",
 ) -> dict[str, Any]:
     """Record attendance; credits minutes, strikes, badges, suspension."""
-    signup = _signup_view(conn, signup_id)
-    if signup["status"] != "signed_up":
-        raise StateError(
-            f"sign-up #{signup_id} is {signup['status']}, not confirmed",
-            code="signup_not_confirmed",
-        )
-    if signup["attendance"] != "pending":
-        raise StateError(
-            f"attendance for sign-up #{signup_id} is already {signup['attendance']}",
-            code="attendance_recorded",
-        )
-    result = _choice(outcome, ATTENDANCE_OUTCOMES, "outcome")
-    day = parse_date(on, "on")
-    start = parse_datetime(str(signup["starts_at"]), "starts_at")
-    end = parse_datetime(str(signup["ends_at"]), "ends_at")
-    if day < start.date():
-        raise ValidationError("attendance cannot precede the shift", code="bad_range")
-    credited = 0
-    strikes = 0
-    check_in = parse_datetime(checked_in_at, "checked_in_at") if checked_in_at else None
-    check_out = parse_datetime(checked_out_at, "checked_out_at") if checked_out_at else None
-    if result in ("attended", "late"):
-        if (check_in is None) != (check_out is None):
-            raise ValidationError("check-in and check-out must be given together", code="bad_range")
-        if check_in is not None and check_out is not None:
-            if check_out <= check_in:
-                raise ValidationError("check-out must follow check-in", code="bad_range")
-            if check_in.date() != start.date():
-                raise ValidationError("check-in must fall on the shift date", code="bad_range")
-            cap_end = end + timedelta(minutes=CREDIT_GRACE_MINUTES)
-            credited = _minutes(check_in, min(check_out, cap_end))
-            if credited < 1:
-                raise ValidationError("credited time must be at least a minute", code="bad_range")
-            if result == "attended" and check_in > start + timedelta(minutes=15):
-                result = "late"
-        else:
-            credited = _minutes(start, end)
-    else:
-        if check_in is not None or check_out is not None:
-            raise ValidationError(f"a {result} outcome takes no check-in times", code="bad_range")
-        if result == "no_show":
-            strikes = NO_SHOW_STRIKES
-        if result == "excused" and not note:
-            raise ValidationError("an excused absence needs a note", code="note_required")
-    volunteer_id = int(signup["volunteer_id"])
     with mutate(conn):
+        signup = _signup_view(conn, signup_id)
+        if signup["status"] != "signed_up":
+            raise StateError(
+                f"sign-up #{signup_id} is {signup['status']}, not confirmed",
+                code="signup_not_confirmed",
+            )
+        if signup["attendance"] != "pending":
+            raise StateError(
+                f"attendance for sign-up #{signup_id} is already {signup['attendance']}",
+                code="attendance_recorded",
+            )
+        result = _choice(outcome, ATTENDANCE_OUTCOMES, "outcome")
+        day = parse_date(on, "on")
+        start = parse_datetime(str(signup["starts_at"]), "starts_at")
+        end = parse_datetime(str(signup["ends_at"]), "ends_at")
+        if day < start.date():
+            raise ValidationError("attendance cannot precede the shift", code="bad_range")
+        credited = 0
+        strikes = 0
+        check_in = parse_datetime(checked_in_at, "checked_in_at") if checked_in_at else None
+        check_out = parse_datetime(checked_out_at, "checked_out_at") if checked_out_at else None
+        if result in ("attended", "late"):
+            if (check_in is None) != (check_out is None):
+                raise ValidationError(
+                    "check-in and check-out must be given together", code="bad_range"
+                )
+            if check_in is not None and check_out is not None:
+                if check_out <= check_in:
+                    raise ValidationError("check-out must follow check-in", code="bad_range")
+                if check_in.date() != start.date():
+                    raise ValidationError("check-in must fall on the shift date", code="bad_range")
+                cap_end = end + timedelta(minutes=CREDIT_GRACE_MINUTES)
+                credited = _minutes(check_in, min(check_out, cap_end))
+                if credited < 1:
+                    raise ValidationError(
+                        "credited time must be at least a minute", code="bad_range"
+                    )
+                if result == "attended" and check_in > start + timedelta(minutes=15):
+                    result = "late"
+            else:
+                credited = _minutes(start, end)
+        else:
+            if check_in is not None or check_out is not None:
+                raise ValidationError(
+                    f"a {result} outcome takes no check-in times", code="bad_range"
+                )
+            if result == "no_show":
+                strikes = NO_SHOW_STRIKES
+            if result == "excused" and not note:
+                raise ValidationError("an excused absence needs a note", code="note_required")
+        volunteer_id = int(signup["volunteer_id"])
         conn.execute(
             "UPDATE volunteer_signups SET attendance = ?, attendance_on = ?,"
             " checked_in_at = ?, checked_out_at = ?, credited_minutes = ?,"
@@ -2374,10 +2385,10 @@ def void_strike(
     conn: sqlite3.Connection, actor: str, signup_id: int, *, note: str
 ) -> dict[str, Any]:
     """Void a sign-up's strikes on appeal; suspension is not undone."""
-    signup = _signup_view(conn, signup_id)
-    if int(signup["strikes"]) == 0 or int(signup["strike_voided"]):
-        raise StateError(f"sign-up #{signup_id} has no live strikes", code="no_strikes")
     with mutate(conn):
+        signup = _signup_view(conn, signup_id)
+        if int(signup["strikes"]) == 0 or int(signup["strike_voided"]):
+            raise StateError(f"sign-up #{signup_id} has no live strikes", code="no_strikes")
         conn.execute(
             "UPDATE volunteer_signups SET strike_voided = 1, strike_note = ?" " WHERE id = ?",
             (clean_text(note, "note", max_length=500), signup_id),
@@ -2454,33 +2465,35 @@ def submit_claim(
     receipt_reference: str = "",
 ) -> dict[str, Any]:
     """Claim travel/meals against an attended shift, inside its cap."""
-    signup = _signup_view(conn, signup_id)
-    if signup["attendance"] not in ("attended", "late"):
-        raise StateError("expenses need an attended shift", code="shift_not_attended")
-    claim_code = clean_code(code, "claim code")
-    claim_kind = _choice(kind, EXPENSE_KINDS, "kind")
-    amount = bounded_int(amount_cents, "amount_cents", minimum=1, maximum=MAX_CAP_CENTS)
-    submitted = parse_date(submitted_on, "submitted_on")
-    shift_day = parse_datetime(str(signup["starts_at"]), "starts_at").date()
-    if submitted < shift_day:
-        raise ValidationError("a claim cannot precede the shift", code="bad_range")
-    if submitted > shift_day + timedelta(days=EXPENSE_WINDOW_DAYS):
-        raise StateError(
-            f"claims close {EXPENSE_WINDOW_DAYS} days after the shift",
-            code="claim_window_closed",
-        )
-    receipt = clean_text(receipt_reference, "receipt_reference", max_length=60, allow_empty=True)
-    if amount > RECEIPT_THRESHOLD_CENTS and not receipt:
-        raise ValidationError(
-            "claims over $25.00 need a receipt reference", code="receipt_required"
-        )
-    opportunity = get_opportunity(conn, str(signup["opportunity_code"]))
-    caps = {
-        "travel": int(opportunity["travel_cap_cents"]),
-        "meals": int(opportunity["meal_cap_cents"]),
-        "other": 0,
-    }
     with mutate(conn):
+        signup = _signup_view(conn, signup_id)
+        if signup["attendance"] not in ("attended", "late"):
+            raise StateError("expenses need an attended shift", code="shift_not_attended")
+        claim_code = clean_code(code, "claim code")
+        claim_kind = _choice(kind, EXPENSE_KINDS, "kind")
+        amount = bounded_int(amount_cents, "amount_cents", minimum=1, maximum=MAX_CAP_CENTS)
+        submitted = parse_date(submitted_on, "submitted_on")
+        shift_day = parse_datetime(str(signup["starts_at"]), "starts_at").date()
+        if submitted < shift_day:
+            raise ValidationError("a claim cannot precede the shift", code="bad_range")
+        if submitted > shift_day + timedelta(days=EXPENSE_WINDOW_DAYS):
+            raise StateError(
+                f"claims close {EXPENSE_WINDOW_DAYS} days after the shift",
+                code="claim_window_closed",
+            )
+        receipt = clean_text(
+            receipt_reference, "receipt_reference", max_length=60, allow_empty=True
+        )
+        if amount > RECEIPT_THRESHOLD_CENTS and not receipt:
+            raise ValidationError(
+                "claims over $25.00 need a receipt reference", code="receipt_required"
+            )
+        opportunity = get_opportunity(conn, str(signup["opportunity_code"]))
+        caps = {
+            "travel": int(opportunity["travel_cap_cents"]),
+            "meals": int(opportunity["meal_cap_cents"]),
+            "other": 0,
+        }
         if conn.execute(
             "SELECT id FROM volunteer_expense_claims WHERE code = ?", (claim_code,)
         ).fetchone():
@@ -2540,23 +2553,23 @@ def decide_claim(
     note: str = "",
 ) -> dict[str, Any]:
     """Approve or reject a claim; never by its own submitter."""
-    claim = get_claim(conn, code)
-    if claim["status"] != "submitted":
-        raise StateError(
-            f"claim {claim['code']} is already {claim['status']}", code="claim_decided"
-        )
-    if actor.strip().lower() == str(claim["submitted_by"]).strip().lower():
-        raise StateError(
-            "a claim must be decided by a different actor than its submitter",
-            code="self_approval",
-        )
-    day = parse_date(on, "on")
-    if day < parse_date(str(claim["submitted_on"]), "submitted_on"):
-        raise ValidationError("a decision cannot precede submission", code="bad_range")
-    if not approve and not note:
-        raise ValidationError("rejecting a claim needs a note", code="note_required")
-    target = "approved" if approve else "rejected"
     with mutate(conn):
+        claim = get_claim(conn, code)
+        if claim["status"] != "submitted":
+            raise StateError(
+                f"claim {claim['code']} is already {claim['status']}", code="claim_decided"
+            )
+        if actor.strip().lower() == str(claim["submitted_by"]).strip().lower():
+            raise StateError(
+                "a claim must be decided by a different actor than its submitter",
+                code="self_approval",
+            )
+        day = parse_date(on, "on")
+        if day < parse_date(str(claim["submitted_on"]), "submitted_on"):
+            raise ValidationError("a decision cannot precede submission", code="bad_range")
+        if not approve and not note:
+            raise ValidationError("rejecting a claim needs a note", code="note_required")
+        target = "approved" if approve else "rejected"
         conn.execute(
             "UPDATE volunteer_expense_claims SET status = ?, decided_on = ?,"
             " decided_by = ?, decision_note = ? WHERE id = ?",
@@ -2588,15 +2601,16 @@ def pay_claim(
     reference: str = "",
 ) -> dict[str, Any]:
     """Pay an approved claim, recording the payment reference."""
-    claim = get_claim(conn, code)
-    if claim["status"] != "approved":
-        raise StateError(
-            f"claim {claim['code']} is {claim['status']}, not approved", code="claim_not_approved"
-        )
-    day = parse_date(paid_on, "paid_on")
-    if day < parse_date(str(claim["decided_on"]), "decided_on"):
-        raise ValidationError("payment cannot precede approval", code="bad_range")
     with mutate(conn):
+        claim = get_claim(conn, code)
+        if claim["status"] != "approved":
+            raise StateError(
+                f"claim {claim['code']} is {claim['status']}, not approved",
+                code="claim_not_approved",
+            )
+        day = parse_date(paid_on, "paid_on")
+        if day < parse_date(str(claim["decided_on"]), "decided_on"):
+            raise ValidationError("payment cannot precede approval", code="bad_range")
         conn.execute(
             "UPDATE volunteer_expense_claims SET status = 'paid', paid_on = ?,"
             " payment_reference = ? WHERE id = ?",

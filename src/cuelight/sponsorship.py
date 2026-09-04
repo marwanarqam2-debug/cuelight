@@ -499,17 +499,17 @@ def set_sponsor_status(
     never sits under a sponsor the desk has written off.
     """
     choice(status, SPONSOR_STATUSES, "status")
-    sponsor = _sponsor_row(conn, code)
-    if sponsor["status"] == status:
-        raise StateError(f"sponsor {sponsor['code']} is already {status}", code="no_change")
-    if status not in SPONSOR_TRANSITIONS[str(sponsor["status"])]:
-        raise StateError(
-            f"sponsor {sponsor['code']} cannot go {sponsor['status']} -> {status}",
-            code="bad_transition",
-        )
-    if status == "blocked" and not reason.strip():
-        raise ValidationError("blocking a sponsor needs a reason", code="reason_required")
     with mutate(conn):
+        sponsor = _sponsor_row(conn, code)
+        if sponsor["status"] == status:
+            raise StateError(f"sponsor {sponsor['code']} is already {status}", code="no_change")
+        if status not in SPONSOR_TRANSITIONS[str(sponsor["status"])]:
+            raise StateError(
+                f"sponsor {sponsor['code']} cannot go {sponsor['status']} -> {status}",
+                code="bad_transition",
+            )
+        if status == "blocked" and not reason.strip():
+            raise ValidationError("blocking a sponsor needs a reason", code="reason_required")
         if status in ("lapsed", "blocked"):
             live = conn.execute(
                 "SELECT COUNT(*) AS n FROM sponsorship_agreements"
@@ -549,8 +549,8 @@ def update_sponsor_contact(
     sector: str | None = None,
 ) -> dict[str, Any]:
     """Replace a sponsor's contact (and optionally its sector)."""
-    sponsor = _sponsor_row(conn, code)
     with mutate(conn):
+        sponsor = _sponsor_row(conn, code)
         conn.execute(
             "UPDATE sponsors SET contact_name = ?, contact_email = ?, sector = ?" " WHERE id = ?",
             (
@@ -599,8 +599,8 @@ def add_package(
     package_code = clean_code(code, "package code")
     bounded_int(headline_value_cents, "headline_value_cents", minimum=1, maximum=MAX_MONEY_CENTS)
     bounded_int(max_available, "max_available", minimum=1, maximum=1000)
-    production = productions.get_production(conn, production_code) if production_code else None
     with mutate(conn):
+        production = productions.get_production(conn, production_code) if production_code else None
         taken = conn.execute(
             "SELECT id FROM sponsorship_packages WHERE code = ?", (package_code,)
         ).fetchone()
@@ -688,17 +688,17 @@ def set_package_status(
     with nothing promised in return is a donation ask, not sponsorship.
     """
     choice(status, PACKAGE_STATUSES, "status")
-    package = _package_row(conn, code)
-    if package["status"] == status:
-        raise StateError(f"package {package['code']} is already {status}", code="no_change")
-    if status == "draft":
-        raise StateError("a package cannot return to draft", code="no_return_to_draft")
-    if status == "on_sale" and int(package["benefit_lines"]) == 0:
-        raise StateError(
-            f"package {package['code']} has no template benefits; add one before selling it",
-            code="package_has_no_benefits",
-        )
     with mutate(conn):
+        package = _package_row(conn, code)
+        if package["status"] == status:
+            raise StateError(f"package {package['code']} is already {status}", code="no_change")
+        if status == "draft":
+            raise StateError("a package cannot return to draft", code="no_return_to_draft")
+        if status == "on_sale" and int(package["benefit_lines"]) == 0:
+            raise StateError(
+                f"package {package['code']} has no template benefits; add one before selling it",
+                code="package_has_no_benefits",
+            )
         conn.execute(
             "UPDATE sponsorship_packages SET status = ? WHERE id = ?", (status, package["id"])
         )
@@ -718,9 +718,9 @@ def set_package_headline(
 ) -> dict[str, Any]:
     """Reprice the headline; existing agreements keep their snapshot."""
     bounded_int(headline_value_cents, "headline_value_cents", minimum=1, maximum=MAX_MONEY_CENTS)
-    package = _package_row(conn, code)
-    _require_package_editable(package, "repricing it")
     with mutate(conn):
+        package = _package_row(conn, code)
+        _require_package_editable(package, "repricing it")
         conn.execute(
             "UPDATE sponsorship_packages SET headline_value_cents = ? WHERE id = ?",
             (headline_value_cents, package["id"]),
@@ -745,14 +745,14 @@ def set_package_inventory(
 ) -> dict[str, Any]:
     """Change the inventory cap, never below slots already held."""
     bounded_int(max_available, "max_available", minimum=1, maximum=1000)
-    package = _package_row(conn, code)
-    if max_available < int(package["slots_taken"]):
-        raise ConflictError(
-            f"package {package['code']} already has {package['slots_taken']}"
-            " signed/active agreement(s); the cap cannot drop below that",
-            code="cap_below_holders",
-        )
     with mutate(conn):
+        package = _package_row(conn, code)
+        if max_available < int(package["slots_taken"]):
+            raise ConflictError(
+                f"package {package['code']} already has {package['slots_taken']}"
+                " signed/active agreement(s); the cap cannot drop below that",
+                code="cap_below_holders",
+            )
         conn.execute(
             "UPDATE sponsorship_packages SET max_available = ? WHERE id = ?",
             (max_available, package["id"]),
@@ -786,10 +786,10 @@ def add_package_benefit(
     choice(kind, BENEFIT_KINDS, "kind")
     bounded_int(quantity, "quantity", minimum=1, maximum=100_000)
     bounded_int(unit_value_cents, "unit_value_cents", minimum=0, maximum=MAX_MONEY_CENTS)
-    package = _package_row(conn, code)
-    _require_package_editable(package, "editing its benefit template")
-    label = clean_text(description, "description", max_length=500)
     with mutate(conn):
+        package = _package_row(conn, code)
+        _require_package_editable(package, "editing its benefit template")
+        label = clean_text(description, "description", max_length=500)
         duplicate = conn.execute(
             "SELECT id FROM sponsorship_package_benefits"
             " WHERE package_id = ? AND kind = ? AND description = ?",
@@ -824,9 +824,9 @@ def remove_package_benefit(
     conn: sqlite3.Connection, actor: str, code: str, benefit_id: int
 ) -> dict[str, Any]:
     """Drop one template line (draft/withdrawn packages only)."""
-    package = _package_row(conn, code)
-    _require_package_editable(package, "editing its benefit template")
     with mutate(conn):
+        package = _package_row(conn, code)
+        _require_package_editable(package, "editing its benefit template")
         removed = conn.execute(
             "DELETE FROM sponsorship_package_benefits WHERE id = ? AND package_id = ?",
             (benefit_id, package["id"]),
@@ -970,26 +970,26 @@ def create_agreement(
     and are promoted to active when they sign.
     """
     agreement_code = clean_code(code, "agreement code")
-    sponsor = _sponsor_row(conn, sponsor_code)
-    if sponsor["status"] in ("blocked", "lapsed"):
-        raise StateError(
-            f"sponsor {sponsor['code']} is {sponsor['status']}; no new agreements",
-            code="sponsor_not_eligible",
-        )
-    package = _package_row(conn, package_code)
-    if package["status"] != "on_sale":
-        raise StateError(
-            f"package {package['code']} is {package['status']}, not on sale",
-            code="package_not_on_sale",
-        )
-    starts = parse_date(term_start, "term_start")
-    ends = parse_date(term_end, "term_end")
-    if ends < starts:
-        raise ValidationError("term_end is before term_start", code="bad_date_range")
-    if (ends - starts).days > 3653:
-        raise ValidationError("a term may not exceed ten years", code="term_too_long")
-    total = _check_agreement_value(package, cash_cents, in_kind_cents)
     with mutate(conn):
+        sponsor = _sponsor_row(conn, sponsor_code)
+        if sponsor["status"] in ("blocked", "lapsed"):
+            raise StateError(
+                f"sponsor {sponsor['code']} is {sponsor['status']}; no new agreements",
+                code="sponsor_not_eligible",
+            )
+        package = _package_row(conn, package_code)
+        if package["status"] != "on_sale":
+            raise StateError(
+                f"package {package['code']} is {package['status']}, not on sale",
+                code="package_not_on_sale",
+            )
+        starts = parse_date(term_start, "term_start")
+        ends = parse_date(term_end, "term_end")
+        if ends < starts:
+            raise ValidationError("term_end is before term_start", code="bad_date_range")
+        if (ends - starts).days > 3653:
+            raise ValidationError("a term may not exceed ten years", code="term_too_long")
+        total = _check_agreement_value(package, cash_cents, in_kind_cents)
         taken = conn.execute(
             "SELECT id FROM sponsorship_agreements WHERE code = ?", (agreement_code,)
         ).fetchone()
@@ -1046,23 +1046,23 @@ def set_agreement_value(
     The headline floor still applies, and the cash may not drop below
     instalments already scheduled -- trim the schedule first.
     """
-    agreement = _agreement_row(conn, code)
-    if agreement["status"] not in ("draft", "proposed"):
-        raise StateError(
-            f"agreement {agreement['code']} is {agreement['status']}; its value is locked",
-            code="agreement_locked",
-        )
-    package = _package_row(conn, str(agreement["package_code"]))
-    snapshot = dict(package)
-    snapshot["headline_value_cents"] = agreement["headline_snapshot_cents"]
-    total = _check_agreement_value(snapshot, cash_cents, in_kind_cents)
-    scheduled = _scheduled_cents(conn, int(agreement["id"]))
-    if cash_cents < scheduled:
-        raise ConflictError(
-            "cash would drop below instalments already scheduled;" " remove instalments first",
-            code="cash_below_schedule",
-        )
     with mutate(conn):
+        agreement = _agreement_row(conn, code)
+        if agreement["status"] not in ("draft", "proposed"):
+            raise StateError(
+                f"agreement {agreement['code']} is {agreement['status']}; its value is locked",
+                code="agreement_locked",
+            )
+        package = _package_row(conn, str(agreement["package_code"]))
+        snapshot = dict(package)
+        snapshot["headline_value_cents"] = agreement["headline_snapshot_cents"]
+        total = _check_agreement_value(snapshot, cash_cents, in_kind_cents)
+        scheduled = _scheduled_cents(conn, int(agreement["id"]))
+        if cash_cents < scheduled:
+            raise ConflictError(
+                "cash would drop below instalments already scheduled;" " remove instalments first",
+                code="cash_below_schedule",
+            )
         conn.execute(
             "UPDATE sponsorship_agreements SET cash_cents = ?, in_kind_cents = ?,"
             " total_cents = ? WHERE id = ?",
@@ -1083,28 +1083,28 @@ def propose_agreement(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str
 ) -> dict[str, Any]:
     """Send a draft to the sponsor: draft -> proposed."""
-    agreement = _agreement_row(conn, code)
-    if agreement["status"] != "draft":
-        raise StateError(
-            f"agreement {agreement['code']} is {agreement['status']}, not a draft",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
-    _starts, ends = _term(agreement)
-    if day > ends:
-        raise ValidationError("the term has already ended", code="term_passed")
-    if agreement["sponsor_status"] in ("blocked", "lapsed"):
-        raise StateError(
-            f"sponsor {agreement['sponsor_code']} is {agreement['sponsor_status']}",
-            code="sponsor_not_eligible",
-        )
-    package = _package_row(conn, str(agreement["package_code"]))
-    if package["status"] != "on_sale":
-        raise StateError(
-            f"package {package['code']} is {package['status']}, not on sale",
-            code="package_not_on_sale",
-        )
     with mutate(conn):
+        agreement = _agreement_row(conn, code)
+        if agreement["status"] != "draft":
+            raise StateError(
+                f"agreement {agreement['code']} is {agreement['status']}, not a draft",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
+        _starts, ends = _term(agreement)
+        if day > ends:
+            raise ValidationError("the term has already ended", code="term_passed")
+        if agreement["sponsor_status"] in ("blocked", "lapsed"):
+            raise StateError(
+                f"sponsor {agreement['sponsor_code']} is {agreement['sponsor_status']}",
+                code="sponsor_not_eligible",
+            )
+        package = _package_row(conn, str(agreement["package_code"]))
+        if package["status"] != "on_sale":
+            raise StateError(
+                f"package {package['code']} is {package['status']}, not on sale",
+                code="package_not_on_sale",
+            )
         conn.execute(
             "UPDATE sponsorship_agreements SET status = 'proposed', proposed_on = ?"
             " WHERE id = ?",
@@ -1125,15 +1125,15 @@ def decline_agreement(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str, reason: str
 ) -> dict[str, Any]:
     """Record the sponsor declining a draft or proposal, with a reason."""
-    agreement = _agreement_row(conn, code)
-    if agreement["status"] not in ("draft", "proposed"):
-        raise StateError(
-            f"agreement {agreement['code']} is {agreement['status']}; only a draft"
-            " or proposal can be declined",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
     with mutate(conn):
+        agreement = _agreement_row(conn, code)
+        if agreement["status"] not in ("draft", "proposed"):
+            raise StateError(
+                f"agreement {agreement['code']} is {agreement['status']}; only a draft"
+                " or proposal can be declined",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
         conn.execute(
             "UPDATE sponsorship_agreements SET status = 'declined', declined_on = ?,"
             " decline_reason = ? WHERE id = ?",
@@ -1159,24 +1159,24 @@ def sign_agreement(
     end. A prospect sponsor becomes active on signing. The package
     benefit template is copied onto the agreement here, once.
     """
-    agreement = _agreement_row(conn, code)
-    if agreement["status"] != "proposed":
-        raise StateError(
-            f"agreement {agreement['code']} is {agreement['status']}, not proposed",
-            code="bad_transition",
-        )
-    day = parse_date(signed_on, "signed_on")
-    _starts, ends = _term(agreement)
-    if agreement["proposed_on"] is not None and day.isoformat() < str(agreement["proposed_on"]):
-        raise ValidationError("signed_on is before the proposal date", code="bad_date_range")
-    if day > ends:
-        raise ValidationError("signed_on is after the term end", code="signed_after_term")
-    if agreement["sponsor_status"] in ("blocked", "lapsed"):
-        raise StateError(
-            f"sponsor {agreement['sponsor_code']} is {agreement['sponsor_status']}",
-            code="sponsor_not_eligible",
-        )
     with mutate(conn):
+        agreement = _agreement_row(conn, code)
+        if agreement["status"] != "proposed":
+            raise StateError(
+                f"agreement {agreement['code']} is {agreement['status']}, not proposed",
+                code="bad_transition",
+            )
+        day = parse_date(signed_on, "signed_on")
+        _starts, ends = _term(agreement)
+        if agreement["proposed_on"] is not None and day.isoformat() < str(agreement["proposed_on"]):
+            raise ValidationError("signed_on is before the proposal date", code="bad_date_range")
+        if day > ends:
+            raise ValidationError("signed_on is after the term end", code="signed_after_term")
+        if agreement["sponsor_status"] in ("blocked", "lapsed"):
+            raise StateError(
+                f"sponsor {agreement['sponsor_code']} is {agreement['sponsor_status']}",
+                code="sponsor_not_eligible",
+            )
         _check_inventory_cap(conn, agreement)
         conn.execute(
             "UPDATE sponsorship_agreements SET status = 'signed', signed_on = ?" " WHERE id = ?",
@@ -1218,34 +1218,36 @@ def activate_agreement(
     days before the term starts and never after it ends, and not
     before the signing date.
     """
-    agreement = _agreement_row(conn, code)
-    if agreement["status"] != "signed":
-        raise StateError(
-            f"agreement {agreement['code']} is {agreement['status']}, not signed",
-            code="bad_transition",
-        )
-    if agreement["signed_on"] is None:
-        raise StateError(f"agreement {agreement['code']} has no signed_on date", code="not_signed")
-    day = parse_date(on, "on")
-    starts, ends = _term(agreement)
-    if day.isoformat() < str(agreement["signed_on"]):
-        raise ValidationError("activation is before the signing date", code="bad_date_range")
-    if day < starts - timedelta(days=TERM_WINDOW_DAYS):
-        raise ValidationError(
-            f"activation is more than {TERM_WINDOW_DAYS} days before the term starts",
-            code="activation_too_early",
-        )
-    if day > ends:
-        raise ValidationError("the term has already ended", code="term_passed")
-    scheduled = _scheduled_cents(conn, int(agreement["id"]))
-    cash = int(agreement["cash_cents"])
-    if scheduled != cash:
-        raise StateError(
-            f"instalments schedule {scheduled} of {cash} cents of cash;"
-            " they must sum exactly to the cash amount before activation",
-            code="schedule_incomplete",
-        )
     with mutate(conn):
+        agreement = _agreement_row(conn, code)
+        if agreement["status"] != "signed":
+            raise StateError(
+                f"agreement {agreement['code']} is {agreement['status']}, not signed",
+                code="bad_transition",
+            )
+        if agreement["signed_on"] is None:
+            raise StateError(
+                f"agreement {agreement['code']} has no signed_on date", code="not_signed"
+            )
+        day = parse_date(on, "on")
+        starts, ends = _term(agreement)
+        if day.isoformat() < str(agreement["signed_on"]):
+            raise ValidationError("activation is before the signing date", code="bad_date_range")
+        if day < starts - timedelta(days=TERM_WINDOW_DAYS):
+            raise ValidationError(
+                f"activation is more than {TERM_WINDOW_DAYS} days before the term starts",
+                code="activation_too_early",
+            )
+        if day > ends:
+            raise ValidationError("the term has already ended", code="term_passed")
+        scheduled = _scheduled_cents(conn, int(agreement["id"]))
+        cash = int(agreement["cash_cents"])
+        if scheduled != cash:
+            raise StateError(
+                f"instalments schedule {scheduled} of {cash} cents of cash;"
+                " they must sum exactly to the cash amount before activation",
+                code="schedule_incomplete",
+            )
         conn.execute(
             "UPDATE sponsorship_agreements SET status = 'active', activated_on = ?" " WHERE id = ?",
             (day.isoformat(), agreement["id"]),
@@ -1270,21 +1272,21 @@ def complete_agreement(
     the term, so they are marked missed. Outstanding cash stays
     collectable on the completed agreement.
     """
-    agreement = _agreement_row(conn, code)
-    if agreement["status"] != "active":
-        raise StateError(
-            f"agreement {agreement['code']} is {agreement['status']}, not active",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
-    _starts, ends = _term(agreement)
-    if day <= ends:
-        raise StateError(
-            f"agreement {agreement['code']} runs to {ends.isoformat()};"
-            " it can complete only after the term ends",
-            code="term_not_ended",
-        )
     with mutate(conn):
+        agreement = _agreement_row(conn, code)
+        if agreement["status"] != "active":
+            raise StateError(
+                f"agreement {agreement['code']} is {agreement['status']}, not active",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
+        _starts, ends = _term(agreement)
+        if day <= ends:
+            raise StateError(
+                f"agreement {agreement['code']} runs to {ends.isoformat()};"
+                " it can complete only after the term ends",
+                code="term_not_ended",
+            )
         missed, _waived = _close_open_benefits(
             conn, int(agreement["id"]), on=day, reason="agreement completed"
         )
@@ -1315,19 +1317,19 @@ def terminate_agreement(
     waived under the termination reason. Cash already owed stays
     payable (and refundable) on the terminated agreement.
     """
-    agreement = _agreement_row(conn, code)
-    if agreement["status"] not in HOLDING_STATUSES:
-        raise StateError(
-            f"agreement {agreement['code']} is {agreement['status']}; only a signed"
-            " or active agreement can be terminated",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
-    _require_inside_term(agreement, day, "on")
-    if agreement["signed_on"] is not None and day.isoformat() < str(agreement["signed_on"]):
-        raise ValidationError("termination is before the signing date", code="bad_date_range")
-    label = clean_text(reason, "reason")
     with mutate(conn):
+        agreement = _agreement_row(conn, code)
+        if agreement["status"] not in HOLDING_STATUSES:
+            raise StateError(
+                f"agreement {agreement['code']} is {agreement['status']}; only a signed"
+                " or active agreement can be terminated",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
+        _require_inside_term(agreement, day, "on")
+        if agreement["signed_on"] is not None and day.isoformat() < str(agreement["signed_on"]):
+            raise ValidationError("termination is before the signing date", code="bad_date_range")
+        label = clean_text(reason, "reason")
         missed, waived = _close_open_benefits(
             conn, int(agreement["id"]), on=day, reason=f"agreement terminated: {label}"
         )
@@ -1377,17 +1379,17 @@ def add_benefit(
     choice(kind, BENEFIT_KINDS, "kind")
     bounded_int(quantity, "quantity", minimum=1, maximum=100_000)
     bounded_int(unit_value_cents, "unit_value_cents", minimum=0, maximum=MAX_MONEY_CENTS)
-    agreement = _agreement_row(conn, code)
-    if agreement["status"] not in ("draft", "proposed", "signed", "active"):
-        raise StateError(
-            f"agreement {agreement['code']} is {agreement['status']};"
-            " no new benefits can be promised",
-            code="agreement_closed",
-        )
-    due = parse_date(due_on, "due_on")
-    _require_inside_term(agreement, due, "due_on")
-    label = clean_text(description, "description", max_length=500)
     with mutate(conn):
+        agreement = _agreement_row(conn, code)
+        if agreement["status"] not in ("draft", "proposed", "signed", "active"):
+            raise StateError(
+                f"agreement {agreement['code']} is {agreement['status']};"
+                " no new benefits can be promised",
+                code="agreement_closed",
+            )
+        due = parse_date(due_on, "due_on")
+        _require_inside_term(agreement, due, "due_on")
+        label = clean_text(description, "description", max_length=500)
         cursor = conn.execute(
             "INSERT INTO sponsorship_benefits"
             " (agreement_id, kind, description, quantity, unit_value_cents,"
@@ -1421,20 +1423,20 @@ def remove_benefit(
     conn: sqlite3.Connection, actor: str, code: str, benefit_id: int
 ) -> dict[str, Any]:
     """Drop a promised benefit that nothing has been delivered against."""
-    agreement = _agreement_row(conn, code)
-    benefit = _benefit_row(conn, int(agreement["id"]), benefit_id)
-    if benefit["status"] != "promised" or int(benefit["delivered_quantity"]) > 0:
-        raise StateError(
-            f"benefit {benefit_id} is {benefit['status']}; only an untouched"
-            " promised benefit can be removed (waive it instead)",
-            code="benefit_not_removable",
-        )
-    if agreement["status"] in ("completed", "declined", "terminated"):
-        raise StateError(
-            f"agreement {agreement['code']} is {agreement['status']}",
-            code="agreement_closed",
-        )
     with mutate(conn):
+        agreement = _agreement_row(conn, code)
+        benefit = _benefit_row(conn, int(agreement["id"]), benefit_id)
+        if benefit["status"] != "promised" or int(benefit["delivered_quantity"]) > 0:
+            raise StateError(
+                f"benefit {benefit_id} is {benefit['status']}; only an untouched"
+                " promised benefit can be removed (waive it instead)",
+                code="benefit_not_removable",
+            )
+        if agreement["status"] in ("completed", "declined", "terminated"):
+            raise StateError(
+                f"agreement {agreement['code']} is {agreement['status']}",
+                code="agreement_closed",
+            )
         conn.execute("DELETE FROM sponsorship_benefits WHERE id = ?", (benefit_id,))
         audit.record(
             conn,
@@ -1487,28 +1489,30 @@ def schedule_benefit(
     inside the term. Only promised/scheduled benefits on a signed or
     active agreement can be scheduled.
     """
-    agreement = _agreement_row(conn, code)
-    benefit = _benefit_row(conn, int(agreement["id"]), benefit_id)
-    if agreement["status"] not in HOLDING_STATUSES:
-        raise StateError(
-            f"agreement {agreement['code']} is {agreement['status']}; benefits"
-            " schedule once it is signed",
-            code="agreement_not_signed",
-        )
-    if benefit["status"] not in ("promised", "scheduled"):
-        raise StateError(
-            f"benefit {benefit_id} is {benefit['status']}; it cannot be scheduled",
-            code="bad_transition",
-        )
-    day = parse_date(scheduled_on, "scheduled_on")
-    _require_inside_term(agreement, day, "scheduled_on")
-    due = parse_date(due_on, "due_on") if due_on else parse_date(str(benefit["due_on"]), "due_on")
-    _require_inside_term(agreement, due, "due_on")
-    if day > due:
-        raise ValidationError(
-            "scheduled_on is after the benefit due date", code="scheduled_after_due"
-        )
     with mutate(conn):
+        agreement = _agreement_row(conn, code)
+        benefit = _benefit_row(conn, int(agreement["id"]), benefit_id)
+        if agreement["status"] not in HOLDING_STATUSES:
+            raise StateError(
+                f"agreement {agreement['code']} is {agreement['status']}; benefits"
+                " schedule once it is signed",
+                code="agreement_not_signed",
+            )
+        if benefit["status"] not in ("promised", "scheduled"):
+            raise StateError(
+                f"benefit {benefit_id} is {benefit['status']}; it cannot be scheduled",
+                code="bad_transition",
+            )
+        day = parse_date(scheduled_on, "scheduled_on")
+        _require_inside_term(agreement, day, "scheduled_on")
+        due = (
+            parse_date(due_on, "due_on") if due_on else parse_date(str(benefit["due_on"]), "due_on")
+        )
+        _require_inside_term(agreement, due, "due_on")
+        if day > due:
+            raise ValidationError(
+                "scheduled_on is after the benefit due date", code="scheduled_after_due"
+            )
         conn.execute(
             "UPDATE sponsorship_benefits SET status = 'scheduled', scheduled_on = ?,"
             " due_on = ? WHERE id = ?",
@@ -1541,32 +1545,32 @@ def deliver_benefit(
     delivered quantity raised; delivering the last unit marks it
     delivered. Delivery outside the term is refused outright.
     """
-    agreement = _agreement_row(conn, code)
-    benefit = _benefit_row(conn, int(agreement["id"]), benefit_id)
-    if agreement["status"] not in HOLDING_STATUSES:
-        raise StateError(
-            f"agreement {agreement['code']} is {agreement['status']}; benefits"
-            " deliver only while it is signed or active",
-            code="agreement_not_signed",
-        )
-    if benefit["status"] != "scheduled":
-        raise StateError(
-            f"benefit {benefit_id} is {benefit['status']}; schedule it before delivering",
-            code="bad_transition",
-        )
-    day = parse_date(delivered_on, "delivered_on")
-    _require_inside_term(agreement, day, "delivered_on")
-    remaining = int(benefit["quantity"]) - int(benefit["delivered_quantity"])
-    delivered_now = remaining if quantity is None else quantity
-    bounded_int(delivered_now, "quantity", minimum=1, maximum=100_000)
-    if delivered_now > remaining:
-        raise ValidationError(
-            f"only {remaining} of benefit {benefit_id} remain undelivered",
-            code="delivery_exceeds_promise",
-        )
-    new_delivered = int(benefit["delivered_quantity"]) + delivered_now
-    complete = new_delivered == int(benefit["quantity"])
     with mutate(conn):
+        agreement = _agreement_row(conn, code)
+        benefit = _benefit_row(conn, int(agreement["id"]), benefit_id)
+        if agreement["status"] not in HOLDING_STATUSES:
+            raise StateError(
+                f"agreement {agreement['code']} is {agreement['status']}; benefits"
+                " deliver only while it is signed or active",
+                code="agreement_not_signed",
+            )
+        if benefit["status"] != "scheduled":
+            raise StateError(
+                f"benefit {benefit_id} is {benefit['status']}; schedule it before delivering",
+                code="bad_transition",
+            )
+        day = parse_date(delivered_on, "delivered_on")
+        _require_inside_term(agreement, day, "delivered_on")
+        remaining = int(benefit["quantity"]) - int(benefit["delivered_quantity"])
+        delivered_now = remaining if quantity is None else quantity
+        bounded_int(delivered_now, "quantity", minimum=1, maximum=100_000)
+        if delivered_now > remaining:
+            raise ValidationError(
+                f"only {remaining} of benefit {benefit_id} remain undelivered",
+                code="delivery_exceeds_promise",
+            )
+        new_delivered = int(benefit["delivered_quantity"]) + delivered_now
+        complete = new_delivered == int(benefit["quantity"])
         conn.execute(
             "UPDATE sponsorship_benefits SET delivered_quantity = ?,"
             " last_delivered_on = ?, status = ?, delivered_on = ? WHERE id = ?",
@@ -1607,21 +1611,21 @@ def waive_benefit(
     reason: str,
 ) -> dict[str, Any]:
     """Waive the undelivered remainder of a benefit, with a reason."""
-    agreement = _agreement_row(conn, code)
-    benefit = _benefit_row(conn, int(agreement["id"]), benefit_id)
-    if benefit["status"] not in ("promised", "scheduled"):
-        raise StateError(
-            f"benefit {benefit_id} is {benefit['status']}; it cannot be waived",
-            code="bad_transition",
-        )
-    if agreement["status"] in ("completed", "declined", "terminated"):
-        raise StateError(
-            f"agreement {agreement['code']} is {agreement['status']}",
-            code="agreement_closed",
-        )
-    day = parse_date(on, "on")
-    label = clean_text(reason, "reason")
     with mutate(conn):
+        agreement = _agreement_row(conn, code)
+        benefit = _benefit_row(conn, int(agreement["id"]), benefit_id)
+        if benefit["status"] not in ("promised", "scheduled"):
+            raise StateError(
+                f"benefit {benefit_id} is {benefit['status']}; it cannot be waived",
+                code="bad_transition",
+            )
+        if agreement["status"] in ("completed", "declined", "terminated"):
+            raise StateError(
+                f"agreement {agreement['code']} is {agreement['status']}",
+                code="agreement_closed",
+            )
+        day = parse_date(on, "on")
+        label = clean_text(reason, "reason")
         conn.execute(
             "UPDATE sponsorship_benefits SET status = 'waived', waived_on = ?,"
             " waive_reason = ? WHERE id = ?",
@@ -1642,20 +1646,20 @@ def mark_benefit_missed(
     conn: sqlite3.Connection, actor: str, code: str, benefit_id: int, *, on: str
 ) -> dict[str, Any]:
     """Mark a benefit missed once its due date has passed undelivered."""
-    agreement = _agreement_row(conn, code)
-    benefit = _benefit_row(conn, int(agreement["id"]), benefit_id)
-    if benefit["status"] not in ("promised", "scheduled"):
-        raise StateError(
-            f"benefit {benefit_id} is {benefit['status']}; it cannot be missed",
-            code="bad_transition",
-        )
-    day = parse_date(on, "on")
-    if day.isoformat() <= str(benefit["due_on"]):
-        raise StateError(
-            f"benefit {benefit_id} is due {benefit['due_on']}; it is not missed yet",
-            code="benefit_not_overdue",
-        )
     with mutate(conn):
+        agreement = _agreement_row(conn, code)
+        benefit = _benefit_row(conn, int(agreement["id"]), benefit_id)
+        if benefit["status"] not in ("promised", "scheduled"):
+            raise StateError(
+                f"benefit {benefit_id} is {benefit['status']}; it cannot be missed",
+                code="bad_transition",
+            )
+        day = parse_date(on, "on")
+        if day.isoformat() <= str(benefit["due_on"]):
+            raise StateError(
+                f"benefit {benefit_id} is due {benefit['due_on']}; it is not missed yet",
+                code="benefit_not_overdue",
+            )
         conn.execute(
             "UPDATE sponsorship_benefits SET status = 'missed', missed_on = ? WHERE id = ?",
             (day.isoformat(), benefit_id),
@@ -1707,16 +1711,16 @@ def add_instalment(
     """Schedule one cash instalment; the schedule may not exceed the cash."""
     bounded_int(seq, "seq", minimum=1, maximum=1000)
     bounded_int(amount_cents, "amount_cents", minimum=1, maximum=MAX_MONEY_CENTS)
-    agreement = _agreement_row(conn, code)
-    _require_schedule_editable(agreement)
-    due = parse_date(due_on, "due_on")
-    _require_instalment_window(agreement, due)
-    scheduled = _scheduled_cents(conn, int(agreement["id"]))
-    if scheduled + amount_cents > int(agreement["cash_cents"]):
-        raise ConflictError(
-            "instalments would exceed the cash amount", code="schedule_exceeds_cash"
-        )
     with mutate(conn):
+        agreement = _agreement_row(conn, code)
+        _require_schedule_editable(agreement)
+        due = parse_date(due_on, "due_on")
+        _require_instalment_window(agreement, due)
+        scheduled = _scheduled_cents(conn, int(agreement["id"]))
+        if scheduled + amount_cents > int(agreement["cash_cents"]):
+            raise ConflictError(
+                "instalments would exceed the cash amount", code="schedule_exceeds_cash"
+            )
         duplicate = conn.execute(
             "SELECT id FROM sponsorship_instalments WHERE agreement_id = ? AND seq = ?",
             (agreement["id"], seq),
@@ -1744,9 +1748,9 @@ def add_instalment(
 
 def remove_instalment(conn: sqlite3.Connection, actor: str, code: str, seq: int) -> dict[str, Any]:
     """Drop one scheduled instalment before activation locks the schedule."""
-    agreement = _agreement_row(conn, code)
-    _require_schedule_editable(agreement)
     with mutate(conn):
+        agreement = _agreement_row(conn, code)
+        _require_schedule_editable(agreement)
         removed = conn.execute(
             "DELETE FROM sponsorship_instalments WHERE agreement_id = ? AND seq = ?",
             (agreement["id"], seq),
@@ -1785,27 +1789,27 @@ def generate_instalments(
     sit within the instalment window around the term.
     """
     bounded_int(interval_days, "interval_days", minimum=1, maximum=366)
-    agreement = _agreement_row(conn, code)
-    _require_schedule_editable(agreement)
-    cash = int(agreement["cash_cents"])
-    if cash <= 0:
-        raise StateError(
-            f"agreement {agreement['code']} is all in-kind; no cash to schedule",
-            code="no_cash_to_schedule",
-        )
-    amounts = split_instalments(cash, count)
-    first = parse_date(first_due_on, "first_due_on")
-    dues = [first + timedelta(days=interval_days * index) for index in range(count)]
-    for due in dues:
-        _require_instalment_window(agreement, due)
-    existing = _scheduled_cents(conn, int(agreement["id"]))
-    if existing and not replace:
-        raise ConflictError(
-            f"agreement {agreement['code']} already has a schedule;"
-            " pass replace to regenerate it",
-            code="schedule_exists",
-        )
     with mutate(conn):
+        agreement = _agreement_row(conn, code)
+        _require_schedule_editable(agreement)
+        cash = int(agreement["cash_cents"])
+        if cash <= 0:
+            raise StateError(
+                f"agreement {agreement['code']} is all in-kind; no cash to schedule",
+                code="no_cash_to_schedule",
+            )
+        amounts = split_instalments(cash, count)
+        first = parse_date(first_due_on, "first_due_on")
+        dues = [first + timedelta(days=interval_days * index) for index in range(count)]
+        for due in dues:
+            _require_instalment_window(agreement, due)
+        existing = _scheduled_cents(conn, int(agreement["id"]))
+        if existing and not replace:
+            raise ConflictError(
+                f"agreement {agreement['code']} already has a schedule;"
+                " pass replace to regenerate it",
+                code="schedule_exists",
+            )
         conn.execute(
             "DELETE FROM sponsorship_instalments WHERE agreement_id = ?", (agreement["id"],)
         )
@@ -1903,40 +1907,40 @@ def record_payment(
     choice(kind, PAYMENT_KINDS, "kind")
     choice(method, PAYMENT_METHODS, "method")
     bounded_int(amount_cents, "amount_cents", minimum=1, maximum=MAX_MONEY_CENTS)
-    agreement = _agreement_row(conn, code)
-    if agreement["status"] not in PAYABLE_STATUSES:
-        raise StateError(
-            f"agreement {agreement['code']} is {agreement['status']};"
-            " money moves only once it is signed",
-            code="agreement_not_payable",
-        )
-    day = parse_date(paid_on, "paid_on")
-    if agreement["signed_on"] is not None and day.isoformat() < str(agreement["signed_on"]):
-        raise ValidationError("paid_on is before the signing date", code="bad_date_range")
-    reference_label = clean_text(reference, "reference")
-    _gross, _refunds, net = _cash_position(conn, int(agreement["id"]))
-    approver = ""
-    refund_reason = ""
-    if kind == "payment":
-        if net + amount_cents > int(agreement["cash_cents"]):
-            raise ConflictError("payment would overpay the cash amount", code="overpayment")
-    else:
-        if amount_cents > net:
-            raise ConflictError(
-                "refund exceeds net money paid on this agreement", code="refund_exceeds_paid"
-            )
-        refund_reason = clean_text(reason, "reason")
-        approver = clean_text(approved_by, "approved_by")
-        if approver.lower() == str(agreement["created_by"]).lower():
-            raise StateError(
-                "the refund approver cannot be the agreement creator", code="self_approval"
-            )
-        if approver.lower() == actor.strip().lower():
-            raise StateError(
-                "the refund approver cannot be the person recording it",
-                code="self_approval",
-            )
     with mutate(conn):
+        agreement = _agreement_row(conn, code)
+        if agreement["status"] not in PAYABLE_STATUSES:
+            raise StateError(
+                f"agreement {agreement['code']} is {agreement['status']};"
+                " money moves only once it is signed",
+                code="agreement_not_payable",
+            )
+        day = parse_date(paid_on, "paid_on")
+        if agreement["signed_on"] is not None and day.isoformat() < str(agreement["signed_on"]):
+            raise ValidationError("paid_on is before the signing date", code="bad_date_range")
+        reference_label = clean_text(reference, "reference")
+        _gross, _refunds, net = _cash_position(conn, int(agreement["id"]))
+        approver = ""
+        refund_reason = ""
+        if kind == "payment":
+            if net + amount_cents > int(agreement["cash_cents"]):
+                raise ConflictError("payment would overpay the cash amount", code="overpayment")
+        else:
+            if amount_cents > net:
+                raise ConflictError(
+                    "refund exceeds net money paid on this agreement", code="refund_exceeds_paid"
+                )
+            refund_reason = clean_text(reason, "reason")
+            approver = clean_text(approved_by, "approved_by")
+            if approver.lower() == str(agreement["created_by"]).lower():
+                raise StateError(
+                    "the refund approver cannot be the agreement creator", code="self_approval"
+                )
+            if approver.lower() == actor.strip().lower():
+                raise StateError(
+                    "the refund approver cannot be the person recording it",
+                    code="self_approval",
+                )
         duplicate = conn.execute(
             "SELECT id FROM sponsorship_agreement_payments"
             " WHERE agreement_id = ? AND reference = ?",
@@ -2013,27 +2017,29 @@ def set_renewal_status(
     terminated agreements have no renewal conversation to track.
     """
     choice(renewal_status, RENEWAL_STATUSES, "renewal_status")
-    agreement = _agreement_row(conn, code)
-    if agreement["status"] not in ("signed", "active", "completed"):
-        raise StateError(
-            f"agreement {agreement['code']} is {agreement['status']};"
-            " renewal tracking starts once it is signed",
-            code="renewal_not_applicable",
-        )
-    current = str(agreement["renewal_status"])
-    if current == renewal_status:
-        raise StateError(
-            f"agreement {agreement['code']} renewal is already {renewal_status}",
-            code="no_change",
-        )
-    if renewal_status == "renewed":
-        raise StateError(
-            "renewal_status 'renewed' is set by renewing, not by hand",
-            code="renewed_by_hand",
-        )
-    if renewal_status not in RENEWAL_TRANSITIONS[current]:
-        raise StateError(f"renewal cannot go {current} -> {renewal_status}", code="bad_transition")
     with mutate(conn):
+        agreement = _agreement_row(conn, code)
+        if agreement["status"] not in ("signed", "active", "completed"):
+            raise StateError(
+                f"agreement {agreement['code']} is {agreement['status']};"
+                " renewal tracking starts once it is signed",
+                code="renewal_not_applicable",
+            )
+        current = str(agreement["renewal_status"])
+        if current == renewal_status:
+            raise StateError(
+                f"agreement {agreement['code']} renewal is already {renewal_status}",
+                code="no_change",
+            )
+        if renewal_status == "renewed":
+            raise StateError(
+                "renewal_status 'renewed' is set by renewing, not by hand",
+                code="renewed_by_hand",
+            )
+        if renewal_status not in RENEWAL_TRANSITIONS[current]:
+            raise StateError(
+                f"renewal cannot go {current} -> {renewal_status}", code="bad_transition"
+            )
         conn.execute(
             "UPDATE sponsorship_agreements SET renewal_status = ? WHERE id = ?",
             (renewal_status, agreement["id"]),
@@ -2071,42 +2077,44 @@ def renew_agreement(
     grandfathered for its own renewal; a blocked/lapsed sponsor is not.
     """
     bounded_int(uplift_bp, "uplift_bp", minimum=0, maximum=10_000)
-    agreement = _agreement_row(conn, code)
-    if agreement["status"] not in ("signed", "active", "completed"):
-        raise StateError(
-            f"agreement {agreement['code']} is {agreement['status']};"
-            " only a signed, active or completed agreement renews",
-            code="bad_transition",
-        )
-    if agreement["renewal_status"] not in ("in_discussion", "offered"):
-        raise StateError(
-            f"agreement {agreement['code']} renewal is {agreement['renewal_status']};"
-            " put it in discussion or offer it before renewing",
-            code="renewal_not_in_pipeline",
-        )
-    if agreement["sponsor_status"] in ("blocked", "lapsed"):
-        raise StateError(
-            f"sponsor {agreement['sponsor_code']} is {agreement['sponsor_status']}",
-            code="sponsor_not_eligible",
-        )
-    successor_code = clean_code(new_code, "new agreement code")
-    starts = parse_date(term_start, "term_start")
-    ends = parse_date(term_end, "term_end")
-    _old_starts, old_ends = _term(agreement)
-    if starts <= old_ends:
-        raise ValidationError(
-            f"the renewal term must start after the old term ends ({old_ends.isoformat()})",
-            code="renewal_term_overlaps",
-        )
-    if ends < starts:
-        raise ValidationError("term_end is before term_start", code="bad_date_range")
-    if (ends - starts).days > 3653:
-        raise ValidationError("a term may not exceed ten years", code="term_too_long")
-    package = _package_row(conn, str(agreement["package_code"]))
-    cash = int(agreement["cash_cents"]) + apply_bp(int(agreement["cash_cents"]), uplift_bp)
-    in_kind = int(agreement["in_kind_cents"]) + apply_bp(int(agreement["in_kind_cents"]), uplift_bp)
-    total = _check_agreement_value(package, cash, in_kind)
     with mutate(conn):
+        agreement = _agreement_row(conn, code)
+        if agreement["status"] not in ("signed", "active", "completed"):
+            raise StateError(
+                f"agreement {agreement['code']} is {agreement['status']};"
+                " only a signed, active or completed agreement renews",
+                code="bad_transition",
+            )
+        if agreement["renewal_status"] not in ("in_discussion", "offered"):
+            raise StateError(
+                f"agreement {agreement['code']} renewal is {agreement['renewal_status']};"
+                " put it in discussion or offer it before renewing",
+                code="renewal_not_in_pipeline",
+            )
+        if agreement["sponsor_status"] in ("blocked", "lapsed"):
+            raise StateError(
+                f"sponsor {agreement['sponsor_code']} is {agreement['sponsor_status']}",
+                code="sponsor_not_eligible",
+            )
+        successor_code = clean_code(new_code, "new agreement code")
+        starts = parse_date(term_start, "term_start")
+        ends = parse_date(term_end, "term_end")
+        _old_starts, old_ends = _term(agreement)
+        if starts <= old_ends:
+            raise ValidationError(
+                f"the renewal term must start after the old term ends ({old_ends.isoformat()})",
+                code="renewal_term_overlaps",
+            )
+        if ends < starts:
+            raise ValidationError("term_end is before term_start", code="bad_date_range")
+        if (ends - starts).days > 3653:
+            raise ValidationError("a term may not exceed ten years", code="term_too_long")
+        package = _package_row(conn, str(agreement["package_code"]))
+        cash = int(agreement["cash_cents"]) + apply_bp(int(agreement["cash_cents"]), uplift_bp)
+        in_kind = int(agreement["in_kind_cents"]) + apply_bp(
+            int(agreement["in_kind_cents"]), uplift_bp
+        )
+        total = _check_agreement_value(package, cash, in_kind)
         taken = conn.execute(
             "SELECT id FROM sponsorship_agreements WHERE code = ?", (successor_code,)
         ).fetchone()

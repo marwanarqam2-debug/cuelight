@@ -90,14 +90,14 @@ def add_trip(
     per_diem_cents: int = 0,
 ) -> dict[str, Any]:
     """Draft a company trip for a production."""
-    production = productions.get_production(conn, production_code)
-    trip_code = clean_code(code, "trip code")
-    starts = parse_date(starts_on, "starts_on")
-    ends = parse_date(ends_on, "ends_on")
-    if ends < starts:
-        raise ValidationError("ends_on is before starts_on", code="bad_trip_dates")
-    bounded_int(per_diem_cents, "per_diem_cents", minimum=0, maximum=MAX_CENTS)
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        trip_code = clean_code(code, "trip code")
+        starts = parse_date(starts_on, "starts_on")
+        ends = parse_date(ends_on, "ends_on")
+        if ends < starts:
+            raise ValidationError("ends_on is before starts_on", code="bad_trip_dates")
+        bounded_int(per_diem_cents, "per_diem_cents", minimum=0, maximum=MAX_CENTS)
         if conn.execute(
             "SELECT id FROM trips WHERE production_id = ? AND code = ?",
             (production["id"], trip_code),
@@ -148,13 +148,13 @@ def set_trip_status(
 ) -> dict[str, Any]:
     """Confirm/complete/cancel a trip with its guard rules."""
     _choice(status, TRIP_STATUSES, "status")
-    trip = _trip_row(conn, production_code, code)
-    if status not in TRIP_TRANSITIONS[str(trip["status"])]:
-        raise StateError(
-            f"trip {code} cannot move {trip['status']} -> {status}",
-            code="bad_trip_transition",
-        )
     with mutate(conn):
+        trip = _trip_row(conn, production_code, code)
+        if status not in TRIP_TRANSITIONS[str(trip["status"])]:
+            raise StateError(
+                f"trip {code} cannot move {trip['status']} -> {status}",
+                code="bad_trip_transition",
+            )
         if status == "confirmed":
             legs = int(
                 conn.execute(
@@ -228,17 +228,17 @@ def add_leg(
     reference: str = "",
 ) -> dict[str, Any]:
     """Add a travel leg to a trip."""
-    trip = _trip_row(conn, production_code, trip_code)
-    _require_open(trip)
-    leg_code = clean_code(code, "leg code")
-    _choice(mode, LEG_MODES, "mode")
-    departs = parse_datetime(departs_at, "departs_at")
-    arrives = parse_datetime(arrives_at, "arrives_at")
-    if arrives <= departs:
-        raise ValidationError("arrives_at must be after departs_at", code="bad_leg_times")
-    bounded_int(capacity, "capacity", minimum=0, maximum=2000)
-    bounded_int(fare_cents, "fare_cents", minimum=0, maximum=MAX_CENTS)
     with mutate(conn):
+        trip = _trip_row(conn, production_code, trip_code)
+        _require_open(trip)
+        leg_code = clean_code(code, "leg code")
+        _choice(mode, LEG_MODES, "mode")
+        departs = parse_datetime(departs_at, "departs_at")
+        arrives = parse_datetime(arrives_at, "arrives_at")
+        if arrives <= departs:
+            raise ValidationError("arrives_at must be after departs_at", code="bad_leg_times")
+        bounded_int(capacity, "capacity", minimum=0, maximum=2000)
+        bounded_int(fare_cents, "fare_cents", minimum=0, maximum=MAX_CENTS)
         if conn.execute(
             "SELECT id FROM travel_legs WHERE trip_id = ? AND code = ?",
             (trip["id"], leg_code),
@@ -284,11 +284,11 @@ def add_passenger(
     seat: str = "",
 ) -> dict[str, Any]:
     """Put a person on a leg's manifest, checking capacity and clashes."""
-    trip = _trip_row(conn, production_code, trip_code)
-    _require_open(trip)
-    leg = _leg_row(conn, int(trip["id"]), leg_code)
-    person = people.get_person(conn, person_code)
     with mutate(conn):
+        trip = _trip_row(conn, production_code, trip_code)
+        _require_open(trip)
+        leg = _leg_row(conn, int(trip["id"]), leg_code)
+        person = people.get_person(conn, person_code)
         if conn.execute(
             "SELECT id FROM leg_passengers WHERE leg_id = ? AND person_id = ?"
             " AND status != 'cancelled'",
@@ -352,20 +352,20 @@ def set_passenger_status(
 ) -> dict[str, Any]:
     """Check a passenger in, mark no-show or cancel their seat."""
     _choice(status, PASSENGER_STATUSES, "status")
-    trip = _trip_row(conn, production_code, trip_code)
-    leg = _leg_row(conn, int(trip["id"]), leg_code)
-    person = people.get_person(conn, person_code)
-    row = conn.execute(
-        "SELECT * FROM leg_passengers WHERE leg_id = ? AND person_id = ?" " ORDER BY id DESC",
-        (leg["id"], person["id"]),
-    ).fetchone()
-    if row is None:
-        raise NotFoundError(
-            f"{person['code']} is not on leg {leg['code']}", code="passenger_not_found"
-        )
-    if row["status"] in ("checked_in", "no_show") and status == "booked":
-        raise StateError("passenger outcome already recorded", code="passenger_final")
     with mutate(conn):
+        trip = _trip_row(conn, production_code, trip_code)
+        leg = _leg_row(conn, int(trip["id"]), leg_code)
+        person = people.get_person(conn, person_code)
+        row = conn.execute(
+            "SELECT * FROM leg_passengers WHERE leg_id = ? AND person_id = ?" " ORDER BY id DESC",
+            (leg["id"], person["id"]),
+        ).fetchone()
+        if row is None:
+            raise NotFoundError(
+                f"{person['code']} is not on leg {leg['code']}", code="passenger_not_found"
+            )
+        if row["status"] in ("checked_in", "no_show") and status == "booked":
+            raise StateError("passenger outcome already recorded", code="passenger_final")
         conn.execute("UPDATE leg_passengers SET status = ? WHERE id = ?", (status, row["id"]))
         audit.record(
             conn,
@@ -429,14 +429,14 @@ def add_lodging(
     checkout_on: str,
 ) -> dict[str, Any]:
     """Add a hotel block to a trip."""
-    trip = _trip_row(conn, production_code, trip_code)
-    _require_open(trip)
-    block_code = clean_code(code, "block code")
-    checkin = parse_date(checkin_on, "checkin_on")
-    checkout = parse_date(checkout_on, "checkout_on")
-    if checkout <= checkin:
-        raise ValidationError("checkout_on must be after checkin_on", code="bad_lodging_dates")
     with mutate(conn):
+        trip = _trip_row(conn, production_code, trip_code)
+        _require_open(trip)
+        block_code = clean_code(code, "block code")
+        checkin = parse_date(checkin_on, "checkin_on")
+        checkout = parse_date(checkout_on, "checkout_on")
+        if checkout <= checkin:
+            raise ValidationError("checkout_on must be after checkin_on", code="bad_lodging_dates")
         if conn.execute(
             "SELECT id FROM lodging_blocks WHERE trip_id = ? AND code = ?",
             (trip["id"], block_code),
@@ -487,13 +487,13 @@ def add_room(
     room_type: str = "twin",
 ) -> dict[str, Any]:
     """Add a room to a lodging block."""
-    trip = _trip_row(conn, production_code, trip_code)
-    _require_open(trip)
-    block = _block_row(conn, int(trip["id"]), block_code)
-    room_code = clean_code(code, "room code")
-    bounded_int(capacity, "capacity", minimum=1, maximum=20)
-    bounded_int(nightly_cents, "nightly_cents", minimum=0, maximum=MAX_CENTS)
     with mutate(conn):
+        trip = _trip_row(conn, production_code, trip_code)
+        _require_open(trip)
+        block = _block_row(conn, int(trip["id"]), block_code)
+        room_code = clean_code(code, "room code")
+        bounded_int(capacity, "capacity", minimum=1, maximum=20)
+        bounded_int(nightly_cents, "nightly_cents", minimum=0, maximum=MAX_CENTS)
         if conn.execute(
             "SELECT id FROM lodging_rooms WHERE block_id = ? AND code = ?",
             (block["id"], room_code),
@@ -538,20 +538,20 @@ def assign_room(
     to_on: str = "",
 ) -> dict[str, Any]:
     """Assign a person to a room for some or all nights of the block."""
-    trip = _trip_row(conn, production_code, trip_code)
-    _require_open(trip)
-    block = _block_row(conn, int(trip["id"]), block_code)
-    room = _room_row(conn, int(block["id"]), room_code)
-    person = people.get_person(conn, person_code)
-    block_in = date.fromisoformat(str(block["checkin_on"]))
-    block_out = date.fromisoformat(str(block["checkout_on"]))
-    start = parse_date(from_on, "from_on") if from_on else block_in
-    end = parse_date(to_on, "to_on") if to_on else block_out
-    if end <= start or start < block_in or end > block_out:
-        raise ValidationError(
-            "assignment nights must sit inside the block", code="bad_assignment_dates"
-        )
     with mutate(conn):
+        trip = _trip_row(conn, production_code, trip_code)
+        _require_open(trip)
+        block = _block_row(conn, int(trip["id"]), block_code)
+        room = _room_row(conn, int(block["id"]), room_code)
+        person = people.get_person(conn, person_code)
+        block_in = date.fromisoformat(str(block["checkin_on"]))
+        block_out = date.fromisoformat(str(block["checkout_on"]))
+        start = parse_date(from_on, "from_on") if from_on else block_in
+        end = parse_date(to_on, "to_on") if to_on else block_out
+        if end <= start or start < block_in or end > block_out:
+            raise ValidationError(
+                "assignment nights must sit inside the block", code="bad_assignment_dates"
+            )
         for night in _nights(start, end):
             occupants = int(
                 conn.execute(
@@ -712,11 +712,11 @@ def pay_per_diem(
     reference: str = "",
 ) -> dict[str, Any]:
     """Pay per-diem, bounded by what the person has accrued."""
-    trip = _trip_row(conn, production_code, trip_code)
-    person = people.get_person(conn, person_code)
-    bounded_int(amount_cents, "amount_cents", minimum=1, maximum=MAX_CENTS)
-    paid = parse_date(paid_on, "paid_on")
     with mutate(conn):
+        trip = _trip_row(conn, production_code, trip_code)
+        person = people.get_person(conn, person_code)
+        bounded_int(amount_cents, "amount_cents", minimum=1, maximum=MAX_CENTS)
+        paid = parse_date(paid_on, "paid_on")
         accrued = per_diem_accrual(conn, trip).get(str(person["code"]), 0)
         already = int(
             conn.execute(

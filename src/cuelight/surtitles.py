@@ -151,16 +151,16 @@ def add_script(
     title: str = "",
 ) -> dict[str, Any]:
     """Open a surtitle/caption script for a production in one language."""
-    production = productions.get_production(conn, production_code)
-    if production["status"] in productions.FROZEN:
-        raise StateError(
-            f"production {production['code']} is {production['status']}",
-            code="production_frozen",
-        )
-    script_code = clean_code(code, "script code")
-    _choice(kind, SCRIPT_KINDS, "kind")
-    lang = _language(language)
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        if production["status"] in productions.FROZEN:
+            raise StateError(
+                f"production {production['code']} is {production['status']}",
+                code="production_frozen",
+            )
+        script_code = clean_code(code, "script code")
+        _choice(kind, SCRIPT_KINDS, "kind")
+        lang = _language(language)
         if conn.execute(
             "SELECT id FROM surtitle_scripts WHERE production_id = ? AND code = ?",
             (production["id"], script_code),
@@ -232,10 +232,10 @@ def archive_script(
     conn: sqlite3.Connection, actor: str, production_code: str, code: str
 ) -> dict[str, Any]:
     """Archive a script; refused while a performance still needs it."""
-    script = _script_row(conn, production_code, code)
-    if script["status"] == "archived":
-        raise StateError(f"script {script['code']} is already archived", code="no_change")
     with mutate(conn):
+        script = _script_row(conn, production_code, code)
+        if script["status"] == "archived":
+            raise StateError(f"script {script['code']} is already archived", code="no_change")
         live = conn.execute(
             "SELECT COUNT(*) AS n FROM surtitle_assignments"
             " WHERE script_id = ? AND status = 'scheduled'",
@@ -317,13 +317,13 @@ def add_revision(
     copy_from: int | None = None,
 ) -> dict[str, Any]:
     """Start the next draft revision, optionally copying an older one's cues."""
-    script = _script_row(conn, production_code, code)
-    if script["status"] == "archived":
-        raise StateError(f"script {script['code']} is archived", code="script_archived")
-    source: dict[str, Any] | None = None
-    if copy_from is not None:
-        source = _revision_row(conn, production_code, code, copy_from)
     with mutate(conn):
+        script = _script_row(conn, production_code, code)
+        if script["status"] == "archived":
+            raise StateError(f"script {script['code']} is archived", code="script_archived")
+        source: dict[str, Any] | None = None
+        if copy_from is not None:
+            source = _revision_row(conn, production_code, code, copy_from)
         number = int(
             conn.execute(
                 "SELECT COALESCE(MAX(revision_number), 0) + 1 AS n"
@@ -413,26 +413,26 @@ def set_revision_status(
     """
     _choice(status, REVISION_STATUSES, "status")
     when = parse_date(on, "on")
-    revision = _revision_row(conn, production_code, code, revision_number)
-    current = str(revision["status"])
-    if status not in REVISION_TRANSITIONS[current]:
-        raise StateError(
-            f"revision {revision_number} cannot move from {current} to {status}",
-            code="bad_transition",
-        )
-    reviewer_id: int | None = None
-    if status == "approved":
-        if not reviewer:
-            raise ValidationError("approval needs --reviewer PERSON", code="reviewer_required")
-        person = people.get_person(conn, reviewer)
-        translator = _translator_of(conn, int(revision["id"]))
-        if translator is not None and int(translator["translator_id"]) == int(person["id"]):
-            raise StateError(
-                "the translator cannot approve their own revision",
-                code="separation_of_duties",
-            )
-        reviewer_id = int(person["id"])
     with mutate(conn):
+        revision = _revision_row(conn, production_code, code, revision_number)
+        current = str(revision["status"])
+        if status not in REVISION_TRANSITIONS[current]:
+            raise StateError(
+                f"revision {revision_number} cannot move from {current} to {status}",
+                code="bad_transition",
+            )
+        reviewer_id: int | None = None
+        if status == "approved":
+            if not reviewer:
+                raise ValidationError("approval needs --reviewer PERSON", code="reviewer_required")
+            person = people.get_person(conn, reviewer)
+            translator = _translator_of(conn, int(revision["id"]))
+            if translator is not None and int(translator["translator_id"]) == int(person["id"]):
+                raise StateError(
+                    "the translator cannot approve their own revision",
+                    code="separation_of_duties",
+                )
+            reviewer_id = int(person["id"])
         if status == "in_review":
             cues = conn.execute(
                 "SELECT COUNT(*) AS n FROM surtitle_cues WHERE revision_id = ?",
@@ -520,28 +520,28 @@ def add_cue(
     speaker: str = "",
 ) -> dict[str, Any]:
     """Add one cue line to a draft/in-review revision."""
-    revision = _editable_revision(conn, production_code, code, revision_number)
-    bounded_int(sequence, "sequence", minimum=1, maximum=100_000)
-    bounded_int(offset_seconds, "offset_seconds", minimum=0, maximum=24 * 3600)
-    bounded_int(duration_seconds, "duration_seconds", minimum=1, maximum=120)
-    if act_number is not None:
-        bounded_int(act_number, "act_number", minimum=1, maximum=100)
-    if scene_number is not None:
-        if act_number is None:
-            raise ValidationError("scene_number needs act_number", code="scene_without_act")
-        bounded_int(scene_number, "scene_number", minimum=1, maximum=200)
-        scene = conn.execute(
-            "SELECT sc.id FROM scenes sc JOIN acts a ON a.id = sc.act_id"
-            " WHERE a.production_id = ? AND a.act_number = ? AND sc.scene_number = ?",
-            (revision["script"]["production_id"], act_number, scene_number),
-        ).fetchone()
-        if scene is None:
-            raise NotFoundError(
-                f"act {act_number} scene {scene_number} is not in the script breakdown",
-                code="scene_not_found",
-            )
-    cue_text = clean_text(text, "text", max_length=MAX_CUE_CHARS)
     with mutate(conn):
+        revision = _editable_revision(conn, production_code, code, revision_number)
+        bounded_int(sequence, "sequence", minimum=1, maximum=100_000)
+        bounded_int(offset_seconds, "offset_seconds", minimum=0, maximum=24 * 3600)
+        bounded_int(duration_seconds, "duration_seconds", minimum=1, maximum=120)
+        if act_number is not None:
+            bounded_int(act_number, "act_number", minimum=1, maximum=100)
+        if scene_number is not None:
+            if act_number is None:
+                raise ValidationError("scene_number needs act_number", code="scene_without_act")
+            bounded_int(scene_number, "scene_number", minimum=1, maximum=200)
+            scene = conn.execute(
+                "SELECT sc.id FROM scenes sc JOIN acts a ON a.id = sc.act_id"
+                " WHERE a.production_id = ? AND a.act_number = ? AND sc.scene_number = ?",
+                (revision["script"]["production_id"], act_number, scene_number),
+            ).fetchone()
+            if scene is None:
+                raise NotFoundError(
+                    f"act {act_number} scene {scene_number} is not in the script breakdown",
+                    code="scene_not_found",
+                )
+        cue_text = clean_text(text, "text", max_length=MAX_CUE_CHARS)
         if conn.execute(
             "SELECT id FROM surtitle_cues WHERE revision_id = ? AND sequence = ?",
             (revision["id"], sequence),
@@ -634,9 +634,9 @@ def remove_cue(
     sequence: int,
 ) -> dict[str, Any]:
     """Remove a cue from an editable revision."""
-    _editable_revision(conn, production_code, code, revision_number)
-    cue = get_cue(conn, production_code, code, revision_number, sequence)
     with mutate(conn):
+        _editable_revision(conn, production_code, code, revision_number)
+        cue = get_cue(conn, production_code, code, revision_number, sequence)
         conn.execute("DELETE FROM surtitle_cues WHERE id = ?", (cue["id"],))
         audit.record(
             conn,
@@ -672,18 +672,18 @@ def assign_translation(
     deadline_on: str,
 ) -> dict[str, Any]:
     """Commission translation of a draft revision for a fixed fee."""
-    revision = _revision_row(conn, production_code, code, revision_number)
-    if revision["status"] not in ("draft", "in_review"):
-        raise StateError(
-            f"revision {revision_number} is {revision['status']}; translation is closed",
-            code="revision_immutable",
-        )
-    person = people.get_person(conn, translator)
-    if person["status"] != "active":
-        raise StateError(f"person {person['code']} is inactive", code="person_inactive")
-    bounded_int(fee_cents, "fee_cents", minimum=0, maximum=100_000_000)
-    deadline = parse_date(deadline_on, "deadline_on")
     with mutate(conn):
+        revision = _revision_row(conn, production_code, code, revision_number)
+        if revision["status"] not in ("draft", "in_review"):
+            raise StateError(
+                f"revision {revision_number} is {revision['status']}; translation is closed",
+                code="revision_immutable",
+            )
+        person = people.get_person(conn, translator)
+        if person["status"] != "active":
+            raise StateError(f"person {person['code']} is inactive", code="person_inactive")
+        bounded_int(fee_cents, "fee_cents", minimum=0, maximum=100_000_000)
+        deadline = parse_date(deadline_on, "deadline_on")
         live = conn.execute(
             "SELECT id FROM surtitle_translations WHERE revision_id = ?"
             " AND status IN ('assigned', 'delivered')",
@@ -758,14 +758,14 @@ def deliver_translation(
     conn: sqlite3.Connection, actor: str, translation_id: int, *, delivered_on: str
 ) -> dict[str, Any]:
     """Record delivery; the late flag is computed against the deadline."""
-    translation = get_translation(conn, translation_id)
-    if translation["status"] != "assigned":
-        raise StateError(
-            f"translation {translation_id} is {translation['status']}, not assigned",
-            code="bad_transition",
-        )
-    when = parse_date(delivered_on, "delivered_on")
     with mutate(conn):
+        translation = get_translation(conn, translation_id)
+        if translation["status"] != "assigned":
+            raise StateError(
+                f"translation {translation_id} is {translation['status']}, not assigned",
+                code="bad_transition",
+            )
+        when = parse_date(delivered_on, "delivered_on")
         conn.execute(
             "UPDATE surtitle_translations SET status = 'delivered', delivered_on = ?"
             " WHERE id = ?",
@@ -789,18 +789,18 @@ def accept_translation(
     conn: sqlite3.Connection, actor: str, translation_id: int, *, accepted_by: str
 ) -> dict[str, Any]:
     """Accept a delivered translation; never by its own translator."""
-    translation = get_translation(conn, translation_id)
-    if translation["status"] != "delivered":
-        raise StateError(
-            f"translation {translation_id} is {translation['status']}, not delivered",
-            code="bad_transition",
-        )
-    person = people.get_person(conn, accepted_by)
-    if int(person["id"]) == int(translation["translator_id"]):
-        raise StateError(
-            "the translator cannot accept their own delivery", code="separation_of_duties"
-        )
     with mutate(conn):
+        translation = get_translation(conn, translation_id)
+        if translation["status"] != "delivered":
+            raise StateError(
+                f"translation {translation_id} is {translation['status']}, not delivered",
+                code="bad_transition",
+            )
+        person = people.get_person(conn, accepted_by)
+        if int(person["id"]) == int(translation["translator_id"]):
+            raise StateError(
+                "the translator cannot accept their own delivery", code="separation_of_duties"
+            )
         conn.execute(
             "UPDATE surtitle_translations SET status = 'accepted', accepted_by_id = ?"
             " WHERE id = ?",
@@ -819,13 +819,13 @@ def accept_translation(
 
 def cancel_translation(conn: sqlite3.Connection, actor: str, translation_id: int) -> dict[str, Any]:
     """Cancel a live translation assignment so the work can be re-let."""
-    translation = get_translation(conn, translation_id)
-    if translation["status"] not in ("assigned", "delivered"):
-        raise StateError(
-            f"translation {translation_id} is {translation['status']} and cannot cancel",
-            code="bad_transition",
-        )
     with mutate(conn):
+        translation = get_translation(conn, translation_id)
+        if translation["status"] not in ("assigned", "delivered"):
+            raise StateError(
+                f"translation {translation_id} is {translation['status']} and cannot cancel",
+                code="bad_transition",
+            )
         conn.execute(
             "UPDATE surtitle_translations SET status = 'cancelled' WHERE id = ?",
             (translation_id,),
@@ -866,17 +866,17 @@ def add_board(
     stage_code: str = "",
 ) -> dict[str, Any]:
     """Register display hardware at a venue, optionally fixed to a stage."""
-    venue = venues.get_venue(conn, venue_code)
-    if venue["status"] == "closed":
-        raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
-    board_code = clean_code(code, "board code")
-    _choice(kind, BOARD_KINDS, "kind")
-    bounded_int(lines, "lines", minimum=1, maximum=8)
-    bounded_int(chars_per_line, "chars_per_line", minimum=10, maximum=200)
-    stage_id: int | None = None
-    if stage_code:
-        stage_id = int(venues.get_stage(conn, venue_code, stage_code)["id"])
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
+        if venue["status"] == "closed":
+            raise StateError(f"venue {venue['code']} is closed", code="venue_closed")
+        board_code = clean_code(code, "board code")
+        _choice(kind, BOARD_KINDS, "kind")
+        bounded_int(lines, "lines", minimum=1, maximum=8)
+        bounded_int(chars_per_line, "chars_per_line", minimum=10, maximum=200)
+        stage_id: int | None = None
+        if stage_code:
+            stage_id = int(venues.get_stage(conn, venue_code, stage_code)["id"])
         if conn.execute(
             "SELECT id FROM surtitle_boards WHERE venue_id = ? AND code = ?",
             (venue["id"], board_code),
@@ -934,12 +934,12 @@ def set_board_status(
 ) -> dict[str, Any]:
     """Move a board between active/maintenance/retired (retired is final)."""
     _choice(status, BOARD_STATUSES, "status")
-    board = _board_row(conn, venue_code, code)
-    if board["status"] == "retired":
-        raise StateError(f"board {board['code']} is retired", code="board_retired")
-    if board["status"] == status:
-        raise StateError(f"board {board['code']} is already {status}", code="no_change")
     with mutate(conn):
+        board = _board_row(conn, venue_code, code)
+        if board["status"] == "retired":
+            raise StateError(f"board {board['code']} is retired", code="board_retired")
+        if board["status"] == status:
+            raise StateError(f"board {board['code']} is already {status}", code="no_change")
         if status != "active":
             live = conn.execute(
                 "SELECT COUNT(*) AS n FROM surtitle_assignments"
@@ -1062,54 +1062,56 @@ def assign_performance(
     operator: str,
 ) -> dict[str, Any]:
     """Bind a locked revision, board and operator to one performance."""
-    performance = boxoffice.get_performance(conn, performance_id)
-    if performance["status"] in ("cancelled", "postponed", "performed"):
-        raise StateError(
-            f"performance #{performance_id} is {performance['status']}",
-            code="performance_not_schedulable",
-        )
-    revision = _revision_row(conn, production_code, script_code, revision_number)
-    script = revision["script"]
-    if int(script["production_id"]) != int(performance["production_id"]):
-        raise ValidationError(
-            "script belongs to a different production than the performance",
-            code="production_mismatch",
-        )
-    if script["status"] == "archived":
-        raise StateError(f"script {script['code']} is archived", code="script_archived")
-    if revision["status"] != "locked":
-        raise StateError(
-            f"revision {revision_number} is {revision['status']}; only a locked"
-            " revision can run a performance",
-            code="revision_not_locked",
-        )
-    board = _board_row(conn, venue_code, board_code)
-    if str(board["venue_code"]) != str(performance["venue_code"]):
-        raise ValidationError(
-            f"board {board['code']} is at {board['venue_code']}, not"
-            f" {performance['venue_code']}",
-            code="board_venue_mismatch",
-        )
-    if board["stage_id"] is not None and int(board["stage_id"]) != int(performance["stage_id"]):
-        raise ValidationError(
-            f"board {board['code']} is fixed to stage {board['stage_code']}",
-            code="board_stage_mismatch",
-        )
-    if board["status"] != "active":
-        raise StateError(f"board {board['code']} is {board['status']}", code="board_not_active")
-    person = people.get_person(conn, operator)
-    if person["status"] != "active":
-        raise StateError(f"person {person['code']} is inactive", code="person_inactive")
-    check = board_check(conn, venue_code, board_code, production_code, script_code, revision_number)
-    if not check["fits"]:
-        first = check["overflow"][0]
-        raise ConflictError(
-            f"{check['overflow_cues']} cue(s) overflow board {board['code']}"
-            f" (first: cue {first['sequence']} needs {first['lines_needed']} lines)",
-            code="board_overflow",
-        )
-    start, end = _performance_window(performance)
     with mutate(conn):
+        performance = boxoffice.get_performance(conn, performance_id)
+        if performance["status"] in ("cancelled", "postponed", "performed"):
+            raise StateError(
+                f"performance #{performance_id} is {performance['status']}",
+                code="performance_not_schedulable",
+            )
+        revision = _revision_row(conn, production_code, script_code, revision_number)
+        script = revision["script"]
+        if int(script["production_id"]) != int(performance["production_id"]):
+            raise ValidationError(
+                "script belongs to a different production than the performance",
+                code="production_mismatch",
+            )
+        if script["status"] == "archived":
+            raise StateError(f"script {script['code']} is archived", code="script_archived")
+        if revision["status"] != "locked":
+            raise StateError(
+                f"revision {revision_number} is {revision['status']}; only a locked"
+                " revision can run a performance",
+                code="revision_not_locked",
+            )
+        board = _board_row(conn, venue_code, board_code)
+        if str(board["venue_code"]) != str(performance["venue_code"]):
+            raise ValidationError(
+                f"board {board['code']} is at {board['venue_code']}, not"
+                f" {performance['venue_code']}",
+                code="board_venue_mismatch",
+            )
+        if board["stage_id"] is not None and int(board["stage_id"]) != int(performance["stage_id"]):
+            raise ValidationError(
+                f"board {board['code']} is fixed to stage {board['stage_code']}",
+                code="board_stage_mismatch",
+            )
+        if board["status"] != "active":
+            raise StateError(f"board {board['code']} is {board['status']}", code="board_not_active")
+        person = people.get_person(conn, operator)
+        if person["status"] != "active":
+            raise StateError(f"person {person['code']} is inactive", code="person_inactive")
+        check = board_check(
+            conn, venue_code, board_code, production_code, script_code, revision_number
+        )
+        if not check["fits"]:
+            first = check["overflow"][0]
+            raise ConflictError(
+                f"{check['overflow_cues']} cue(s) overflow board {board['code']}"
+                f" (first: cue {first['sequence']} needs {first['lines_needed']} lines)",
+                code="board_overflow",
+            )
+        start, end = _performance_window(performance)
         duplicate = conn.execute(
             "SELECT a.id FROM surtitle_assignments a"
             " JOIN surtitle_scripts s ON s.id = a.script_id"
@@ -1208,12 +1210,12 @@ def cancel_assignment(
     conn: sqlite3.Connection, actor: str, assignment_id: int, *, reason: str
 ) -> dict[str, Any]:
     """Cancel a scheduled assignment, freeing board and operator."""
-    assignment = get_assignment(conn, assignment_id)
-    if assignment["status"] != "scheduled":
-        raise StateError(
-            f"assignment {assignment_id} is {assignment['status']}", code="bad_transition"
-        )
     with mutate(conn):
+        assignment = get_assignment(conn, assignment_id)
+        if assignment["status"] != "scheduled":
+            raise StateError(
+                f"assignment {assignment_id} is {assignment['status']}", code="bad_transition"
+            )
         conn.execute(
             "UPDATE surtitle_assignments SET status = 'cancelled', cancel_reason = ?"
             " WHERE id = ?",
@@ -1256,13 +1258,13 @@ def start_run(
     conn: sqlite3.Connection, actor: str, assignment_id: int, *, started_at: str
 ) -> dict[str, Any]:
     """Start operating an assignment at curtain."""
-    assignment = get_assignment(conn, assignment_id)
-    if assignment["status"] != "scheduled":
-        raise StateError(
-            f"assignment {assignment_id} is {assignment['status']}", code="bad_transition"
-        )
-    when = parse_datetime(started_at, "started_at")
     with mutate(conn):
+        assignment = get_assignment(conn, assignment_id)
+        if assignment["status"] != "scheduled":
+            raise StateError(
+                f"assignment {assignment_id} is {assignment['status']}", code="bad_transition"
+            )
+        when = parse_datetime(started_at, "started_at")
         if conn.execute(
             "SELECT id FROM surtitle_runs WHERE assignment_id = ?", (assignment_id,)
         ).fetchone():
@@ -1313,17 +1315,17 @@ def advance_run(
     conn: sqlite3.Connection, actor: str, run_id: int, *, cues_advanced: int
 ) -> dict[str, Any]:
     """Record how far the operator has advanced (never backwards)."""
-    run = _run_row(conn, run_id)
-    if run["status"] != "running":
-        raise StateError(f"run {run_id} is {run['status']}", code="bad_transition")
-    bounded_int(cues_advanced, "cues_advanced", minimum=0, maximum=100_000)
-    if cues_advanced < int(run["cues_advanced"]):
-        raise ValidationError("cues_advanced cannot go backwards", code="cues_backwards")
-    if cues_advanced > int(run["total_cues"]):
-        raise ValidationError(
-            f"revision has only {run['total_cues']} cues", code="cues_beyond_script"
-        )
     with mutate(conn):
+        run = _run_row(conn, run_id)
+        if run["status"] != "running":
+            raise StateError(f"run {run_id} is {run['status']}", code="bad_transition")
+        bounded_int(cues_advanced, "cues_advanced", minimum=0, maximum=100_000)
+        if cues_advanced < int(run["cues_advanced"]):
+            raise ValidationError("cues_advanced cannot go backwards", code="cues_backwards")
+        if cues_advanced > int(run["total_cues"]):
+            raise ValidationError(
+                f"revision has only {run['total_cues']} cues", code="cues_beyond_script"
+            )
         conn.execute(
             "UPDATE surtitle_runs SET cues_advanced = ? WHERE id = ?",
             (cues_advanced, run_id),
@@ -1351,11 +1353,11 @@ def add_incident(
     resolved: bool = False,
 ) -> dict[str, Any]:
     """Log a show incident against a run."""
-    run = _run_row(conn, run_id)
-    _choice(kind, INCIDENT_KINDS, "kind")
-    _choice(severity, SEVERITIES, "severity")
-    bounded_int(at_offset_seconds, "at_offset_seconds", minimum=0, maximum=24 * 3600)
     with mutate(conn):
+        run = _run_row(conn, run_id)
+        _choice(kind, INCIDENT_KINDS, "kind")
+        _choice(severity, SEVERITIES, "severity")
+        bounded_int(at_offset_seconds, "at_offset_seconds", minimum=0, maximum=24 * 3600)
         cursor = conn.execute(
             "INSERT INTO surtitle_incidents (run_id, kind, severity, at_offset_seconds,"
             " detail, resolved) VALUES (?, ?, ?, ?, ?, ?)",
@@ -1394,25 +1396,25 @@ def finish_run(
 ) -> dict[str, Any]:
     """Finish a run; completing short of the last cue needs a note."""
     _choice(status, ("completed", "abandoned"), "status")
-    run = _run_row(conn, run_id)
-    if run["status"] != "running":
-        raise StateError(f"run {run_id} is {run['status']}", code="bad_transition")
-    when = parse_datetime(ended_at, "ended_at")
-    if format_datetime(when) < str(run["started_at"]):
-        raise ValidationError("ended_at is before started_at", code="bad_date_range")
-    finish_note = clean_text(note, "note", max_length=500, allow_empty=True)
-    if (
-        status == "completed"
-        and int(run["cues_advanced"]) < int(run["total_cues"])
-        and not finish_note
-    ):
-        raise ValidationError(
-            "completing short of the final cue needs a note",
-            code="finish_note_required",
-        )
-    if status == "abandoned" and not finish_note:
-        raise ValidationError("abandoning a run needs a note", code="finish_note_required")
     with mutate(conn):
+        run = _run_row(conn, run_id)
+        if run["status"] != "running":
+            raise StateError(f"run {run_id} is {run['status']}", code="bad_transition")
+        when = parse_datetime(ended_at, "ended_at")
+        if format_datetime(when) < str(run["started_at"]):
+            raise ValidationError("ended_at is before started_at", code="bad_date_range")
+        finish_note = clean_text(note, "note", max_length=500, allow_empty=True)
+        if (
+            status == "completed"
+            and int(run["cues_advanced"]) < int(run["total_cues"])
+            and not finish_note
+        ):
+            raise ValidationError(
+                "completing short of the final cue needs a note",
+                code="finish_note_required",
+            )
+        if status == "abandoned" and not finish_note:
+            raise ValidationError("abandoning a run needs a note", code="finish_note_required")
         conn.execute(
             "UPDATE surtitle_runs SET status = ?, ended_at = ?, finish_note = ?" " WHERE id = ?",
             (status, format_datetime(when), finish_note, run_id),

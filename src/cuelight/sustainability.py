@@ -270,15 +270,16 @@ def close_factor(
     conn: sqlite3.Connection, actor: str, code: str, *, effective_to: str
 ) -> dict[str, Any]:
     """End a factor's reign on a date, freeing later dates for a successor."""
-    factor = get_factor(conn, code)
-    ends = parse_date(effective_to, "effective_to")
-    if ends.isoformat() < str(factor["effective_from"]):
-        raise ValidationError("effective_to precedes effective_from", code="bad_range")
-    if factor["effective_to"] is not None and ends.isoformat() >= str(factor["effective_to"]):
-        raise StateError(
-            f"factor {factor['code']} already ends {factor['effective_to']}", code="factor_closed"
-        )
     with mutate(conn):
+        factor = get_factor(conn, code)
+        ends = parse_date(effective_to, "effective_to")
+        if ends.isoformat() < str(factor["effective_from"]):
+            raise ValidationError("effective_to precedes effective_from", code="bad_range")
+        if factor["effective_to"] is not None and ends.isoformat() >= str(factor["effective_to"]):
+            raise StateError(
+                f"factor {factor['code']} already ends {factor['effective_to']}",
+                code="factor_closed",
+            )
         conn.execute(
             "UPDATE sustainability_factors SET effective_to = ? WHERE id = ?",
             (ends.isoformat(), factor["id"]),
@@ -394,8 +395,8 @@ def add_meter(
         if rollover_at is not None
         else None
     )
-    venue = venues.get_venue(conn, venue_code)
     with mutate(conn):
+        venue = venues.get_venue(conn, venue_code)
         if conn.execute(
             "SELECT id FROM sustainability_meters WHERE code = ?", (meter_code,)
         ).fetchone():
@@ -429,15 +430,15 @@ def retire_meter(
     conn: sqlite3.Connection, actor: str, code: str, *, retired_on: str
 ) -> dict[str, Any]:
     """Retire a meter; it takes no further readings."""
-    meter = get_meter(conn, code)
-    if meter["status"] == "retired":
-        raise StateError(f"meter {meter['code']} is already retired", code="meter_retired")
-    retired = parse_date(retired_on, "retired_on")
-    if retired.isoformat() < str(meter["installed_on"]):
-        raise ValidationError("retired_on precedes installed_on", code="bad_range")
-    if meter["last_read_on"] is not None and retired.isoformat() < str(meter["last_read_on"]):
-        raise ValidationError("retired_on precedes the last reading", code="bad_range")
     with mutate(conn):
+        meter = get_meter(conn, code)
+        if meter["status"] == "retired":
+            raise StateError(f"meter {meter['code']} is already retired", code="meter_retired")
+        retired = parse_date(retired_on, "retired_on")
+        if retired.isoformat() < str(meter["installed_on"]):
+            raise ValidationError("retired_on precedes installed_on", code="bad_range")
+        if meter["last_read_on"] is not None and retired.isoformat() < str(meter["last_read_on"]):
+            raise ValidationError("retired_on precedes the last reading", code="bad_range")
         conn.execute(
             "UPDATE sustainability_meters SET status = 'retired', retired_on = ? WHERE id = ?",
             (retired.isoformat(), meter["id"]),
@@ -525,66 +526,69 @@ def add_reading(
     kind = _choice(kind, READING_KINDS, "kind")
     value = bounded_int(reading_value, "reading_value", minimum=0, maximum=1_000_000_000)
     read = parse_date(read_on, "read_on")
-    meter = get_meter(conn, meter_code)
-    if meter["status"] == "retired":
-        raise StateError(f"meter {meter['code']} is retired", code="meter_retired")
-    if read.isoformat() < str(meter["installed_on"]):
-        raise ValidationError("read_on precedes the meter's installation", code="bad_range")
-    rollover = meter["rollover_at"]
-    if rollover is not None and value >= int(rollover):
-        raise ValidationError(
-            f"reading {value} is at or beyond the dial rollover {rollover}",
-            code="reading_beyond_dial",
-        )
-    previous = conn.execute(
-        "SELECT * FROM sustainability_meter_readings WHERE meter_id = ?"
-        " ORDER BY read_on DESC, id DESC LIMIT 1",
-        (meter["id"],),
-    ).fetchone()
-    consumption: int | None = None
-    period_days: int | None = None
-    if previous is not None:
-        previous_on = parse_date(str(previous["read_on"]), "read_on")
-        if read <= previous_on:
-            raise ConflictError(
-                f"meter {meter['code']} already has a reading on or after {read.isoformat()};"
-                " periods may not overlap",
-                code="reading_overlap",
-            )
-        if kind == "estimated" and str(previous["kind"]) == "estimated":
-            raise StateError(
-                "an estimated reading may not follow an estimated reading; take an actual one",
-                code="reading_estimated_twice",
-            )
-        period_days = (read - previous_on).days
-        previous_value = int(previous["reading_value"])
-        if value >= previous_value:
-            consumption = value - previous_value
-        elif rollover is not None:
-            consumption = int(rollover) - previous_value + value
-        else:
-            raise ValidationError(
-                f"reading {value} runs backwards from {previous_value}"
-                " and the meter declares no rollover",
-                code="reading_backwards",
-            )
-    factor_id: int | None = None
-    grams: int | None = None
-    if consumption is not None:
-        # A missing factor is a legitimate state (the reading still
-        # records consumption), but it is not silent: the returned
-        # view and the audit row both carry
-        # emissions_status="no_factor_in_force" (see _reading_view).
-        try:
-            factor = factor_in_force(
-                conn, UTILITY_SOURCES[str(meter["utility"])], str(meter["unit"]), read.isoformat()
-            )
-        except NotFoundError:
-            factor = None
-        if factor is not None:
-            factor_id = int(factor["id"])
-            grams = _grams_for(consumption * 1000, int(factor["grams_per_unit"]))
     with mutate(conn):
+        meter = get_meter(conn, meter_code)
+        if meter["status"] == "retired":
+            raise StateError(f"meter {meter['code']} is retired", code="meter_retired")
+        if read.isoformat() < str(meter["installed_on"]):
+            raise ValidationError("read_on precedes the meter's installation", code="bad_range")
+        rollover = meter["rollover_at"]
+        if rollover is not None and value >= int(rollover):
+            raise ValidationError(
+                f"reading {value} is at or beyond the dial rollover {rollover}",
+                code="reading_beyond_dial",
+            )
+        previous = conn.execute(
+            "SELECT * FROM sustainability_meter_readings WHERE meter_id = ?"
+            " ORDER BY read_on DESC, id DESC LIMIT 1",
+            (meter["id"],),
+        ).fetchone()
+        consumption: int | None = None
+        period_days: int | None = None
+        if previous is not None:
+            previous_on = parse_date(str(previous["read_on"]), "read_on")
+            if read <= previous_on:
+                raise ConflictError(
+                    f"meter {meter['code']} already has a reading on or after {read.isoformat()};"
+                    " periods may not overlap",
+                    code="reading_overlap",
+                )
+            if kind == "estimated" and str(previous["kind"]) == "estimated":
+                raise StateError(
+                    "an estimated reading may not follow an estimated reading; take an actual one",
+                    code="reading_estimated_twice",
+                )
+            period_days = (read - previous_on).days
+            previous_value = int(previous["reading_value"])
+            if value >= previous_value:
+                consumption = value - previous_value
+            elif rollover is not None:
+                consumption = int(rollover) - previous_value + value
+            else:
+                raise ValidationError(
+                    f"reading {value} runs backwards from {previous_value}"
+                    " and the meter declares no rollover",
+                    code="reading_backwards",
+                )
+        factor_id: int | None = None
+        grams: int | None = None
+        if consumption is not None:
+            # A missing factor is a legitimate state (the reading still
+            # records consumption), but it is not silent: the returned
+            # view and the audit row both carry
+            # emissions_status="no_factor_in_force" (see _reading_view).
+            try:
+                factor = factor_in_force(
+                    conn,
+                    UTILITY_SOURCES[str(meter["utility"])],
+                    str(meter["unit"]),
+                    read.isoformat(),
+                )
+            except NotFoundError:
+                factor = None
+            if factor is not None:
+                factor_id = int(factor["id"])
+                grams = _grams_for(consumption * 1000, int(factor["grams_per_unit"]))
         cursor = conn.execute(
             "INSERT INTO sustainability_meter_readings (meter_id, factor_id, read_on,"
             " reading_value, kind, consumption_units, period_days, grams_co2e, notes)"
@@ -685,10 +689,10 @@ def add_activity(
         quantity_milliunits, "quantity_milliunits", minimum=1, maximum=1_000_000_000_000
     )
     occurred = parse_date(occurred_on, "occurred_on")
-    production = productions.get_production(conn, production_code)
-    factor = factor_in_force(conn, source_kind, unit, occurred.isoformat())
-    grams = _grams_for(quantity, int(factor["grams_per_unit"]))
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        factor = factor_in_force(conn, source_kind, unit, occurred.isoformat())
+        grams = _grams_for(quantity, int(factor["grams_per_unit"]))
         cursor = conn.execute(
             "INSERT INTO sustainability_activities (production_id, factor_id, category,"
             " source_kind, occurred_on, description, quantity_milliunits, grams_co2e)"
@@ -724,13 +728,13 @@ def void_activity(
     conn: sqlite3.Connection, actor: str, activity_id: int, *, voided_on: str, reason: str
 ) -> dict[str, Any]:
     """Void a mistaken activity with a reason; it leaves every report."""
-    activity = _activity_view(conn, activity_id)
-    if activity["status"] == "void":
-        raise StateError(f"activity #{activity_id} is already void", code="activity_void")
-    voided = parse_date(voided_on, "voided_on")
-    if voided.isoformat() < str(activity["occurred_on"]):
-        raise ValidationError("voided_on precedes occurred_on", code="bad_range")
     with mutate(conn):
+        activity = _activity_view(conn, activity_id)
+        if activity["status"] == "void":
+            raise StateError(f"activity #{activity_id} is already void", code="activity_void")
+        voided = parse_date(voided_on, "voided_on")
+        if voided.isoformat() < str(activity["occurred_on"]):
+            raise ValidationError("voided_on precedes occurred_on", code="bad_range")
         conn.execute(
             "UPDATE sustainability_activities SET status = 'void', voided_on = ?,"
             " void_reason = ? WHERE id = ?",
@@ -857,10 +861,10 @@ def set_budget(
     """Set or revise a production's carbon budget, counting revisions."""
     grams = bounded_int(budget_grams, "budget_grams", minimum=1, maximum=MAX_GRAMS)
     threshold = bounded_int(alert_threshold_bp, "alert_threshold_bp", minimum=1, maximum=10_000)
-    production = productions.get_production(conn, production_code)
-    existing = _budget_view(conn, int(production["id"]))
-    clean_notes = clean_text(notes, "notes", allow_empty=True)
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        existing = _budget_view(conn, int(production["id"]))
+        clean_notes = clean_text(notes, "notes", allow_empty=True)
         if existing is None:
             cursor = conn.execute(
                 "INSERT INTO sustainability_budgets (production_id, budget_grams,"
@@ -956,14 +960,14 @@ def add_initiative(
     )
     cost = bounded_int(cost_cents, "cost_cents", minimum=0, maximum=1_000_000_000)
     proposed = parse_date(proposed_on, "proposed_on")
-    production_id = (
-        productions.get_production(conn, production_code)["id"]
-        if production_code is not None
-        else None
-    )
-    venue_id = venues.get_venue(conn, venue_code)["id"] if venue_code is not None else None
-    owner_id = people.get_person(conn, owner_code)["id"] if owner_code is not None else None
     with mutate(conn):
+        production_id = (
+            productions.get_production(conn, production_code)["id"]
+            if production_code is not None
+            else None
+        )
+        venue_id = venues.get_venue(conn, venue_code)["id"] if venue_code is not None else None
+        owner_id = people.get_person(conn, owner_code)["id"] if owner_code is not None else None
         if conn.execute(
             "SELECT id FROM sustainability_initiatives WHERE code = ?", (initiative_code,)
         ).fetchone():
@@ -1015,60 +1019,62 @@ def set_initiative_status(
     estimated savings are a hope, verified savings are the report.
     """
     status = _choice(status, INITIATIVE_STATUSES, "status")
-    initiative = get_initiative(conn, code)
-    current = str(initiative["status"])
-    if status not in INITIATIVE_TRANSITIONS[current]:
-        raise StateError(
-            f"initiative {initiative['code']} is {current} and cannot become {status}",
-            code="initiative_transition",
-        )
-    day = parse_date(on, "on")
-    if day.isoformat() < str(initiative["proposed_on"]):
-        raise ValidationError("on precedes proposed_on", code="bad_range")
-    updates: dict[str, Any] = {
-        "status": status,
-        "status_note": clean_text(note, "note", allow_empty=True),
-    }
-    if status == "in_progress":
-        updates["started_on"] = day.isoformat()
-    elif status == "completed":
-        if verified_saving_grams is None:
-            raise ValidationError(
-                "completing an initiative requires verified_saving_grams",
-                code="verified_saving_required",
-            )
-        updates["verified_saving_grams"] = bounded_int(
-            verified_saving_grams, "verified_saving_grams", minimum=0, maximum=MAX_GRAMS
-        )
-        if not str(updates["status_note"]):
-            raise ValidationError(
-                "completing an initiative requires a verification note",
-                code="verification_note_required",
-            )
-        if initiative["started_on"] is not None and day.isoformat() < str(initiative["started_on"]):
-            raise ValidationError("completion precedes the start date", code="bad_range")
-        updates["completed_on"] = day.isoformat()
-        if actual_cost_cents is not None:
-            updates["cost_cents"] = bounded_int(
-                actual_cost_cents, "actual_cost_cents", minimum=0, maximum=1_000_000_000
-            )
-    elif status in ("rejected", "abandoned"):
-        updates["closed_on"] = day.isoformat()
-    assignments = records.assignments_sql(
-        updates,
-        frozenset(
-            {
-                "closed_on",
-                "completed_on",
-                "cost_cents",
-                "started_on",
-                "status",
-                "status_note",
-                "verified_saving_grams",
-            }
-        ),
-    )
     with mutate(conn):
+        initiative = get_initiative(conn, code)
+        current = str(initiative["status"])
+        if status not in INITIATIVE_TRANSITIONS[current]:
+            raise StateError(
+                f"initiative {initiative['code']} is {current} and cannot become {status}",
+                code="initiative_transition",
+            )
+        day = parse_date(on, "on")
+        if day.isoformat() < str(initiative["proposed_on"]):
+            raise ValidationError("on precedes proposed_on", code="bad_range")
+        updates: dict[str, Any] = {
+            "status": status,
+            "status_note": clean_text(note, "note", allow_empty=True),
+        }
+        if status == "in_progress":
+            updates["started_on"] = day.isoformat()
+        elif status == "completed":
+            if verified_saving_grams is None:
+                raise ValidationError(
+                    "completing an initiative requires verified_saving_grams",
+                    code="verified_saving_required",
+                )
+            updates["verified_saving_grams"] = bounded_int(
+                verified_saving_grams, "verified_saving_grams", minimum=0, maximum=MAX_GRAMS
+            )
+            if not str(updates["status_note"]):
+                raise ValidationError(
+                    "completing an initiative requires a verification note",
+                    code="verification_note_required",
+                )
+            if initiative["started_on"] is not None and day.isoformat() < str(
+                initiative["started_on"]
+            ):
+                raise ValidationError("completion precedes the start date", code="bad_range")
+            updates["completed_on"] = day.isoformat()
+            if actual_cost_cents is not None:
+                updates["cost_cents"] = bounded_int(
+                    actual_cost_cents, "actual_cost_cents", minimum=0, maximum=1_000_000_000
+                )
+        elif status in ("rejected", "abandoned"):
+            updates["closed_on"] = day.isoformat()
+        assignments = records.assignments_sql(
+            updates,
+            frozenset(
+                {
+                    "closed_on",
+                    "completed_on",
+                    "cost_cents",
+                    "started_on",
+                    "status",
+                    "status_note",
+                    "verified_saving_grams",
+                }
+            ),
+        )
         conn.execute(
             f"UPDATE sustainability_initiatives SET {assignments} WHERE id = ?",
             (*updates.values(), initiative["id"]),
@@ -1272,18 +1278,20 @@ def retire_offset(
         )
     amount = bounded_int(grams, "grams", minimum=1, maximum=MAX_GRAMS)
     retired = parse_date(retired_on, "retired_on")
-    offset = get_offset(conn, offset_code)
-    if retired.isoformat() < str(offset["purchased_on"]):
-        raise ValidationError("retired_on precedes the purchase date", code="bad_range")
-    production_id = (
-        productions.get_production(conn, production_code)["id"]
-        if production_code is not None
-        else None
-    )
-    season_id = productions.get_season(conn, season_code)["id"] if season_code is not None else None
     with mutate(conn):
         # Re-read the holding inside the transaction so two retirements
         # racing the same batch cannot both spend the same grams.
+        offset = get_offset(conn, offset_code)
+        if retired.isoformat() < str(offset["purchased_on"]):
+            raise ValidationError("retired_on precedes the purchase date", code="bad_range")
+        production_id = (
+            productions.get_production(conn, production_code)["id"]
+            if production_code is not None
+            else None
+        )
+        season_id = (
+            productions.get_season(conn, season_code)["id"] if season_code is not None else None
+        )
         held = _offset_view(conn, int(offset["id"]))
         if amount > int(held["remaining_grams"]):
             raise ConflictError(

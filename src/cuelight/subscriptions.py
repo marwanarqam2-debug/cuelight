@@ -126,9 +126,9 @@ def add_plan(
     if kind == "fixed_series" and season_code is None:
         raise ValidationError("a fixed series belongs to a season", code="plan_no_season")
     season_id: int | None = None
-    if season_code is not None:
-        season_id = int(productions.get_season(conn, season_code)["id"])
     with mutate(conn):
+        if season_code is not None:
+            season_id = int(productions.get_season(conn, season_code)["id"])
         if conn.execute(
             "SELECT id FROM subscription_plans WHERE code = ?", (plan_code,)
         ).fetchone():
@@ -166,10 +166,10 @@ def add_plan(
 def set_plan_status(conn: sqlite3.Connection, actor: str, code: str, status: str) -> dict[str, Any]:
     """Retire or reactivate a plan; subscribers are unaffected."""
     _choice(status, PLAN_STATUSES, "status")
-    plan = get_plan(conn, code)
-    if plan["status"] == status:
-        raise StateError(f"plan {plan['code']} is already {status}", code="plan_state")
     with mutate(conn):
+        plan = get_plan(conn, code)
+        if plan["status"] == status:
+            raise StateError(f"plan {plan['code']} is already {status}", code="plan_state")
         conn.execute("UPDATE subscription_plans SET status = ? WHERE id = ?", (status, plan["id"]))
         audit.record(
             conn,
@@ -249,17 +249,17 @@ def subscribe(
     subscriber_code = clean_code(code, "subscriber code")
     clean_mail = clean_email(email)
     start = parse_date(starts_on, "starts_on")
-    plan = get_plan(conn, plan_code)
-    if plan["status"] != "active":
-        raise StateError(f"plan {plan['code']} is retired", code="plan_retired")
-    plan_end = parse_date(str(plan["valid_to"]))
-    if start > plan_end:
-        raise StateError(
-            f"plan {plan['code']} stopped being valid on {plan['valid_to']}",
-            code="plan_window_closed",
-        )
-    window_start = max(start, parse_date(str(plan["valid_from"])))
     with mutate(conn):
+        plan = get_plan(conn, plan_code)
+        if plan["status"] != "active":
+            raise StateError(f"plan {plan['code']} is retired", code="plan_retired")
+        plan_end = parse_date(str(plan["valid_to"]))
+        if start > plan_end:
+            raise StateError(
+                f"plan {plan['code']} stopped being valid on {plan['valid_to']}",
+                code="plan_window_closed",
+            )
+        window_start = max(start, parse_date(str(plan["valid_from"])))
         if conn.execute("SELECT id FROM subscribers WHERE code = ?", (subscriber_code,)).fetchone():
             raise ConflictError(
                 f"subscriber {subscriber_code} already exists", code="subscriber_exists"
@@ -308,20 +308,20 @@ def set_subscriber_status(
     (they stay on the record as the house's released liability).
     """
     _choice(status, SUBSCRIBER_STATUSES, "status")
-    subscriber = get_subscriber(conn, code)
-    current = str(subscriber["status"])
-    allowed: dict[str, tuple[str, ...]] = {
-        "active": ("suspended", "expired", "cancelled"),
-        "suspended": ("active", "cancelled"),
-        "expired": ("cancelled",),
-        "cancelled": (),
-    }
-    if status not in allowed[current]:
-        raise StateError(
-            f"subscriber {subscriber['code']} cannot move from {current} to {status}",
-            code="subscriber_transition",
-        )
     with mutate(conn):
+        subscriber = get_subscriber(conn, code)
+        current = str(subscriber["status"])
+        allowed: dict[str, tuple[str, ...]] = {
+            "active": ("suspended", "expired", "cancelled"),
+            "suspended": ("active", "cancelled"),
+            "expired": ("cancelled",),
+            "cancelled": (),
+        }
+        if status not in allowed[current]:
+            raise StateError(
+                f"subscriber {subscriber['code']} cannot move from {current} to {status}",
+                code="subscriber_transition",
+            )
         conn.execute(
             "UPDATE subscribers SET status = ? WHERE id = ?",
             (status, subscriber["id"]),
@@ -397,40 +397,40 @@ def redeem(
     """Spend credits on seats at one performance."""
     bounded_int(seats, "seats", minimum=1, maximum=1_000)
     moment = parse_datetime(redeemed_at, "redeemed_at")
-    subscriber = get_subscriber(conn, subscriber_code)
-    if subscriber["status"] != "active":
-        raise StateError(
-            f"subscriber {subscriber['code']} is {subscriber['status']}",
-            code="subscriber_not_active",
-        )
-    performance = boxoffice.get_performance(conn, performance_id)
-    if performance["status"] not in ("scheduled", "on_sale"):
-        raise StateError(
-            f"performance {performance_id} is {performance['status']};"
-            " credits redeem against future performances",
-            code="performance_not_bookable",
-        )
-    curtain_date = str(performance["starts_at"])[:10]
-    if not (str(subscriber["starts_on"]) <= curtain_date <= str(subscriber["ends_on"])):
-        raise StateError(
-            f"performance on {curtain_date} is outside the subscription window"
-            f" {subscriber['starts_on']}..{subscriber['ends_on']}",
-            code="outside_subscription_window",
-        )
-    if subscriber["plan_season_id"] is not None:
-        production = productions.get_production(conn, str(performance["production_code"]))
-        if production["season_id"] != subscriber["plan_season_id"]:
-            raise StateError(
-                f"{performance['production_code']} is not in the plan's season",
-                code="wrong_season",
-            )
-    if seats > int(subscriber["credits_remaining"]):
-        raise ConflictError(
-            f"subscriber {subscriber['code']} has"
-            f" {subscriber['credits_remaining']} credit(s) left, {seats} requested",
-            code="insufficient_credits",
-        )
     with mutate(conn):
+        subscriber = get_subscriber(conn, subscriber_code)
+        if subscriber["status"] != "active":
+            raise StateError(
+                f"subscriber {subscriber['code']} is {subscriber['status']}",
+                code="subscriber_not_active",
+            )
+        performance = boxoffice.get_performance(conn, performance_id)
+        if performance["status"] not in ("scheduled", "on_sale"):
+            raise StateError(
+                f"performance {performance_id} is {performance['status']};"
+                " credits redeem against future performances",
+                code="performance_not_bookable",
+            )
+        curtain_date = str(performance["starts_at"])[:10]
+        if not (str(subscriber["starts_on"]) <= curtain_date <= str(subscriber["ends_on"])):
+            raise StateError(
+                f"performance on {curtain_date} is outside the subscription window"
+                f" {subscriber['starts_on']}..{subscriber['ends_on']}",
+                code="outside_subscription_window",
+            )
+        if subscriber["plan_season_id"] is not None:
+            production = productions.get_production(conn, str(performance["production_code"]))
+            if production["season_id"] != subscriber["plan_season_id"]:
+                raise StateError(
+                    f"{performance['production_code']} is not in the plan's season",
+                    code="wrong_season",
+                )
+        if seats > int(subscriber["credits_remaining"]):
+            raise ConflictError(
+                f"subscriber {subscriber['code']} has"
+                f" {subscriber['credits_remaining']} credit(s) left, {seats} requested",
+                code="insufficient_credits",
+            )
         cap = int(subscriber["max_per_performance"])
         if cap:
             already = conn.execute(
@@ -514,20 +514,20 @@ def cancel_redemption(
     the one exception, returning credits even after the fact.
     """
     moment = parse_datetime(now, "now")
-    redemption = _redemption_view(conn, redemption_id)
-    if redemption["status"] != "redeemed":
-        raise StateError(
-            f"redemption {redemption_id} is {redemption['status']}",
-            code="redemption_state",
-        )
-    performance = boxoffice.get_performance(conn, int(redemption["performance_id"]))
-    curtain = parse_datetime(str(performance["starts_at"]))
-    if performance["status"] != "cancelled" and moment >= curtain:
-        raise StateError(
-            "curtain has passed; unredeemed seats are a no-show, not a refund",
-            code="redemption_too_late",
-        )
     with mutate(conn):
+        redemption = _redemption_view(conn, redemption_id)
+        if redemption["status"] != "redeemed":
+            raise StateError(
+                f"redemption {redemption_id} is {redemption['status']}",
+                code="redemption_state",
+            )
+        performance = boxoffice.get_performance(conn, int(redemption["performance_id"]))
+        curtain = parse_datetime(str(performance["starts_at"]))
+        if performance["status"] != "cancelled" and moment >= curtain:
+            raise StateError(
+                "curtain has passed; unredeemed seats are a no-show, not a refund",
+                code="redemption_too_late",
+            )
         conn.execute(
             "UPDATE credit_redemptions SET status = 'cancelled' WHERE id = ?",
             (redemption_id,),
@@ -586,19 +586,19 @@ def renew(
     Expired subscriptions may renew; cancelled and suspended may not.
     """
     renewed = parse_date(renewed_on, "renewed_on")
-    subscriber = get_subscriber(conn, subscriber_code)
-    if subscriber["status"] in ("cancelled", "suspended"):
-        raise StateError(
-            f"a {subscriber['status']} subscription cannot renew",
-            code="subscriber_transition",
-        )
-    plan_start = parse_date(str(subscriber["plan_valid_from"]))
-    plan_end = parse_date(str(subscriber["plan_valid_to"]))
-    term_days = (plan_end - plan_start).days
-    previous_end = parse_date(str(subscriber["ends_on"]))
-    base = max(previous_end, renewed)
-    new_end: date = base + timedelta(days=term_days)
     with mutate(conn):
+        subscriber = get_subscriber(conn, subscriber_code)
+        if subscriber["status"] in ("cancelled", "suspended"):
+            raise StateError(
+                f"a {subscriber['status']} subscription cannot renew",
+                code="subscriber_transition",
+            )
+        plan_start = parse_date(str(subscriber["plan_valid_from"]))
+        plan_end = parse_date(str(subscriber["plan_valid_to"]))
+        term_days = (plan_end - plan_start).days
+        previous_end = parse_date(str(subscriber["ends_on"]))
+        base = max(previous_end, renewed)
+        new_end: date = base + timedelta(days=term_days)
         cursor = conn.execute(
             "INSERT INTO subscription_renewals (subscriber_id, renewed_on,"
             " previous_ends_on, new_ends_on, credits_added, amount_cents)"

@@ -186,15 +186,15 @@ def add_leg(
     bounded_int(company_capacity, "company_capacity", minimum=0, maximum=10_000)
     bounded_int(venue_fee_cents, "venue_fee", minimum=0, maximum=1_000_000_000)
     bounded_int(guarantee_cents, "guarantee", minimum=0, maximum=1_000_000_000)
-    production = productions.get_production(conn, production_code)
-    if production["status"] in ("closed", "cancelled"):
-        raise StateError(
-            f"production {production['code']} is {production['status']}",
-            code="production_closed",
-        )
-    venue = venues.get_venue(conn, venue_code)
-    _require_open_venue(venue)
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        if production["status"] in ("closed", "cancelled"):
+            raise StateError(
+                f"production {production['code']} is {production['status']}",
+                code="production_closed",
+            )
+        venue = venues.get_venue(conn, venue_code)
+        _require_open_venue(venue)
         if conn.execute("SELECT id FROM tour_legs WHERE code = ?", (leg_code,)).fetchone():
             raise ConflictError(f"tour leg {leg_code} already exists", code="tour_leg_exists")
         _check_leg_window(conn, int(production["id"]), start.isoformat(), end.isoformat())
@@ -263,22 +263,22 @@ def reschedule_leg(
     venue_code: str | None = None,
 ) -> dict[str, Any]:
     """Move a planned leg to new dates (and optionally a new venue)."""
-    leg = get_leg(conn, code)
-    if leg["status"] != "planned":
-        raise StateError(
-            f"leg {leg['code']} is {leg['status']}; only planned legs move",
-            code="tour_leg_not_planned",
-        )
-    start = parse_date(starts_on, "starts_on")
-    end = parse_date(ends_on, "ends_on")
-    if end < start:
-        raise ValidationError("ends_on must not be before starts_on", code="bad_date_range")
-    venue_id = int(leg["venue_id"])
-    if venue_code is not None:
-        venue = venues.get_venue(conn, venue_code)
-        _require_open_venue(venue)
-        venue_id = int(venue["id"])
     with mutate(conn):
+        leg = get_leg(conn, code)
+        if leg["status"] != "planned":
+            raise StateError(
+                f"leg {leg['code']} is {leg['status']}; only planned legs move",
+                code="tour_leg_not_planned",
+            )
+        start = parse_date(starts_on, "starts_on")
+        end = parse_date(ends_on, "ends_on")
+        if end < start:
+            raise ValidationError("ends_on must not be before starts_on", code="bad_date_range")
+        venue_id = int(leg["venue_id"])
+        if venue_code is not None:
+            venue = venues.get_venue(conn, venue_code)
+            _require_open_venue(venue)
+            venue_id = int(venue["id"])
         _check_leg_window(
             conn,
             int(leg["production_id"]),
@@ -323,35 +323,35 @@ def set_leg_status(conn: sqlite3.Connection, actor: str, code: str, status: str)
     and completing is refused while inbound freight is undelivered.
     """
     _choice(status, LEG_STATUSES, "status")
-    leg = get_leg(conn, code)
-    if status not in LEG_TRANSITIONS[str(leg["status"])]:
-        raise StateError(
-            f"leg {leg['code']} cannot move from {leg['status']} to {status}",
-            code="tour_leg_transition",
-        )
-    if status == "cancelled":
-        moving = conn.execute(
-            "SELECT code FROM freight_shipments WHERE status = 'in_transit'"
-            " AND (to_leg_id = ? OR from_leg_id = ?)",
-            (leg["id"], leg["id"]),
-        ).fetchone()
-        if moving is not None:
-            raise StateError(
-                f"freight {moving['code']} is in transit for this leg; it cannot cancel",
-                code="freight_in_transit",
-            )
-    if status == "completed":
-        pending = conn.execute(
-            "SELECT code FROM freight_shipments WHERE to_leg_id = ?"
-            " AND status IN ('planned', 'booked', 'in_transit')",
-            (leg["id"],),
-        ).fetchone()
-        if pending is not None:
-            raise StateError(
-                f"inbound freight {pending['code']} is not delivered yet",
-                code="freight_undelivered",
-            )
     with mutate(conn):
+        leg = get_leg(conn, code)
+        if status not in LEG_TRANSITIONS[str(leg["status"])]:
+            raise StateError(
+                f"leg {leg['code']} cannot move from {leg['status']} to {status}",
+                code="tour_leg_transition",
+            )
+        if status == "cancelled":
+            moving = conn.execute(
+                "SELECT code FROM freight_shipments WHERE status = 'in_transit'"
+                " AND (to_leg_id = ? OR from_leg_id = ?)",
+                (leg["id"], leg["id"]),
+            ).fetchone()
+            if moving is not None:
+                raise StateError(
+                    f"freight {moving['code']} is in transit for this leg; it cannot cancel",
+                    code="freight_in_transit",
+                )
+        if status == "completed":
+            pending = conn.execute(
+                "SELECT code FROM freight_shipments WHERE to_leg_id = ?"
+                " AND status IN ('planned', 'booked', 'in_transit')",
+                (leg["id"],),
+            ).fetchone()
+            if pending is not None:
+                raise StateError(
+                    f"inbound freight {pending['code']} is not delivered yet",
+                    code="freight_undelivered",
+                )
         conn.execute("UPDATE tour_legs SET status = ? WHERE id = ?", (status, leg["id"]))
         audit.record(
             conn,
@@ -468,37 +468,37 @@ def add_shipment(
     if arrive is not None and arrive < ship:
         raise ValidationError("arrive_by must not be before ship_on", code="bad_date_range")
     bounded_int(cost_cents, "cost", minimum=0, maximum=1_000_000_000)
-    production = productions.get_production(conn, production_code)
-    from_venue = venues.get_venue(conn, from_venue_code)
-    to_venue = venues.get_venue(conn, to_venue_code)
-    if from_venue["id"] == to_venue["id"]:
-        raise ValidationError(
-            "freight must move between two different venues", code="freight_same_venue"
-        )
-    _require_open_venue(to_venue)
-    from_leg_id = _resolve_leg_for_freight(
-        conn,
-        from_leg_code,
-        production_id=int(production["id"]),
-        venue_id=int(from_venue["id"]),
-        field="from",
-    )
-    to_leg_id = _resolve_leg_for_freight(
-        conn,
-        to_leg_code,
-        production_id=int(production["id"]),
-        venue_id=int(to_venue["id"]),
-        field="to",
-    )
-    if to_leg_code is not None:
-        leg = get_leg(conn, to_leg_code)
-        if arrive is not None and arrive.isoformat() > str(leg["starts_on"]):
-            raise ConflictError(
-                f"freight arrives {arrive.isoformat()} after leg {leg['code']}"
-                f" opens {leg['starts_on']}",
-                code="freight_arrives_late",
-            )
     with mutate(conn):
+        production = productions.get_production(conn, production_code)
+        from_venue = venues.get_venue(conn, from_venue_code)
+        to_venue = venues.get_venue(conn, to_venue_code)
+        if from_venue["id"] == to_venue["id"]:
+            raise ValidationError(
+                "freight must move between two different venues", code="freight_same_venue"
+            )
+        _require_open_venue(to_venue)
+        from_leg_id = _resolve_leg_for_freight(
+            conn,
+            from_leg_code,
+            production_id=int(production["id"]),
+            venue_id=int(from_venue["id"]),
+            field="from",
+        )
+        to_leg_id = _resolve_leg_for_freight(
+            conn,
+            to_leg_code,
+            production_id=int(production["id"]),
+            venue_id=int(to_venue["id"]),
+            field="to",
+        )
+        if to_leg_code is not None:
+            leg = get_leg(conn, to_leg_code)
+            if arrive is not None and arrive.isoformat() > str(leg["starts_on"]):
+                raise ConflictError(
+                    f"freight arrives {arrive.isoformat()} after leg {leg['code']}"
+                    f" opens {leg['starts_on']}",
+                    code="freight_arrives_late",
+                )
         if conn.execute(
             "SELECT id FROM freight_shipments WHERE code = ?", (shipment_code,)
         ).fetchone():
@@ -552,13 +552,13 @@ def add_freight_item(
     bounded_int(quantity, "quantity", minimum=1, maximum=100_000)
     bounded_int(weight_grams, "weight_grams", minimum=0, maximum=100_000_000)
     bounded_int(volume_litres, "volume_litres", minimum=0, maximum=1_000_000)
-    shipment = get_shipment(conn, shipment_code)
-    if shipment["status"] not in ("planned", "booked"):
-        raise StateError(
-            f"shipment {shipment['code']} is {shipment['status']}; items are fixed",
-            code="freight_locked",
-        )
     with mutate(conn):
+        shipment = get_shipment(conn, shipment_code)
+        if shipment["status"] not in ("planned", "booked"):
+            raise StateError(
+                f"shipment {shipment['code']} is {shipment['status']}; items are fixed",
+                code="freight_locked",
+            )
         cursor = conn.execute(
             "INSERT INTO freight_items (shipment_id, description, category, quantity,"
             " weight_grams, volume_litres, fragile) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -602,42 +602,44 @@ def set_shipment_status(
     predate shipping. In-transit freight cannot be cancelled.
     """
     _choice(status, FREIGHT_STATUSES, "status")
-    shipment = get_shipment(conn, code)
-    if status not in FREIGHT_TRANSITIONS[str(shipment["status"])]:
-        raise StateError(
-            f"shipment {shipment['code']} cannot move from {shipment['status']} to {status}",
-            code="freight_transition",
-        )
-    when = parse_date(on, "on") if on else None
-    new_carrier = (
-        str(shipment["carrier"])
-        if carrier is None
-        else clean_text(carrier, "carrier", max_length=120, allow_empty=True)
-    )
-    new_cost = int(shipment["cost_cents"]) if cost_cents is None else cost_cents
-    bounded_int(new_cost, "cost", minimum=0, maximum=1_000_000_000)
-    shipped_on = shipment["shipped_on"]
-    delivered_on = shipment["delivered_on"]
-    if status == "booked":
-        if int(shipment["item_count"]) == 0:
-            raise StateError("booking needs at least one freight item", code="freight_empty")
-        if not new_carrier:
-            raise StateError("booking needs a carrier", code="freight_no_carrier")
-    if status == "in_transit":
-        shipped = when or date.fromisoformat(str(shipment["ship_on"]))
-        if shipped.isoformat() < str(shipment["ship_on"]):
-            raise ValidationError(
-                "shipped date must not be before the planned ship_on", code="bad_date_range"
-            )
-        shipped_on = shipped.isoformat()
-    if status == "delivered":
-        delivered = when or date.fromisoformat(str(shipment["arrive_by"] or shipment["ship_on"]))
-        if str(shipment["shipped_on"]) and delivered.isoformat() < str(shipment["shipped_on"]):
-            raise ValidationError(
-                "delivered date must not be before the shipped date", code="bad_date_range"
-            )
-        delivered_on = delivered.isoformat()
     with mutate(conn):
+        shipment = get_shipment(conn, code)
+        if status not in FREIGHT_TRANSITIONS[str(shipment["status"])]:
+            raise StateError(
+                f"shipment {shipment['code']} cannot move from {shipment['status']} to {status}",
+                code="freight_transition",
+            )
+        when = parse_date(on, "on") if on else None
+        new_carrier = (
+            str(shipment["carrier"])
+            if carrier is None
+            else clean_text(carrier, "carrier", max_length=120, allow_empty=True)
+        )
+        new_cost = int(shipment["cost_cents"]) if cost_cents is None else cost_cents
+        bounded_int(new_cost, "cost", minimum=0, maximum=1_000_000_000)
+        shipped_on = shipment["shipped_on"]
+        delivered_on = shipment["delivered_on"]
+        if status == "booked":
+            if int(shipment["item_count"]) == 0:
+                raise StateError("booking needs at least one freight item", code="freight_empty")
+            if not new_carrier:
+                raise StateError("booking needs a carrier", code="freight_no_carrier")
+        if status == "in_transit":
+            shipped = when or date.fromisoformat(str(shipment["ship_on"]))
+            if shipped.isoformat() < str(shipment["ship_on"]):
+                raise ValidationError(
+                    "shipped date must not be before the planned ship_on", code="bad_date_range"
+                )
+            shipped_on = shipped.isoformat()
+        if status == "delivered":
+            delivered = when or date.fromisoformat(
+                str(shipment["arrive_by"] or shipment["ship_on"])
+            )
+            if str(shipment["shipped_on"]) and delivered.isoformat() < str(shipment["shipped_on"]):
+                raise ValidationError(
+                    "delivered date must not be before the shipped date", code="bad_date_range"
+                )
+            delivered_on = delivered.isoformat()
         conn.execute(
             "UPDATE freight_shipments SET status = ?, carrier = ?, cost_cents = ?,"
             " shipped_on = ?, delivered_on = ? WHERE id = ?",
@@ -771,13 +773,15 @@ def add_roster_member(
     """Put a person on a leg's company roster (invited)."""
     _choice(role, ROSTER_ROLES, "role")
     bounded_int(daily_allowance_cents, "daily_allowance", minimum=0, maximum=1_000_000)
-    leg = get_leg(conn, leg_code)
-    if leg["status"] in ("completed", "cancelled"):
-        raise StateError(f"leg {leg['code']} is {leg['status']}", code="tour_leg_closed")
-    person = people.get_person(conn, person_code)
-    if person["status"] != "active":
-        raise StateError(f"person {person['code']} is {person['status']}", code="person_inactive")
     with mutate(conn):
+        leg = get_leg(conn, leg_code)
+        if leg["status"] in ("completed", "cancelled"):
+            raise StateError(f"leg {leg['code']} is {leg['status']}", code="tour_leg_closed")
+        person = people.get_person(conn, person_code)
+        if person["status"] != "active":
+            raise StateError(
+                f"person {person['code']} is {person['status']}", code="person_inactive"
+            )
         existing = conn.execute(
             "SELECT id, status FROM tour_roster WHERE leg_id = ? AND person_id = ?",
             (leg["id"], person["id"]),
@@ -856,16 +860,16 @@ def set_roster_status(
 ) -> dict[str, Any]:
     """Move a roster entry; re-inviting re-checks capacity and conflicts."""
     _choice(status, ROSTER_STATUSES, "status")
-    member = _roster_view(conn, roster_id)
-    if status not in ROSTER_TRANSITIONS[str(member["status"])]:
-        raise StateError(
-            f"roster entry cannot move from {member['status']} to {status}",
-            code="tour_roster_transition",
-        )
-    leg = _leg_view(conn, int(member["leg_id"]))
-    if status == "confirmed" and leg["status"] in ("completed", "cancelled"):
-        raise StateError(f"leg {leg['code']} is {leg['status']}", code="tour_leg_closed")
     with mutate(conn):
+        member = _roster_view(conn, roster_id)
+        if status not in ROSTER_TRANSITIONS[str(member["status"])]:
+            raise StateError(
+                f"roster entry cannot move from {member['status']} to {status}",
+                code="tour_roster_transition",
+            )
+        leg = _leg_view(conn, int(member["leg_id"]))
+        if status == "confirmed" and leg["status"] in ("completed", "cancelled"):
+            raise StateError(f"leg {leg['code']} is {leg['status']}", code="tour_leg_closed")
         if status == "invited":  # re-invite after decline/withdrawal
             capacity = int(leg["company_capacity"])
             if capacity and int(leg["roster_count"]) >= capacity:
