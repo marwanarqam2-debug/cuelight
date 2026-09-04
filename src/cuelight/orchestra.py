@@ -495,57 +495,57 @@ def build_roster(
 ) -> dict[str, Any]:
     """Build (or rebuild a draft) roster from covering assignments."""
     bounded_int(deputy_premium_bp, "deputy premium", minimum=0, maximum=10_000)
-    performance = boxoffice.get_performance(conn, performance_id)
-    if performance["status"] in ("cancelled", "postponed"):
-        raise StateError(
-            f"performance #{performance_id} is {performance['status']}",
-            code="performance_not_playing",
-        )
-    day = str(performance["starts_at"])[:10]
-    chairs = [
-        _chair_view(conn, int(row["id"]))
-        for row in conn.execute(
-            "SELECT id FROM orchestra_chairs WHERE production_id = ?"
-            " AND status = 'active' ORDER BY instrument, chair_no",
-            (int(performance["production_id"]),),
-        ).fetchall()
-    ]
-    if not chairs:
-        raise StateError(
-            f"production {performance['production_code']} has no orchestra chairs",
-            code="no_chairs",
-        )
-    existing = conn.execute(
-        "SELECT id, status FROM orchestra_rosters WHERE performance_id = ?",
-        (performance_id,),
-    ).fetchone()
-    if existing is not None and existing["status"] != "draft":
-        raise StateError(
-            f"roster for performance #{performance_id} is {existing['status']};"
-            " only a draft can be rebuilt",
-            code="roster_locked",
-        )
-    seated: set[int] = set()
-    planned: list[tuple[dict[str, Any], int | None, str]] = []
-    for chair in chairs:
-        covering = conn.execute(
-            """
+    with mutate(conn):
+        performance = boxoffice.get_performance(conn, performance_id)
+        if performance["status"] in ("cancelled", "postponed"):
+            raise StateError(
+                f"performance #{performance_id} is {performance['status']}",
+                code="performance_not_playing",
+            )
+        day = str(performance["starts_at"])[:10]
+        chairs = [
+            _chair_view(conn, int(row["id"]))
+            for row in conn.execute(
+                "SELECT id FROM orchestra_chairs WHERE production_id = ?"
+                " AND status = 'active' ORDER BY instrument, chair_no",
+                (int(performance["production_id"]),),
+            ).fetchall()
+        ]
+        if not chairs:
+            raise StateError(
+                f"production {performance['production_code']} has no orchestra chairs",
+                code="no_chairs",
+            )
+        existing = conn.execute(
+            "SELECT id, status FROM orchestra_rosters WHERE performance_id = ?",
+            (performance_id,),
+        ).fetchone()
+        if existing is not None and existing["status"] != "draft":
+            raise StateError(
+                f"roster for performance #{performance_id} is {existing['status']};"
+                " only a draft can be rebuilt",
+                code="roster_locked",
+            )
+        seated: set[int] = set()
+        planned: list[tuple[dict[str, Any], int | None, str]] = []
+        for chair in chairs:
+            covering = conn.execute(
+                """
             SELECT a.person_id, a.kind FROM orchestra_assignments a
              WHERE a.chair_id = ? AND a.status = 'active'
                AND a.starts_on <= ? AND (a.ends_on IS NULL OR a.ends_on >= ?)
              ORDER BY CASE a.kind WHEN 'regular' THEN 0 ELSE 1 END, a.id
             """,
-            (int(chair["id"]), day, day),
-        ).fetchall()
-        chosen: tuple[int | None, str] = (None, "vacant")
-        for candidate in covering:
-            if int(candidate["person_id"]) not in seated:
-                chosen = (int(candidate["person_id"]), str(candidate["kind"]))
-                break
-        if chosen[0] is not None:
-            seated.add(chosen[0])
-        planned.append((chair, chosen[0], chosen[1]))
-    with mutate(conn):
+                (int(chair["id"]), day, day),
+            ).fetchall()
+            chosen: tuple[int | None, str] = (None, "vacant")
+            for candidate in covering:
+                if int(candidate["person_id"]) not in seated:
+                    chosen = (int(candidate["person_id"]), str(candidate["kind"]))
+                    break
+            if chosen[0] is not None:
+                seated.add(chosen[0])
+            planned.append((chair, chosen[0], chosen[1]))
         if existing is not None:
             roster_id = int(existing["id"])
             conn.execute("DELETE FROM orchestra_roster_lines WHERE roster_id = ?", (roster_id,))

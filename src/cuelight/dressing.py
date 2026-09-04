@@ -580,63 +580,66 @@ def add_occupant(
     notes: str = "",
 ) -> dict[str, Any]:
     """Put a company member (or billed guest) into an allocated room."""
-    allocation = _allocation_view(conn, allocation_id)
-    if allocation["status"] not in LIVE_ALLOCATIONS:
-        raise StateError(
-            f"allocation #{allocation_id} is {allocation['status']}", code="allocation_closed"
-        )
-    billing = _choice(billing, BILLINGS, "billing")
-    if allocation["room_kind"] not in BILLING_ROOMS[billing]:
-        raise ValidationError(
-            f"a {billing} does not dress in a {allocation['room_kind']} room",
-            code="billing_room_mismatch",
-        )
-    person = people.get_person(conn, person_code)
-    if person["status"] != "active":
-        raise StateError(f"{person['code']} is inactive", code="person_inactive")
-    if billing != "guest" and not _is_company_member(conn, int(person["id"]), allocation):
-        raise StateError(
-            f"{person['code']} is not cast or contracted on"
-            f" {allocation['production_code']}; bill them as a guest if they are visiting",
-            code="not_company_member",
-        )
-    clash = conn.execute(
-        """
+    with mutate(conn):
+        allocation = _allocation_view(conn, allocation_id)
+        if allocation["status"] not in LIVE_ALLOCATIONS:
+            raise StateError(
+                f"allocation #{allocation_id} is {allocation['status']}", code="allocation_closed"
+            )
+        billing = _choice(billing, BILLINGS, "billing")
+        if allocation["room_kind"] not in BILLING_ROOMS[billing]:
+            raise ValidationError(
+                f"a {billing} does not dress in a {allocation['room_kind']} room",
+                code="billing_room_mismatch",
+            )
+        person = people.get_person(conn, person_code)
+        if person["status"] != "active":
+            raise StateError(f"{person['code']} is inactive", code="person_inactive")
+        if billing != "guest" and not _is_company_member(conn, int(person["id"]), allocation):
+            raise StateError(
+                f"{person['code']} is not cast or contracted on"
+                f" {allocation['production_code']}; bill them as a guest if they are visiting",
+                code="not_company_member",
+            )
+        clash = conn.execute(
+            """
         SELECT o.id, r.code AS room_code FROM dressing_occupants o
           JOIN dressing_allocations a ON a.id = o.allocation_id
           JOIN dressing_rooms r ON r.id = a.room_id
          WHERE o.person_id = ? AND a.status IN ('planned', 'confirmed')
            AND a.starts_on <= ? AND a.ends_on >= ?
         """,
-        (person["id"], allocation["ends_on"], allocation["starts_on"]),
-    ).fetchone()
-    if clash is not None:
-        raise ConflictError(
-            f"{person['code']} already dresses in room {clash['room_code']}"
-            " on overlapping dates",
-            code="occupant_clash",
-        )
-    label = clean_text(station_label, "station_label", max_length=40, allow_empty=True)
-    if (
-        label
-        and conn.execute(
-            "SELECT 1 FROM dressing_occupants WHERE allocation_id = ? AND station_label = ?",
-            (allocation_id, label),
+            (person["id"], allocation["ends_on"], allocation["starts_on"]),
         ).fetchone()
-    ):
-        raise ConflictError(
-            f"station {label} is already taken in this allocation", code="station_taken"
+        if clash is not None:
+            raise ConflictError(
+                f"{person['code']} already dresses in room {clash['room_code']}"
+                " on overlapping dates",
+                code="occupant_clash",
+            )
+        label = clean_text(station_label, "station_label", max_length=40, allow_empty=True)
+        if (
+            label
+            and conn.execute(
+                "SELECT 1 FROM dressing_occupants WHERE allocation_id = ? AND station_label = ?",
+                (allocation_id, label),
+            ).fetchone()
+        ):
+            raise ConflictError(
+                f"station {label} is already taken in this allocation", code="station_taken"
+            )
+        load = _room_load(
+            conn,
+            int(allocation["room_id"]),
+            str(allocation["starts_on"]),
+            str(allocation["ends_on"]),
         )
-    load = _room_load(
-        conn, int(allocation["room_id"]), str(allocation["starts_on"]), str(allocation["ends_on"])
-    )
-    if load >= int(allocation["stations"]):
-        raise ConflictError(
-            f"room {allocation['room_code']} is full:"
-            f" {load} occupants for {allocation['stations']} stations",
-            code="room_full",
-        )
-    with mutate(conn):
+        if load >= int(allocation["stations"]):
+            raise ConflictError(
+                f"room {allocation['room_code']} is full:"
+                f" {load} occupants for {allocation['stations']} stations",
+                code="room_full",
+            )
         cursor = conn.execute(
             "INSERT INTO dressing_occupants (allocation_id, person_id, billing,"
             " station_label, notes) VALUES (?, ?, ?, ?, ?)",
@@ -856,36 +859,37 @@ def issue_key(
     deposit_cents: int = 0,
 ) -> dict[str, Any]:
     """Issue a room key to a current occupant, against a deposit."""
-    room = get_room(conn, venue_code, room_code)
-    person = people.get_person(conn, person_code)
-    issued, due = _range(issued_on, due_on)
-    deposit_cents = bounded_int(deposit_cents, "deposit_cents", minimum=0, maximum=1_000_000)
-    occupant = conn.execute(
-        """
+    with mutate(conn):
+        room = get_room(conn, venue_code, room_code)
+        person = people.get_person(conn, person_code)
+        issued, due = _range(issued_on, due_on)
+        deposit_cents = bounded_int(deposit_cents, "deposit_cents", minimum=0, maximum=1_000_000)
+        occupant = conn.execute(
+            """
         SELECT o.id FROM dressing_occupants o
           JOIN dressing_allocations a ON a.id = o.allocation_id
          WHERE o.person_id = ? AND a.room_id = ?
            AND a.status IN ('planned', 'confirmed')
            AND a.starts_on <= ? AND a.ends_on >= ?
         """,
-        (person["id"], room["id"], due, issued),
-    ).fetchone()
-    if occupant is None:
-        raise StateError(
-            f"{person['code']} does not dress in room {room['code']} over those dates;"
-            " keys go to occupants only",
-            code="not_occupant",
-        )
-    held = conn.execute(
-        "SELECT id FROM dressing_keys WHERE room_id = ? AND person_id = ?" " AND status = 'issued'",
-        (room["id"], person["id"]),
-    ).fetchone()
-    if held is not None:
-        raise ConflictError(
-            f"{person['code']} already holds key #{held['id']} for room {room['code']}",
-            code="key_already_held",
-        )
-    with mutate(conn):
+            (person["id"], room["id"], due, issued),
+        ).fetchone()
+        if occupant is None:
+            raise StateError(
+                f"{person['code']} does not dress in room {room['code']} over those dates;"
+                " keys go to occupants only",
+                code="not_occupant",
+            )
+        held = conn.execute(
+            "SELECT id FROM dressing_keys WHERE room_id = ? AND person_id = ?"
+            " AND status = 'issued'",
+            (room["id"], person["id"]),
+        ).fetchone()
+        if held is not None:
+            raise ConflictError(
+                f"{person['code']} already holds key #{held['id']} for room {room['code']}",
+                code="key_already_held",
+            )
         cursor = conn.execute(
             "INSERT INTO dressing_keys (room_id, person_id, issued_on, due_on, deposit_cents)"
             " VALUES (?, ?, ?, ?, ?)",
