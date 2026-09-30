@@ -46,6 +46,15 @@ jobs:
         run: |
           python -m pip install build==1.2.2
           python -m build
+      - name: Generate SBOM
+        # CycloneDX JSON, deterministic from the tree: zero runtime
+        # dependencies stated explicitly, build backend and dev
+        # tools listed as excluded-scope components. Lands in dist/
+        # so SHA256SUMS, the provenance attestation and the artifact
+        # upload below all cover it.
+        run: |
+          version="$(python -c 'import cuelight; print(cuelight.__version__)')"
+          python scripts/make_sbom.py --output "dist/cuelight-$version.cdx.json"
       - name: Checksums and build provenance
         run: |
           cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
