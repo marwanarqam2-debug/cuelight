@@ -1288,14 +1288,16 @@ def reactivate_operator(
     """
     actor = require_actor(actor)
     day = parse_date(as_of, "as_of")
-    operator = _operator_record(conn, code)
-    if operator["status"] == "active" and certification_state(operator, day) == "current":
-        raise StateError(f"flying operator {operator['code']} is already active", code="no_change")
-    if parse_date(str(operator["expires_on"])) < day:
-        with mutate(conn):
+    expired: dict[str, Any] | None = None
+    with mutate(conn):
+        operator = _operator_record(conn, code)
+        if operator["status"] == "active" and certification_state(operator, day) == "current":
+            raise StateError(
+                f"flying operator {operator['code']} is already active", code="no_change"
+            )
+        if parse_date(str(operator["expires_on"])) < day:
             conn.execute(
-                "UPDATE flying_operators SET status = 'expired' WHERE id = ?",
-                (operator["id"],),
+                "UPDATE flying_operators SET status = 'expired' WHERE id = ?", (operator["id"],)
             )
             audit.record(
                 conn,
@@ -1305,22 +1307,25 @@ def reactivate_operator(
                 int(operator["id"]),
                 {"code": operator["code"], "as_of": day.isoformat()},
             )
+            expired = operator
+        else:
+            conn.execute(
+                "UPDATE flying_operators SET status = 'active' WHERE id = ?", (operator["id"],)
+            )
+            audit.record(
+                conn,
+                actor,
+                "flying.operator_reactivate",
+                "flying_operator",
+                int(operator["id"]),
+                {"code": operator["code"], "as_of": day.isoformat()},
+            )
+    if expired is not None:
+        # The expiry above committed; only now refuse the revival.
         raise StateError(
-            f"flying operator {operator['code']} expired {operator['expires_on']};"
+            f"flying operator {expired['code']} expired {expired['expires_on']};"
             " recertification is a new record",
             code="flying_operator_expired",
-        )
-    with mutate(conn):
-        conn.execute(
-            "UPDATE flying_operators SET status = 'active' WHERE id = ?", (operator["id"],)
-        )
-        audit.record(
-            conn,
-            actor,
-            "flying.operator_reactivate",
-            "flying_operator",
-            int(operator["id"]),
-            {"code": operator["code"], "as_of": day.isoformat()},
         )
     return get_operator(conn, code)
 

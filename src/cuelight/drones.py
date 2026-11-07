@@ -886,11 +886,12 @@ def reactivate_pilot(
     """
     actor = require_actor(actor)
     day = parse_date(as_of, "as_of")
-    pilot = _pilot_record(conn, code)
-    if pilot["status"] == "active" and _licence_state(pilot, day) == "current":
-        raise StateError(f"drone pilot {pilot['code']} is already active", code="no_change")
-    if parse_date(str(pilot["expires_on"])) < day:
-        with mutate(conn):
+    expired: dict[str, Any] | None = None
+    with mutate(conn):
+        pilot = _pilot_record(conn, code)
+        if pilot["status"] == "active" and _licence_state(pilot, day) == "current":
+            raise StateError(f"drone pilot {pilot['code']} is already active", code="no_change")
+        if parse_date(str(pilot["expires_on"])) < day:
             conn.execute("UPDATE drone_pilots SET status = 'expired' WHERE id = ?", (pilot["id"],))
             audit.record(
                 conn,
@@ -900,20 +901,23 @@ def reactivate_pilot(
                 int(pilot["id"]),
                 {"code": pilot["code"], "as_of": day.isoformat()},
             )
+            expired = pilot
+        else:
+            conn.execute("UPDATE drone_pilots SET status = 'active' WHERE id = ?", (pilot["id"],))
+            audit.record(
+                conn,
+                actor,
+                "drones.pilot_reactivate",
+                "drone_pilot",
+                int(pilot["id"]),
+                {"code": pilot["code"], "as_of": day.isoformat()},
+            )
+    if expired is not None:
+        # The expiry above committed; only now refuse the revival.
         raise StateError(
-            f"drone pilot {pilot['code']} expired {pilot['expires_on']};"
+            f"drone pilot {expired['code']} expired {expired['expires_on']};"
             " relicensing is a new record",
             code="drone_pilot_expired",
-        )
-    with mutate(conn):
-        conn.execute("UPDATE drone_pilots SET status = 'active' WHERE id = ?", (pilot["id"],))
-        audit.record(
-            conn,
-            actor,
-            "drones.pilot_reactivate",
-            "drone_pilot",
-            int(pilot["id"]),
-            {"code": pilot["code"], "as_of": day.isoformat()},
         )
     return get_pilot(conn, code)
 
