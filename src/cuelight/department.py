@@ -231,8 +231,10 @@ def schedule_maintenance(
     ``prepare`` (the department's own asset lookup and retired
     check) supplies the asset foreign-key values and the audit
     details. ``cost_cents``/``technician`` of ``None`` mean the
-    department's table has no such column. The duplicate-code
-    refusal, insert and audit row commit in one transaction.
+    department's table has no such column. ``prepare`` runs inside
+    the write transaction, so the asset state it checks is the
+    state the insert commits against; the duplicate-code refusal,
+    insert and audit row share that transaction.
     """
     actor = require_actor(actor)
     job_code = clean_code(code, "maintenance code")
@@ -240,19 +242,19 @@ def schedule_maintenance(
     scheduled = parse_date(scheduled_on, "scheduled_on")
     if cost_cents is not None:
         bounded_cents(cost_cents, "cost_cents", maximum=MAX_MAINTENANCE_COST_CENTS)
-    asset_values, audit_details = prepare()
-    columns: dict[str, Any] = {"code": job_code, **asset_values, "kind": kind}
-    if technician is not None:
-        columns["technician"] = clean_text(technician, "technician", allow_empty=True)
-    columns["scheduled_on"] = scheduled.isoformat()
-    if cost_cents is not None:
-        columns["cost_cents"] = cost_cents
-    columns["notes"] = clean_text(notes, "notes", max_length=1000, allow_empty=True)
-    for column in columns:
-        require_identifier(column, allowed_columns, "column")
-    names = ", ".join(columns)
-    placeholders = ", ".join("?" for _ in columns)
     with mutate(conn):
+        asset_values, audit_details = prepare()
+        columns: dict[str, Any] = {"code": job_code, **asset_values, "kind": kind}
+        if technician is not None:
+            columns["technician"] = clean_text(technician, "technician", allow_empty=True)
+        columns["scheduled_on"] = scheduled.isoformat()
+        if cost_cents is not None:
+            columns["cost_cents"] = cost_cents
+        columns["notes"] = clean_text(notes, "notes", max_length=1000, allow_empty=True)
+        for column in columns:
+            require_identifier(column, allowed_columns, "column")
+        names = ", ".join(columns)
+        placeholders = ", ".join("?" for _ in columns)
         unique_code(conn, table, job_code, label, exists_codes)
         cursor = conn.execute(
             f"INSERT INTO {table} ({names}) VALUES ({placeholders})",
@@ -404,15 +406,17 @@ def return_hire(
     """Take one hire back; the shared skeleton of ``hire_return``.
 
     Order is the departments' original one: actor, condition,
-    ``pre_fetch`` (extra input validation, e.g. a return date),
-    fetch, refuse a hire that is not out, ``prepare`` (resolve the
-    asset, extra hire checks) -- then, in one transaction, mark
+    ``pre_fetch`` (extra input validation, e.g. a return date) --
+    then, in one transaction, fetch, refuse a hire that is not
+    out, ``prepare`` (resolve the asset, extra hire checks), mark
     the hire returned (plus any ``extra_update`` columns), run
     ``on_damaged`` when the condition is ``damaged`` (file the
-    incident, down the asset), and write the audit row. Callbacks
-    share a context dict for values resolved along the way.
-    ``on_damaged`` returns result extras (incident code and kin)
-    merged over ``result_defaults`` into the re-fetched hire view;
+    incident, down the asset), and write the audit row. The guard
+    reads share the write transaction, so the state checked is
+    the state committed against. Callbacks share a context dict
+    for values resolved along the way. ``on_damaged`` returns
+    result extras (incident code and kin) merged over
+    ``result_defaults`` into the re-fetched hire view;
     ``audit_details`` builds the audit payload from the hire, the
     context and those extras.
     """
@@ -421,23 +425,23 @@ def return_hire(
     context: dict[str, Any] = {}
     if pre_fetch is not None:
         pre_fetch(context)
-    hire = fetch_hire(conn, code)
-    if hire["status"] != "out":
-        raise StateError(
-            f"{spec.label} {hire['code']} is {hire['status']}{spec.not_out_suffix}",
-            code=spec.not_out_code,
-        )
-    if prepare is not None:
-        prepare(hire, context)
-    require_identifier(spec.table, spec.allowed_tables, "table")
-    columns: dict[str, Any] = {"status": "returned", "condition_in": condition_in}
-    if extra_update is not None:
-        columns.update(extra_update(context))
-    for column in columns:
-        require_identifier(column, spec.allowed_columns, "column")
-    assignments = assignments_sql(columns, spec.allowed_columns)
     extras: dict[str, Any] = dict(result_defaults)
     with mutate(conn):
+        hire = fetch_hire(conn, code)
+        if hire["status"] != "out":
+            raise StateError(
+                f"{spec.label} {hire['code']} is {hire['status']}{spec.not_out_suffix}",
+                code=spec.not_out_code,
+            )
+        if prepare is not None:
+            prepare(hire, context)
+        require_identifier(spec.table, spec.allowed_tables, "table")
+        columns: dict[str, Any] = {"status": "returned", "condition_in": condition_in}
+        if extra_update is not None:
+            columns.update(extra_update(context))
+        for column in columns:
+            require_identifier(column, spec.allowed_columns, "column")
+        assignments = assignments_sql(columns, spec.allowed_columns)
         conn.execute(
             f"UPDATE {spec.table} SET {assignments} WHERE id = ?",
             (*columns.values(), hire["id"]),
