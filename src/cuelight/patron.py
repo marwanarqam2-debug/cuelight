@@ -31,6 +31,7 @@ and the split by production, category and kind.
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -315,9 +316,14 @@ def _transition(
     body: str,
     action: str,
     extra: dict[str, Any] | None = None,
+    guard: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
+    # ``guard`` re-runs the caller's case checks against the case
+    # as read inside the write transaction and returns the extra
+    # column updates, replacing ``extra``.
     with mutate(conn):
         case = _case_view(conn, case_id)
+        guarded = guard(case) if guard is not None else None
         if case["status"] not in from_statuses:
             raise StateError(
                 f"case {case['reference']} is {case['status']};" f" it cannot become {to_status}",
@@ -326,7 +332,7 @@ def _transition(
         moment = _moment(at)
         if format_datetime(moment) < case["opened_at"]:
             raise ValidationError("the change cannot predate the case opening", code="bad_time")
-        updates = extra or {}
+        updates = guarded if guarded is not None else (extra or {})
         assignments = (
             ", "
             + records.assignments_sql(
@@ -359,10 +365,14 @@ def acknowledge_case(
     conn: sqlite3.Connection, actor: str, case_id: int, *, at: str
 ) -> dict[str, Any]:
     """Acknowledge an open case, stamping the first response."""
-    case = _case_view(conn, case_id)
-    extra: dict[str, Any] = {}
-    if case["first_responded_at"] is None:
-        extra["first_responded_at"] = format_datetime(_moment(at))
+
+    def guard(case: dict[str, Any]) -> dict[str, Any]:
+        extra: dict[str, Any] = {}
+        if case["first_responded_at"] is None:
+            extra["first_responded_at"] = format_datetime(_moment(at))
+        return extra
+
+    guard(_case_view(conn, case_id))
     return _transition(
         conn,
         actor,
@@ -372,7 +382,7 @@ def acknowledge_case(
         at=at,
         body="acknowledged",
         action="patron.case_acknowledge",
-        extra=extra,
+        guard=guard,
     )
 
 
@@ -497,21 +507,25 @@ def resolve_case(
             "compensation kind and amount must agree: both set or both empty",
             code="bad_compensation",
         )
-    case = _case_view(conn, case_id)
-    if case["kind"] == "compliment" and compensation_cents > 0:
-        raise ValidationError(
-            "a compliment is not compensated; record the thanks instead",
-            code="bad_compensation",
-        )
-    moment = _moment(at)
-    extra: dict[str, Any] = {
-        "resolved_at": format_datetime(moment),
-        "resolution_summary": clean_text(summary, "summary", max_length=2000),
-        "compensation_kind": compensation_kind,
-        "compensation_cents": compensation_cents,
-    }
-    if case["first_responded_at"] is None:
-        extra["first_responded_at"] = format_datetime(moment)
+
+    def guard(case: dict[str, Any]) -> dict[str, Any]:
+        if case["kind"] == "compliment" and compensation_cents > 0:
+            raise ValidationError(
+                "a compliment is not compensated; record the thanks instead",
+                code="bad_compensation",
+            )
+        moment = _moment(at)
+        extra: dict[str, Any] = {
+            "resolved_at": format_datetime(moment),
+            "resolution_summary": clean_text(summary, "summary", max_length=2000),
+            "compensation_kind": compensation_kind,
+            "compensation_cents": compensation_cents,
+        }
+        if case["first_responded_at"] is None:
+            extra["first_responded_at"] = format_datetime(moment)
+        return extra
+
+    guard(_case_view(conn, case_id))
     return _transition(
         conn,
         actor,
@@ -521,7 +535,7 @@ def resolve_case(
         at=at,
         body="resolved",
         action="patron.case_resolve",
-        extra=extra,
+        guard=guard,
     )
 
 

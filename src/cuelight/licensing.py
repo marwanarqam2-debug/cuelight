@@ -27,6 +27,7 @@ compliance **gate** for a date, the **expiry horizon**, and the
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 from datetime import date, timedelta
 from typing import Any
 
@@ -382,9 +383,14 @@ def _set_licence_status(
     on: str,
     note: str,
     action: str,
+    guard: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
+    # ``guard`` re-runs the caller's licence checks against the
+    # licence as read inside the write transaction.
     with mutate(conn):
         licence = get_licence(conn, code)
+        if guard is not None:
+            guard(licence)
         if licence["status"] not in allowed_from:
             raise StateError(
                 f"{licence['code']} is {licence['status']}; it cannot become {status}",
@@ -445,13 +451,16 @@ def reinstate_licence(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str, note: str
 ) -> dict[str, Any]:
     """Reinstate a suspended licence inside its term."""
-    licence = get_licence(conn, code)
-    day = parse_date(on, "on")
-    if licence["expires_on"] is not None and day.isoformat() > licence["expires_on"]:
-        raise StateError(
-            f"{licence['code']} expired on {licence['expires_on']};" " it cannot be reinstated",
-            code="licence_expired",
-        )
+
+    def guard(licence: dict[str, Any]) -> None:
+        day = parse_date(on, "on")
+        if licence["expires_on"] is not None and day.isoformat() > licence["expires_on"]:
+            raise StateError(
+                f"{licence['code']} expired on {licence['expires_on']};" " it cannot be reinstated",
+                code="licence_expired",
+            )
+
+    guard(get_licence(conn, code))
     return _set_licence_status(
         conn,
         actor,
@@ -461,6 +470,7 @@ def reinstate_licence(
         on=on,
         note=note,
         action="licensing.licence_reinstate",
+        guard=guard,
     )
 
 
@@ -1797,9 +1807,15 @@ def _set_notice(
     on: str,
     note: str,
     action: str,
+    guard: Callable[[dict[str, Any]], str] | None = None,
 ) -> dict[str, Any]:
+    # ``guard`` re-runs the caller's notice checks against the
+    # notice as read inside the write transaction and returns the
+    # note to store.
     with mutate(conn):
         notice = _notice_view(conn, notice_id)
+        if guard is not None:
+            note = guard(notice)
         if notice["status"] not in allowed_from:
             raise StateError(
                 f"notice #{notice_id} is {notice['status']}; it cannot become {status}",
@@ -1847,29 +1863,33 @@ def lift_notice(
     conn: sqlite3.Connection, actor: str, notice_id: int, *, on: str, note: str
 ) -> dict[str, Any]:
     """Lift a notice; a prohibition needs a clean follow-up visit."""
-    notice = _notice_view(conn, notice_id)
-    if notice["kind"] == "prohibition" and notice["status"] in (
-        "in_force",
-        "under_appeal",
-    ):
-        follow_up = conn.execute(
-            "SELECT i.id FROM licensing_inspections i"
-            " WHERE i.venue_id = ? AND i.kind = 'follow_up'"
-            " AND i.visited_on >= ?"
-            " AND i.outcome IN ('satisfactory', 'minor_issues')"
-            " AND NOT EXISTS (SELECT 1 FROM licensing_inspection_actions a"
-            "   WHERE a.inspection_id = i.id AND a.status = 'open'"
-            "   AND a.severity IN ('high', 'critical'))"
-            " ORDER BY i.visited_on DESC, i.id DESC LIMIT 1",
-            (notice["venue_id"], notice["issued_on"]),
-        ).fetchone()
-        if follow_up is None:
-            raise StateError(
-                "a prohibition lifts only after a follow-up inspection"
-                " with a satisfactory or minor outcome and no open"
-                " high/critical actions",
-                code="follow_up_required",
-            )
+
+    def guard(notice: dict[str, Any]) -> str:
+        if notice["kind"] == "prohibition" and notice["status"] in (
+            "in_force",
+            "under_appeal",
+        ):
+            follow_up = conn.execute(
+                "SELECT i.id FROM licensing_inspections i"
+                " WHERE i.venue_id = ? AND i.kind = 'follow_up'"
+                " AND i.visited_on >= ?"
+                " AND i.outcome IN ('satisfactory', 'minor_issues')"
+                " AND NOT EXISTS (SELECT 1 FROM licensing_inspection_actions a"
+                "   WHERE a.inspection_id = i.id AND a.status = 'open'"
+                "   AND a.severity IN ('high', 'critical'))"
+                " ORDER BY i.visited_on DESC, i.id DESC LIMIT 1",
+                (notice["venue_id"], notice["issued_on"]),
+            ).fetchone()
+            if follow_up is None:
+                raise StateError(
+                    "a prohibition lifts only after a follow-up inspection"
+                    " with a satisfactory or minor outcome and no open"
+                    " high/critical actions",
+                    code="follow_up_required",
+                )
+        return clean_text(note, "note", max_length=1000)
+
+    guard(_notice_view(conn, notice_id))
     return _set_notice(
         conn,
         actor,
@@ -1877,8 +1897,9 @@ def lift_notice(
         status="lifted",
         allowed_from=("in_force", "under_appeal"),
         on=on,
-        note=clean_text(note, "note", max_length=1000),
+        note=note,
         action="licensing.notice_lift",
+        guard=guard,
     )
 
 

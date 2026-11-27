@@ -30,6 +30,7 @@ and no-show rate, and which episodes have run long without review.
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -616,9 +617,12 @@ def _settle_appointment(
     appointment_id: int,
     *,
     status: str,
-    charge_cents: int,
+    charge: Callable[[dict[str, Any]], int],
     action: str,
 ) -> dict[str, Any]:
+    # ``charge`` derives the amount from the appointment as read
+    # inside the write transaction, so the fee charged is the fee
+    # on record when the settlement commits.
     with mutate(conn):
         appointment = _appointment_view(conn, appointment_id)
         if appointment["status"] != "booked":
@@ -627,6 +631,7 @@ def _settle_appointment(
                 f" it cannot become {status}",
                 code="bad_transition",
             )
+        charge_cents = charge(appointment)
         conn.execute(
             "UPDATE health_appointments SET status = ?, charge_cents = ?" " WHERE id = ?",
             (status, charge_cents, appointment_id),
@@ -644,13 +649,13 @@ def _settle_appointment(
 
 def attend_appointment(conn: sqlite3.Connection, actor: str, appointment_id: int) -> dict[str, Any]:
     """Mark an appointment attended; the full fee is charged."""
-    appointment = _appointment_view(conn, appointment_id)
+    _appointment_view(conn, appointment_id)
     return _settle_appointment(
         conn,
         actor,
         appointment_id,
         status="attended",
-        charge_cents=int(appointment["fee_cents"]),
+        charge=lambda appointment: int(appointment["fee_cents"]),
         action="health.appointment_attend",
     )
 
@@ -659,13 +664,13 @@ def no_show_appointment(
     conn: sqlite3.Connection, actor: str, appointment_id: int
 ) -> dict[str, Any]:
     """Mark a no-show; the full fee is still charged."""
-    appointment = _appointment_view(conn, appointment_id)
+    _appointment_view(conn, appointment_id)
     return _settle_appointment(
         conn,
         actor,
         appointment_id,
         status="no_show",
-        charge_cents=int(appointment["fee_cents"]),
+        charge=lambda appointment: int(appointment["fee_cents"]),
         action="health.appointment_no_show",
     )
 
@@ -676,15 +681,19 @@ def cancel_appointment(
     """Cancel an appointment; inside 24 hours half the fee is charged."""
     appointment = _appointment_view(conn, appointment_id)
     cancelled = parse_datetime(cancelled_at, "cancelled_at")
-    starts = parse_datetime(str(appointment["starts_at"]), "starts_at")
-    late = starts - cancelled < timedelta(hours=LATE_CANCEL_HOURS)
-    charge = (int(appointment["fee_cents"]) + 1) // 2 if late else 0
+
+    def charge(current: dict[str, Any]) -> int:
+        starts = parse_datetime(str(current["starts_at"]), "starts_at")
+        late = starts - cancelled < timedelta(hours=LATE_CANCEL_HOURS)
+        return (int(current["fee_cents"]) + 1) // 2 if late else 0
+
+    charge(appointment)  # surface input errors in the original order
     return _settle_appointment(
         conn,
         actor,
         appointment_id,
         status="cancelled",
-        charge_cents=charge,
+        charge=charge,
         action="health.appointment_cancel",
     )
 

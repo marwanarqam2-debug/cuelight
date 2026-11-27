@@ -42,6 +42,7 @@ ratio against premium.
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 from datetime import date, timedelta
 from typing import Any
 
@@ -1389,9 +1390,14 @@ def _set_claim_status(
     note: str,
     action: str,
     close: bool = False,
+    guard: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
+    # ``guard`` re-runs the caller's claim checks against the claim
+    # as read inside the write transaction.
     with mutate(conn):
         claim = get_claim(conn, code)
+        if guard is not None:
+            guard(claim)
         if claim["status"] not in allowed_from:
             raise StateError(
                 f"{claim['code']} is {claim['status']}; it cannot become {status}",
@@ -1481,19 +1487,22 @@ def settle_claim(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str, note: str
 ) -> dict[str, Any]:
     """Close a reserved claim as settled once its reserve is exhausted."""
-    claim = get_claim(conn, code)
-    if claim["status"] != "reserved":
-        raise StateError(
-            f"{claim['code']} is {claim['status']}; only a reserved claim" " can settle",
-            code="bad_transition",
-        )
-    if int(claim["reserve_cents"]) > 0:
-        raise StateError(
-            f"{claim['code']} still carries a reserve of"
-            f" {claim['reserve_cents']} cents; pay it out or release it"
-            " before settling",
-            code="reserve_open",
-        )
+
+    def guard(claim: dict[str, Any]) -> None:
+        if claim["status"] != "reserved":
+            raise StateError(
+                f"{claim['code']} is {claim['status']}; only a reserved claim" " can settle",
+                code="bad_transition",
+            )
+        if int(claim["reserve_cents"]) > 0:
+            raise StateError(
+                f"{claim['code']} still carries a reserve of"
+                f" {claim['reserve_cents']} cents; pay it out or release it"
+                " before settling",
+                code="reserve_open",
+            )
+
+    guard(get_claim(conn, code))
     return _set_claim_status(
         conn,
         actor,
@@ -1504,6 +1513,7 @@ def settle_claim(
         note=note,
         action="insurance.claim_settle",
         close=True,
+        guard=guard,
     )
 
 
@@ -1511,21 +1521,24 @@ def reopen_claim(
     conn: sqlite3.Connection, actor: str, code: str, *, on: str, note: str
 ) -> dict[str, Any]:
     """Reopen a closed claim within a year of its closure."""
-    claim = get_claim(conn, code)
-    if claim["status"] not in ("settled", "denied", "withdrawn"):
-        raise StateError(
-            f"{claim['code']} is {claim['status']}; only a closed claim" " can reopen",
-            code="bad_transition",
-        )
-    day = _claim_day(claim, on)
-    closed = parse_date(str(claim["closed_on"]), "closed_on")
-    if day < closed:
-        raise ValidationError("reopening cannot precede closure", code="bad_range")
-    if (day - closed).days > REOPEN_WINDOW_DAYS:
-        raise StateError(
-            f"{claim['code']} closed on {claim['closed_on']}; the reopen" " window has passed",
-            code="reopen_window_passed",
-        )
+
+    def guard(claim: dict[str, Any]) -> None:
+        if claim["status"] not in ("settled", "denied", "withdrawn"):
+            raise StateError(
+                f"{claim['code']} is {claim['status']}; only a closed claim" " can reopen",
+                code="bad_transition",
+            )
+        day = _claim_day(claim, on)
+        closed = parse_date(str(claim["closed_on"]), "closed_on")
+        if day < closed:
+            raise ValidationError("reopening cannot precede closure", code="bad_range")
+        if (day - closed).days > REOPEN_WINDOW_DAYS:
+            raise StateError(
+                f"{claim['code']} closed on {claim['closed_on']}; the reopen" " window has passed",
+                code="reopen_window_passed",
+            )
+
+    guard(get_claim(conn, code))
     return _set_claim_status(
         conn,
         actor,
@@ -1535,6 +1548,7 @@ def reopen_claim(
         on=on,
         note=note,
         action="insurance.claim_reopen",
+        guard=guard,
     )
 
 

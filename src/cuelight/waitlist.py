@@ -811,11 +811,18 @@ def accept_offer(
         now=now,
     )
     with mutate(conn):
-        conn.execute(
+        # The sale above committed in the box office's own
+        # transaction; this acceptance is a compare-and-swap so an
+        # offer settled by another writer in between is refused
+        # here instead of silently overwritten.
+        cursor = conn.execute(
             "UPDATE waitlist_offers SET status = 'accepted',"
-            " responded_at = ?, order_id = ? WHERE id = ?",
+            " responded_at = ?, order_id = ? WHERE id = ? AND status = 'offered'",
             (format_datetime(moment), int(order["id"]), offer_id),
         )
+        if cursor.rowcount == 0:
+            current = _offer_view(conn, offer_id)
+            raise StateError(f"offer #{offer_id} is {current['status']}", code="offer_final")
         conn.execute(
             "UPDATE ticket_returns SET status = 'allocated' WHERE id IN"
             " (SELECT return_id FROM waitlist_offer_returns WHERE offer_id = ?)",

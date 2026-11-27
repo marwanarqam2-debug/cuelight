@@ -32,6 +32,7 @@ and the approved quote sheet a marketing team can actually print.
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
 
@@ -583,9 +584,14 @@ def _move_invitation(
     at: str,
     stamp_column: str | None,
     action: str,
+    guard: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
+    # ``guard`` re-runs the caller's invitation checks against the
+    # invitation as read inside the write transaction.
     with mutate(conn):
         invitation = _invitation_view(conn, invitation_id)
+        if guard is not None:
+            guard(invitation)
         if invitation["status"] not in from_statuses:
             raise StateError(
                 f"invitation #{invitation_id} is {invitation['status']};"
@@ -623,15 +629,18 @@ def respond_invitation(
     allow_late: bool = False,
 ) -> dict[str, Any]:
     """Record an RSVP; accepting after the deadline needs an override."""
-    invitation = _invitation_view(conn, invitation_id)
-    allocation = get_allocation(conn, int(invitation["performance_id"]))
-    moment = _moment(at)
-    if accepted and not allow_late and moment > str(allocation["rsvp_deadline"]):
-        raise StateError(
-            f"the RSVP deadline {allocation['rsvp_deadline']} has passed;"
-            " pass allow_late to seat them anyway",
-            code="rsvp_late",
-        )
+
+    def guard(invitation: dict[str, Any]) -> None:
+        allocation = get_allocation(conn, int(invitation["performance_id"]))
+        moment = _moment(at)
+        if accepted and not allow_late and moment > str(allocation["rsvp_deadline"]):
+            raise StateError(
+                f"the RSVP deadline {allocation['rsvp_deadline']} has passed;"
+                " pass allow_late to seat them anyway",
+                code="rsvp_late",
+            )
+
+    guard(_invitation_view(conn, invitation_id))
     return _move_invitation(
         conn,
         actor,
@@ -641,6 +650,7 @@ def respond_invitation(
         at=at,
         stamp_column="responded_at",
         action="press.rsvp_accept" if accepted else "press.rsvp_decline",
+        guard=guard,
     )
 
 
@@ -648,19 +658,22 @@ def attend_invitation(
     conn: sqlite3.Connection, actor: str, invitation_id: int, *, at: str
 ) -> dict[str, Any]:
     """Mark an accepted critic as in the house, inside the show window."""
-    invitation = _invitation_view(conn, invitation_id)
-    performance = _performance(conn, int(invitation["performance_id"]))
-    curtain = parse_datetime(str(performance["starts_at"]), "starts_at")
-    runtime = int(performance["runtime_minutes"]) or 120
-    moment = parse_datetime(at, "at")
-    opens = curtain - timedelta(minutes=ATTEND_EARLY_MINUTES)
-    closes = curtain + timedelta(minutes=runtime + ATTEND_LATE_MINUTES)
-    if not opens <= moment <= closes:
-        raise ValidationError(
-            f"attendance must fall between {format_datetime(opens)}"
-            f" and {format_datetime(closes)}",
-            code="outside_show_window",
-        )
+
+    def guard(invitation: dict[str, Any]) -> None:
+        performance = _performance(conn, int(invitation["performance_id"]))
+        curtain = parse_datetime(str(performance["starts_at"]), "starts_at")
+        runtime = int(performance["runtime_minutes"]) or 120
+        moment = parse_datetime(at, "at")
+        opens = curtain - timedelta(minutes=ATTEND_EARLY_MINUTES)
+        closes = curtain + timedelta(minutes=runtime + ATTEND_LATE_MINUTES)
+        if not opens <= moment <= closes:
+            raise ValidationError(
+                f"attendance must fall between {format_datetime(opens)}"
+                f" and {format_datetime(closes)}",
+                code="outside_show_window",
+            )
+
+    guard(_invitation_view(conn, invitation_id))
     return _move_invitation(
         conn,
         actor,
@@ -670,6 +683,7 @@ def attend_invitation(
         at=at,
         stamp_column="attended_at",
         action="press.attend",
+        guard=guard,
     )
 
 
@@ -677,9 +691,12 @@ def no_show_invitation(
     conn: sqlite3.Connection, actor: str, invitation_id: int, *, at: str
 ) -> dict[str, Any]:
     """Mark an accepted critic who never arrived; only after curtain."""
-    invitation = _invitation_view(conn, invitation_id)
-    if _moment(at) < str(invitation["curtain"]):
-        raise ValidationError("a no-show is only known after curtain", code="bad_time")
+
+    def guard(invitation: dict[str, Any]) -> None:
+        if _moment(at) < str(invitation["curtain"]):
+            raise ValidationError("a no-show is only known after curtain", code="bad_time")
+
+    guard(_invitation_view(conn, invitation_id))
     return _move_invitation(
         conn,
         actor,
@@ -689,6 +706,7 @@ def no_show_invitation(
         at=at,
         stamp_column=None,
         action="press.no_show",
+        guard=guard,
     )
 
 

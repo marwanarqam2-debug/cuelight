@@ -53,6 +53,7 @@ from __future__ import annotations
 
 import calendar
 import sqlite3
+from collections.abc import Callable
 from datetime import date, timedelta
 from typing import Any
 
@@ -495,9 +496,17 @@ def _decide_submission(
     action: str,
     rejection_category: str = "",
     rejection_note: str = "",
+    guard: Callable[[dict[str, Any]], str | None] | None = None,
 ) -> dict[str, Any]:
+    # ``guard`` re-runs the caller's submission checks against the
+    # submission as read inside the write transaction; a returned
+    # string replaces the rejection note.
     with mutate(conn):
         submission = _submission_view(conn, submission_id)
+        if guard is not None:
+            override = guard(submission)
+            if override is not None:
+                rejection_note = override
         decided = parse_date(decided_on, "decided_on")
         if decided < parse_date(str(submission["received_on"]), "received_on"):
             raise ValidationError(
@@ -523,24 +532,27 @@ def shortlist_submission(
     conn: sqlite3.Connection, actor: str, submission_id: int, *, decided_on: str
 ) -> dict[str, Any]:
     """Shortlist a script: two different readers must have reported."""
-    submission = _submission_view(conn, submission_id)
-    if submission["status"] != "in_reading":
-        raise StateError(
-            f"submission {submission_id} is {submission['status']}, not in_reading",
-            code="bad_transition",
-        )
-    if int(submission["reader_count"]) < 2:
-        raise StateError(
-            f"submission {submission_id} has reports from"
-            f" {submission['reader_count']} reader(s); shortlisting needs two",
-            code="two_readers_required",
-        )
-    decided = parse_date(decided_on, "decided_on")
-    last_report = max(str(r["reported_on"]) for r in submission["reader_reports"])
-    if decided < parse_date(last_report, "reported_on"):
-        raise ValidationError(
-            "decided_on is before the latest reader report", code="bad_date_range"
-        )
+
+    def guard(submission: dict[str, Any]) -> None:
+        if submission["status"] != "in_reading":
+            raise StateError(
+                f"submission {submission_id} is {submission['status']}, not in_reading",
+                code="bad_transition",
+            )
+        if int(submission["reader_count"]) < 2:
+            raise StateError(
+                f"submission {submission_id} has reports from"
+                f" {submission['reader_count']} reader(s); shortlisting needs two",
+                code="two_readers_required",
+            )
+        decided = parse_date(decided_on, "decided_on")
+        last_report = max(str(r["reported_on"]) for r in submission["reader_reports"])
+        if decided < parse_date(last_report, "reported_on"):
+            raise ValidationError(
+                "decided_on is before the latest reader report", code="bad_date_range"
+            )
+
+    guard(_submission_view(conn, submission_id))
     return _decide_submission(
         conn,
         actor,
@@ -548,6 +560,7 @@ def shortlist_submission(
         status="shortlisted",
         decided_on=decided_on,
         action="literary.submission_shortlist",
+        guard=guard,
     )
 
 
@@ -562,12 +575,16 @@ def reject_submission(
 ) -> dict[str, Any]:
     """Reject a script; a reason category is required."""
     _choice(category, REJECTION_CATEGORIES, "category")
-    submission = _submission_view(conn, submission_id)
-    if submission["status"] not in ("received", "in_reading", "shortlisted"):
-        raise StateError(
-            f"submission {submission_id} is {submission['status']} and cannot be rejected",
-            code="bad_transition",
-        )
+
+    def guard(submission: dict[str, Any]) -> str:
+        if submission["status"] not in ("received", "in_reading", "shortlisted"):
+            raise StateError(
+                f"submission {submission_id} is {submission['status']}" " and cannot be rejected",
+                code="bad_transition",
+            )
+        return clean_text(note, "note", max_length=1000, allow_empty=True)
+
+    guard(_submission_view(conn, submission_id))
     return _decide_submission(
         conn,
         actor,
@@ -576,7 +593,7 @@ def reject_submission(
         decided_on=decided_on,
         action="literary.submission_reject",
         rejection_category=category,
-        rejection_note=clean_text(note, "note", max_length=1000, allow_empty=True),
+        guard=guard,
     )
 
 
@@ -584,12 +601,15 @@ def withdraw_submission(
     conn: sqlite3.Connection, actor: str, submission_id: int, *, withdrawn_on: str
 ) -> dict[str, Any]:
     """The writer withdraws a live submission."""
-    submission = _submission_view(conn, submission_id)
-    if submission["status"] not in SUBMISSION_LIVE:
-        raise StateError(
-            f"submission {submission_id} is {submission['status']} and cannot be withdrawn",
-            code="bad_transition",
-        )
+
+    def guard(submission: dict[str, Any]) -> None:
+        if submission["status"] not in SUBMISSION_LIVE:
+            raise StateError(
+                f"submission {submission_id} is {submission['status']}" " and cannot be withdrawn",
+                code="bad_transition",
+            )
+
+    guard(_submission_view(conn, submission_id))
     return _decide_submission(
         conn,
         actor,
@@ -597,6 +617,7 @@ def withdraw_submission(
         status="withdrawn",
         decided_on=withdrawn_on,
         action="literary.submission_withdraw",
+        guard=guard,
     )
 
 

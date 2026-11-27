@@ -25,6 +25,7 @@ due soon, and venues with no currently-valid passing inspection.
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 from datetime import date, timedelta
 from typing import Any
 
@@ -726,9 +727,15 @@ def _action_transition(
     target: str,
     updates: dict[str, Any],
     detail: dict[str, Any] | None = None,
+    guard: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
+    # ``guard`` re-runs the caller's action checks against the
+    # action as read inside the write transaction and returns the
+    # column updates, replacing ``updates``.
     with mutate(conn):
         action = _action_view(conn, action_id)
+        if guard is not None:
+            updates = guard(action)
         if action["status"] not in allowed_from:
             raise StateError(
                 f"corrective action #{action_id} is {action['status']};"
@@ -816,29 +823,34 @@ def verify_action(
     on: str | None = None,
 ) -> dict[str, Any]:
     """Verify a completed action; the completer may not verify their own."""
-    action = _action_view(conn, action_id)
-    if action["status"] != "done":
-        raise StateError(
-            f"corrective action #{action_id} is {action['status']};"
-            " only a done action can be verified",
-            code="action_state",
-        )
-    if actor.strip().casefold() == str(action["completed_by"]).strip().casefold():
-        raise ConflictError(
-            f"{actor} completed action #{action_id} and cannot verify it;"
-            " verification needs a second pair of eyes",
-            code="self_verification",
-        )
-    verified_on = parse_date(on, "on").isoformat() if on else date.today().isoformat()
-    if verified_on < str(action["completed_on"]):
-        raise ValidationError("verification cannot predate completion", code="bad_date_range")
+
+    def guard(action: dict[str, Any]) -> dict[str, Any]:
+        if action["status"] != "done":
+            raise StateError(
+                f"corrective action #{action_id} is {action['status']};"
+                " only a done action can be verified",
+                code="action_state",
+            )
+        if actor.strip().casefold() == str(action["completed_by"]).strip().casefold():
+            raise ConflictError(
+                f"{actor} completed action #{action_id} and cannot verify it;"
+                " verification needs a second pair of eyes",
+                code="self_verification",
+            )
+        verified_on = parse_date(on, "on").isoformat() if on else date.today().isoformat()
+        if verified_on < str(action["completed_on"]):
+            raise ValidationError("verification cannot predate completion", code="bad_date_range")
+        return {"verified_on": verified_on, "verified_by": actor}
+
+    guard(_action_view(conn, action_id))
     return _action_transition(
         conn,
         actor,
         action_id,
         allowed_from=("done",),
         target="verified",
-        updates={"verified_on": verified_on, "verified_by": actor},
+        updates={},
+        guard=guard,
     )
 
 
