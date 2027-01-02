@@ -37,7 +37,7 @@ jobs:
         run: python scripts/check_coverage_floors.py coverage.xml
       - name: Upload coverage report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage-${{ github.ref_name }}
           path: coverage.xml
@@ -66,7 +66,7 @@ jobs:
       # The checksums and provenance attestation let whoever receives
       # the artifacts verify they came from this tag's build.
       - name: Upload distributions
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: cuelight-${{ github.ref_name }}
           path: dist/*
