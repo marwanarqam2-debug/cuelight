@@ -58,7 +58,7 @@ jobs:
       - name: Checksums and build provenance
         run: |
           cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
-      - uses: actions/attest-build-provenance@v2
+      - uses: actions/attest-build-provenance@v4
         with:
           subject-path: "dist/*"
       # Distributions are kept as workflow artifacts only: no publish
